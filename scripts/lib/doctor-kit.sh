@@ -111,3 +111,15 @@ check_api_server_clean() {
     bad "$2"
   fi
 }
+
+# check_api_server_lacks_key NAME VALUE MSG: a FAIL line with MSG when the
+# api-server profile's .env has the line NAME=VALUE, for read/write keys
+# unattended sessions must not hold. VALUE reaches awk through the
+# environment, not argv, so ps never shows the key.
+check_api_server_lacks_key() {
+  local envfile=data/hermes/profiles/api-server/.env
+  [[ -n "$2" && -f "$envfile" ]] || return 0
+  if ENV_LINE="${1}=${2}" awk '$0 == ENVIRON["ENV_LINE"] { f = 1 } END { exit !f }' "$envfile"; then
+    bad "$3"
+  fi
+}

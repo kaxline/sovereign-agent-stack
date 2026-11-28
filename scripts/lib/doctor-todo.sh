@@ -27,7 +27,7 @@ todo_profile_checks() {
   done
   # The read-only token must be the one api-server holds.
   rw="$(env_get VIKUNJA_MCP_TOKEN_RW)"
-  if [[ -n "$rw" ]] && grep -qsxF "TODOS_KEY=${rw}" data/hermes/profiles/api-server/.env; then
-    bad "api-server holds the read/write Vikunja token — run make hermes-reload (unattended sessions must stay read-only)"
-  fi
+  check_api_server_lacks_key TODOS_KEY "$rw" \
+    "api-server holds the read/write Vikunja token — run make hermes-reload (unattended sessions must stay read-only)"
+  rw=""
 }

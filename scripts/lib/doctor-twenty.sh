@@ -186,12 +186,9 @@ doctor_twenty() {
       done
       env_key="CRM_$(printf '%s' "$slug" | tr '[:lower:]-' '[:upper:]_')_KEY"
       if [[ "$has_rw" -eq 1 ]]; then
-        # Through the environment, not argv, so ps never shows the key.
         rw="$(cat "$rw_f")"
-        if [[ -f data/hermes/profiles/api-server/.env ]] \
-          && ENV_LINE="${env_key}=${rw}" awk '$0 == ENVIRON["ENV_LINE"] { f = 1 } END { exit !f }' data/hermes/profiles/api-server/.env; then
-          bad "api-server holds crm-${slug}'s read/write key — run make hermes-reload (unattended sessions must stay read-only)"
-        fi
+        check_api_server_lacks_key "$env_key" "$rw" \
+          "api-server holds crm-${slug}'s read/write key — run make hermes-reload (unattended sessions must stay read-only)"
         rw=""
       fi
     done
