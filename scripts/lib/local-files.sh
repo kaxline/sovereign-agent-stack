@@ -1,12 +1,14 @@
 # The gitignored local overlay files compose mounts: compose/hermes/api-server.env
 # and browser.env (with generated keys), searxng/settings.local.yml (with the
-# SearXNG secret) and opencode/opencode.local.json (pointed at llm-proxy).
-# setup.sh and up.sh (`make up`, `make ensure-local`) both create them through
-# here. Needs ROOT. Safe under /bin/bash 3.2.
+# SearXNG secret), opencode/opencode.local.json (pointed at llm-proxy) and the
+# hermes-worker SSH key. setup.sh and up.sh (`make up`, `make ensure-local`)
+# both create them through here, and both run prepare_local_stack for the
+# prepare steps they share. Needs ROOT. Safe under /bin/bash 3.2.
 #
 #   # shellcheck source=lib/local-files.sh
 #   source "${ROOT}/scripts/lib/local-files.sh"
 #   ensure_local_files
+#   prepare_local_stack
 
 # shellcheck source=lib/env.sh
 declare -F env_get_file > /dev/null || source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
@@ -155,6 +157,26 @@ PY
   local_files_log "Pointed OpenCode providers at llm-proxy"
 }
 
+# ed25519 key for terminal.backend ssh. The private key is mounted only into
+# hermes (compose/terminal-ssh.yml). The public key is the worker's
+# authorized_keys. Not a secret of the host .env, and never written into the
+# worker environment. An existing key is kept.
+ensure_hermes_worker_key() {
+  local dir="$ROOT/compose/hermes/worker/ssh"
+  local key="$dir/id_ed25519"
+  mkdir -p "$dir"
+  if [[ ! -f "$key" ]]; then
+    command -v ssh-keygen > /dev/null 2>&1 \
+      || local_files_die "ssh-keygen not found; it creates ${key} for the hermes-worker"
+    ssh-keygen -q -t ed25519 -f "$key" -N "" -C hermes-worker
+    local_files_log "Created hermes-worker SSH key"
+  elif [[ "${LOCAL_FILES_QUIET:-0}" != 1 ]]; then
+    local_files_log "Keeping existing hermes-worker SSH key"
+  fi
+  chmod 600 "$key"
+  chmod 644 "${key}.pub"
+}
+
 # Create whichever local files are missing, the way setup.sh does, and leave
 # existing ones as they are (apart from browser.env's matching alias). What
 # up.sh runs before every start.
@@ -162,4 +184,26 @@ ensure_local_files() {
   LOCAL_FILES_QUIET=1 ensure_hermes_env_files
   [[ -f "$ROOT/searxng/settings.local.yml" ]] || sync_searxng_secret "$(searxng_secret)"
   [[ -f "$ROOT/opencode/opencode.local.json" ]] || ensure_opencode_local_config
+  LOCAL_FILES_QUIET=1 ensure_hermes_worker_key
+}
+
+# The prepare steps setup.sh and up.sh share, after .env holds its defaults:
+# bind-mount sources compose would otherwise create root-owned, the browser
+# and Bitwarden broker tokens, and the Signal, Buzz and terminal-backend syncs.
+# A new step that both need goes here.
+prepare_local_stack() {
+  (
+    cd "$ROOT"
+    # db-provision mounts the services dir; created before Docker does.
+    mkdir -p compose/postgres/services
+    # Every add-on's store under <data root>/addons, for core bind mounts.
+    ./scripts/addon-dirs.sh
+    # The browser service's token files, a mount source when its profile is on.
+    ./scripts/web-browser-secrets.sh
+    # The Bitwarden broker's API token; hermes mounts its folder on core.
+    ./scripts/vault.sh api-token
+    ./scripts/sync-signal-profile.sh
+    ./scripts/sync-buzz-profile.sh
+    ./scripts/sync-terminal-backend.sh
+  )
 }
