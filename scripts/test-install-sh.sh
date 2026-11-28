@@ -158,4 +158,13 @@ touch "${FAKE}/doctor-fails"
 expect_error 1 doctor_failed --version v0.0.2 --tarball "$(tarball v0.0.2)"
 rm "${FAKE}/doctor-fails"
 
+# install_help is a copy of env.sh's script_help; the two agree on every
+# script header that uses either.
+for s in "${ROOT}/scripts/install.sh" "${ROOT}/scripts/sessions.sh" "${ROOT}/scripts/backup.sh"; do
+  a="$(bash -c 'source "$1/scripts/lib/env.sh"; script_help "$2"' _ "$ROOT" "$s")"
+  b="$(bash -c "$(sed -n '/^install_help() {/,/^}/p' "${ROOT}/scripts/install.sh")"'
+    install_help "$1"' _ "$s")"
+  [ "$a" = "$b" ] || fail "install_help and script_help differ on $(basename "$s")"
+done
+
 echo "ok install.sh"

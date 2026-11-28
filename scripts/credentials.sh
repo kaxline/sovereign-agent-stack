@@ -29,7 +29,7 @@ jl_init
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --json) JL_JSON=1; shift ;;
-    -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) script_help "$0"; exit 0 ;;
     *) jl_fail bad_input "" "unknown option $1" ;;
   esac
 done

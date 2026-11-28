@@ -35,6 +35,10 @@ the stack under another app.
   (`compose/hermes/worker/ssh/id_ed25519`, which `terminal-ssh.yml` mounts)
   when it is missing. Only `scripts/setup.sh` used to create it.
 
+- `scripts/sessions.sh --help` prints the whole JSON-lines description, from
+  `renamed_ids` on, and the error codes; it stopped partway through.
+  `scripts/backup.sh --help` now includes its `--plan` lines.
+
 ## v0.3.19 — 2026-11-25
 
 ### Upgrade steps

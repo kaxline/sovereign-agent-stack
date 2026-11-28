@@ -1,6 +1,17 @@
 # Shared .env helpers for stack scripts.
 # Source from the repo root:  source "$(dirname "$0")/lib/env.sh"
 
+# script_help FILE: FILE's header comment as --help text: line 2 up to the
+# first line that is not a comment, without the "# bash 3.2 compatible." note
+# or trailing blank lines, and with "# " stripped. install.sh keeps a copy.
+script_help() {
+  awk 'NR == 1 { next }
+    !/^#/ { exit }
+    /^# bash 3\.2 compatible\.$/ { next }
+    { sub(/^# ?/, ""); if ($0 == "") { blank++; next }
+      while (blank > 0) { print ""; blank-- } print }' "$1"
+}
+
 # env_get KEY [DEFAULT]: KEY's value in ${ENV_FILE:-.env}. The first KEY= line
 # wins, and one layer of matching quotes ("v" or 'v') is stripped; a value
 # with a quote at one end only is kept as it is. An empty or missing value

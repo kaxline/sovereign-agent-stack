@@ -123,7 +123,7 @@ while [[ $# -gt 0 ]]; do
       [[ -n "${2:-}" && "$2" != -* ]] || fail bad_input "--skip-volume needs a volume name"
       case " ${SKIP_REQUESTED} " in *" $2 "*) ;; *) SKIP_REQUESTED="${SKIP_REQUESTED:+${SKIP_REQUESTED} }$2" ;; esac
       shift 2 ;;
-    -h | --help) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) script_help "$0"; exit 0 ;;
     *) fail bad_input "unknown option $1" ;;
   esac
 done

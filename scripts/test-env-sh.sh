@@ -333,4 +333,20 @@ for n in 0 1 2 3 4 5 6 7 8 9; do
 done
 [ ! -L "$lock" ] || fail "lock left after the concurrent sets"
 
+# --- lib/env.sh: script_help ----------------------------------------------
+# --help is the whole header: it ends on the header's last line before the
+# bash note, for every script that prints its header that way.
+h="${tmp}/help.sh"
+printf '#!/usr/bin/env bash\n# One.\n#\n#   indented\n# Two.\n#\n# bash 3.2 compatible.\nset -eu\n# not help\n' > "$h"
+[ "$(script_help "$h")" = "$(printf 'One.\n\n  indented\nTwo.')" ] || fail "script_help: $(script_help "$h")"
+# Not test scripts: this file holds the pattern and would run itself.
+# shellcheck disable=SC2016 # the literal call each script makes
+grep -l 'script_help "\$0"' "${ROOT}"/scripts/*.sh | grep -v '/test-[^/]*$' > "${tmp}/help-scripts"
+while IFS= read -r s; do
+  last="$(awk 'NR > 1 && !/^#/ { exit } /^# bash 3\.2 compatible\.$/ { next } /^# ?[^ ]/ { l = $0 } END { sub(/^# ?/, "", l); print l }' "$s")"
+  [ "$(bash "$s" --help 2>&1 | tail -1)" = "$last" ] || fail "$(basename "$s") --help stops before its last header line: ${last}"
+done < "${tmp}/help-scripts"
+[ "$(wc -l < "${tmp}/help-scripts")" -ge 5 ] || fail "fewer scripts than expected call script_help"
+grep -rn "sed -n '2,[0-9]*p' \"\$0\"" "${ROOT}/scripts" && fail "a script still prints a hand-counted header range"
+
 echo "ok env.sh"
