@@ -65,6 +65,16 @@ for k in TWENTY_LOCAL_ENABLED TWENTY_MCP_ENABLED TWENTY_MULTIWORKSPACE; do
   grep -qF "set_env_if_missing .env ${k} 0" "$setup" || fail "setup.sh seeds ${k}=0"
 done
 grep -qF 'sync_twenty_multiworkspace_bool' "$setup" || fail "setup.sh derives TWENTY_MULTIWORKSPACE_BOOL"
+# setup.sh and crm.sh's sync_bool agree on every truthy spelling env_true accepts.
+mw_tmp="$(mktemp -d)"
+sed -n '/^sync_twenty_multiworkspace_bool() {/,/^}/p' "$setup" > "$mw_tmp/fn.sh"
+for pair in "on:true" "True:true" " yes :true" "1:true" "0:false" "off:false" ":false"; do
+  printf 'TWENTY_MULTIWORKSPACE=%s\n' "${pair%%:*}" > "$mw_tmp/.env"
+  got="$(cd "$mw_tmp" && bash -c 'set -euo pipefail; source "$1/scripts/lib/env.sh"; source fn.sh
+    sync_twenty_multiworkspace_bool; env_get_file .env TWENTY_MULTIWORKSPACE_BOOL' _ "$ROOT")"
+  [[ "$got" == "${pair#*:}" ]] || fail "setup.sh: TWENTY_MULTIWORKSPACE='${pair%%:*}' gives ${got}, want ${pair#*:}"
+done
+rm -rf "$mw_tmp"
 for k in TWENTY_LOCAL_ENABLED TWENTY_MCP_ENABLED TWENTY_MULTIWORKSPACE TWENTY_PORT TWENTY_IMAGE TWENTY_DATA_DIR TWENTY_ENCRYPTION_KEY TWENTY_DB_PASSWORD; do
   grep -qE "^#? ?${k}=" "${ROOT}/.env.example" || fail ".env.example documents ${k}"
 done

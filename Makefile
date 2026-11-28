@@ -137,7 +137,7 @@ crm-init:
 
 crm-add:
 	@test -n "$(SLUG)" -a -n "$(URL)" || (echo "Usage: make crm-add SLUG=<slug> URL=https://crm.example.com"; exit 1)
-	./scripts/crm.sh add --slug "$(SLUG)" --url "$(URL)" $(if $(FORCE),--force)
+	./scripts/crm.sh add --slug "$(SLUG)" --url "$(URL)" $(if $(filter 1,$(FORCE)),--force)
 
 crm-remove:
 	@test -n "$(SLUG)" || (echo "Usage: make crm-remove SLUG=<slug>"; exit 1)
@@ -172,7 +172,7 @@ vault-add:
 	@test -n "$(SLUG)" -a -n "$(MODE)" || (echo "Usage: make vault-add SLUG=<slug> MODE=cloud|selfhosted [REGION=eu] [URL=https://...] [SCOPE=...] [UNLOCK=stored|manual]"; exit 1)
 	./scripts/vault.sh add --slug "$(SLUG)" --mode "$(MODE)" $(if $(REGION),--region "$(REGION)") \
 		$(if $(URL),--url "$(URL)") $(if $(SCOPE),--scope "$(SCOPE)") $(if $(UNLOCK),--unlock "$(UNLOCK)") \
-		$(if $(FORCE),--force)
+		$(if $(filter 1,$(FORCE)),--force)
 
 vault-unlock:
 	@test -n "$(SLUG)" || (echo "Usage: make vault-unlock SLUG=<slug>"; exit 1)
@@ -424,7 +424,7 @@ project-index:
 	@test -n "$(PROJECT)" || (echo "Usage: make project-index PROJECT=<slug>"; exit 1)
 	@$(resolve_data_root); \
 	test -d "$$DATA_ROOT/projects/$(PROJECT)" || (echo "Missing $$DATA_ROOT/projects/$(PROJECT) — run make project-init first"; exit 1); \
-	python3 scripts/project-index.py --root "$$DATA_ROOT/projects/$(PROJECT)" $(if $(FORCE),--force)
+	python3 scripts/project-index.py --root "$$DATA_ROOT/projects/$(PROJECT)" $(if $(filter 1,$(FORCE)),--force)
 
 project-index-check:
 	@test -n "$(PROJECT)" || (echo "Usage: make project-index-check PROJECT=<slug>"; exit 1)
