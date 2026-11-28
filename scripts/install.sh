@@ -46,6 +46,16 @@
 # busy or doctor_failed (exit 1). doctor_failed leaves the new stack running.
 set -euo pipefail
 
+# A copy of script_help in scripts/lib/env.sh, as this script runs without
+# the stack; test-install-sh.sh checks the two agree.
+install_help() {
+  awk 'NR == 1 { next }
+    !/^#/ { exit }
+    /^# bash 3\.2 compatible\.$/ { next }
+    { sub(/^# ?/, ""); if ($0 == "") { blank++; next }
+      while (blank > 0) { print ""; blank-- } print }' "$1"
+}
+
 VERSION=""
 DIR=""
 TARBALL=""
@@ -65,7 +75,7 @@ while [[ $# -gt 0 ]]; do
       skip_args+=(--skip-volume "$2"); shift 2 ;;
     --json) JSON=1; shift ;;
     --) shift; setup_args=("$@"); break ;;
-    -h | --help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) install_help "$0"; exit 0 ;;
     *) printf 'error: unknown option %s\n' "$1" >&2; exit 2 ;;
   esac
 done

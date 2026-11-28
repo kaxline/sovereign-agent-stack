@@ -72,7 +72,7 @@ fail() { jl_fail "$1" "$STEP" "$2" "$LOG"; }
 
 case "$CMD" in
   export | import) ;;
-  -h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) script_help "$0"; exit 0 ;;
   *) fail bad_input "usage: scripts/sessions.sh export --dest DIR | import --from DIR" ;;
 esac
 
@@ -82,7 +82,7 @@ while [[ $# -gt 0 ]]; do
     --dest) DEST="${2:-}"; shift 2 || fail bad_input "--dest needs a directory" ;;
     --from) FROM="${2:-}"; shift 2 || fail bad_input "--from needs a directory" ;;
     --profile) PROFILES+=("${2:-}"); shift 2 || fail bad_input "--profile needs a name" ;;
-    -h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) script_help "$0"; exit 0 ;;
     *) fail bad_input "unknown option $1" ;;
   esac
 done

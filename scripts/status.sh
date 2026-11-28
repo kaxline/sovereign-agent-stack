@@ -32,7 +32,7 @@ JSON=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --json) JSON=1; shift ;;
-    -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) script_help "$0"; exit 0 ;;
     *) printf 'error: unknown option %s\n' "$1" >&2; exit 2 ;;
   esac
 done
