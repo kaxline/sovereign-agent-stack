@@ -55,6 +55,11 @@ with tempfile.TemporaryDirectory() as tmp:
     reg(path, "set-buzz-pubkey", "cy", "npub-cy")
     expect(agents(path)["cy"]["display_name"] == "cy", "set-buzz-pubkey creates a missing entry")
     expect(not list(path.parent.glob(".registry.json.*")), "no temporary files left behind")
+    expect(path.stat().st_mode & 0o777 == 0o644, f"a new registry is 0644, got {oct(path.stat().st_mode & 0o777)}")
+    path.chmod(0o640)
+    reg(path, "upsert", "ada", "", "")
+    expect(path.stat().st_mode & 0o777 == 0o640, "a write keeps the registry's mode")
+    path.chmod(0o644)
 
     # A registry that does not parse is never replaced.
     for bad in ('{"agents": [{"name": "ada"}', '["ada"]', '{"agents": {}}'):
