@@ -16,6 +16,12 @@ the stack under another app.
   mid-turn. Takes effect on the next Hermes start. See
   [docs/hermes.md](docs/hermes.md#dashboard-websocket-ping).
 
+- `make agent-create` and `scripts/agent-attach-buzz.sh` stop with an error
+  naming `data/hermes/agents/registry.json` when that file is not valid JSON,
+  and leave it as it is. They used to start a new empty registry, dropping
+  every other agent's entry and Buzz pubkey. Registry writes now replace the
+  file atomically.
+
 ## v0.3.19 — 2026-11-25
 
 ### Upgrade steps
