@@ -33,9 +33,14 @@ key_of() { sed -n "s/^$2=//p" "$1" | tail -1; }
 root="$tmp/fresh"
 new_root "$root"
 out="$(run_ensure "$root" 2>&1)" || bad "ensure_local_files failed: $out"
-for f in compose/hermes/api-server.env compose/hermes/browser.env searxng/settings.local.yml opencode/opencode.local.json; do
+for f in compose/hermes/api-server.env compose/hermes/browser.env searxng/settings.local.yml opencode/opencode.local.json \
+  compose/hermes/worker/ssh/id_ed25519 compose/hermes/worker/ssh/id_ed25519.pub; do
   [[ -f "$root/$f" ]] || bad "$f was not created"
 done
+# terminal-ssh.yml mounts the worker key; make up used to leave it to setup.sh.
+[[ "$(stat -c %a "$root/compose/hermes/worker/ssh/id_ed25519" 2>/dev/null || stat -f %Lp "$root/compose/hermes/worker/ssh/id_ed25519")" == 600 ]] \
+  || bad "the worker private key is not mode 600"
+grep -q 'hermes-worker$' "$root/compose/hermes/worker/ssh/id_ed25519.pub" || bad "the worker public key has no hermes-worker comment"
 api_key="$(key_of "$root/compose/hermes/api-server.env" API_SERVER_KEY)"
 # doctor.sh fails an API_SERVER_KEY shorter than 16 characters.
 [[ "$api_key" =~ ^[0-9a-f]{64}$ ]] || bad "api-server.env API_SERVER_KEY is not a generated key: '$api_key'"
@@ -68,12 +73,17 @@ printf 'API_SERVER_KEY=mine-api\nOTHER=1\n' > "$root/compose/hermes/api-server.e
 printf 'API_SERVER_KEY=mine-browser\nHERMES_WEBUI_GATEWAY_API_KEY=mine-browser\n' > "$root/compose/hermes/browser.env"
 printf 'secret_key: "edited"\nengines: [mine]\n' > "$root/searxng/settings.local.yml"
 printf '{"provider": {"x": {"options": {"baseURL": "http://mine:1/v1"}}}}\n' > "$root/opencode/opencode.local.json"
+mkdir -p "$root/compose/hermes/worker/ssh"
+printf 'mine-private\n' > "$root/compose/hermes/worker/ssh/id_ed25519"
+printf 'mine-public\n' > "$root/compose/hermes/worker/ssh/id_ed25519.pub"
 cp "$root/.env" "$root/.env.before"
-for f in compose/hermes/api-server.env compose/hermes/browser.env searxng/settings.local.yml opencode/opencode.local.json; do
+existing="compose/hermes/api-server.env compose/hermes/browser.env searxng/settings.local.yml opencode/opencode.local.json"
+existing="$existing compose/hermes/worker/ssh/id_ed25519 compose/hermes/worker/ssh/id_ed25519.pub"
+for f in $existing; do
   cp "$root/$f" "$root/$f.before"
 done
 out="$(run_ensure "$root" 2>&1)" || bad "ensure_local_files failed over existing files: $out"
-for f in compose/hermes/api-server.env compose/hermes/browser.env searxng/settings.local.yml opencode/opencode.local.json .env; do
+for f in $existing .env; do
   cmp -s "$root/$f" "$root/$f.before" || bad "$f was changed"
 done
 [[ -z "$out" ]] || bad "printed output with every file present: $out"
@@ -94,7 +104,15 @@ fi
 grep -q '^ensure_local_files$' "$REPO/scripts/up.sh" || bad "up.sh does not call ensure_local_files"
 n="$(grep -c '^ *ensure_opencode_local_config$' "$REPO/scripts/setup.sh" || true)"
 [[ "$n" == 1 ]] || bad "setup.sh calls ensure_opencode_local_config $n times, not once"
-if grep -nE '^(ensure_hermes_env_files|sync_searxng_secret|ensure_opencode_local_config)\(\)' \
+grep -q '^ensure_hermes_worker_key$' "$REPO/scripts/setup.sh" || bad "setup.sh does not create the worker key"
+for s in setup.sh up.sh; do
+  grep -q '^prepare_local_stack$' "$REPO/scripts/$s" || bad "$s does not run prepare_local_stack"
+done
+if grep -nE '^\./scripts/(addon-dirs|web-browser-secrets|sync-signal-profile|sync-buzz-profile|sync-terminal-backend)\.sh|vault\.sh api-token' \
+  "$REPO/scripts/setup.sh" "$REPO/scripts/up.sh" >&2; then
+  bad "setup.sh or up.sh runs a prepare_local_stack step itself"
+fi
+if grep -nE '^(ensure_hermes_env_files|sync_searxng_secret|ensure_opencode_local_config|ensure_hermes_worker_key|prepare_local_stack)\(\)' \
   "$REPO/scripts/setup.sh" "$REPO/scripts/up.sh" >&2; then
   bad "a local-file function is defined outside scripts/lib/local-files.sh"
 fi

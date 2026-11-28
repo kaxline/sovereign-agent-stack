@@ -358,23 +358,6 @@ setup_ollama_profile() {
   log "Pointed LLM/embedding bindings at in-compose Ollama (http://ollama:11434)"
 }
 
-# ed25519 key for terminal.backend ssh. The private key is mounted only into
-# hermes. The public key is the worker's authorized_keys. Not a secret of the
-# host .env, and never written into the worker environment.
-ensure_hermes_worker_key() {
-  local dir="$ROOT/compose/hermes/worker/ssh"
-  local key="$dir/id_ed25519"
-  mkdir -p "$dir"
-  if [[ ! -f "$key" ]]; then
-    ssh-keygen -t ed25519 -f "$key" -N "" -C hermes-worker
-    log "Created hermes-worker SSH key"
-  else
-    log "Keeping existing hermes-worker SSH key"
-  fi
-  chmod 600 "$key"
-  chmod 644 "${key}.pub"
-}
-
 # --- Preflight ---
 require_cmd docker
 require_cmd ssh-keygen
@@ -528,8 +511,6 @@ fi
 ensure_hermes_env_files
 ensure_hermes_worker_key
 ensure_opencode_local_config
-# The browser service's token files are a bind-mount source when its profile is on.
-./scripts/web-browser-secrets.sh
 
 # LightRAG MCP stays off until rag is enabled (avoids connect timeouts on core-only).
 set_env_if_missing .env LIGHTRAG_MCP_ENABLED 0
@@ -537,21 +518,11 @@ set_env_if_missing .env LIGHTRAG_MCP_ENABLED 0
 # CalDAV MCP stays off until calendar is enabled.
 set_env_if_missing .env CALDAV_MCP_ENABLED 0
 
-# SQL MCP stays off until db is enabled. The services dir is a bind-mount
-# source for db-provision; create it before Docker does (root-owned on Linux).
+# SQL MCP stays off until db is enabled.
 set_env_if_missing .env SQL_MCP_ENABLED 0
-mkdir -p compose/postgres/services
 
 # Vikunja MCP stays off until todo is enabled and make todo-init has run.
 set_env_if_missing .env VIKUNJA_MCP_ENABLED 0
-
-# Every add-on's store under <data root>/addons, created now so core
-# services' bind mounts find it, whether or not the add-on is enabled.
-./scripts/addon-dirs.sh
-
-# The Bitwarden broker's API token. hermes mounts its folder on the core
-# profile, so the file has to exist before compose reads the mount.
-./scripts/vault.sh api-token
 
 # Twenty CRM stays off until crm is enabled (local) or a remote is added.
 set_env_if_missing .env TWENTY_LOCAL_ENABLED 0
@@ -574,15 +545,14 @@ set_env_if_missing .env CODING_EXTRA_ROOTS ""
 set_env_if_missing .env CONTEXT_EXTRA_ROOTS ""
 set_env_if_missing .env HERMES_TERMINAL_BACKEND ssh
 
-# Signal daemon off by default; sync profile + data/hermes/.env from the toggle.
+# Signal and Buzz off by default; Buzz agents are operator-local under data/hermes/.
 set_env_if_missing .env HERMES_SIGNAL_ENABLED 0
 set_env_if_missing .env SIGNAL_CLI_IMAGE "registry.gitlab.com/packaging/signal-cli/signal-cli-jre:v0-14-10-1"
-./scripts/sync-signal-profile.sh
-
-# Buzz off by default; independent agents are operator-local under data/hermes/.
 set_env_if_missing .env HERMES_BUZZ_ENABLED 0
-./scripts/sync-buzz-profile.sh
-./scripts/sync-terminal-backend.sh
+
+# Bind-mount sources, tokens and the Signal, Buzz and terminal-backend syncs,
+# the same steps up.sh runs before every start.
+prepare_local_stack
 
 # --- Optional profiles ---
 if [[ "$SETUP_RAG" -eq 1 ]]; then

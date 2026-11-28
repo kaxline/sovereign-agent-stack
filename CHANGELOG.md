@@ -31,6 +31,10 @@ the stack under another app.
   give `TWENTY_MULTIWORKSPACE_BOOL=false` from setup.sh and `true` from
   crm.sh.
 
+- `make up` and `make ensure-local` create the hermes-worker SSH key
+  (`compose/hermes/worker/ssh/id_ed25519`, which `terminal-ssh.yml` mounts)
+  when it is missing. Only `scripts/setup.sh` used to create it.
+
 ## v0.3.19 — 2026-11-25
 
 ### Upgrade steps

@@ -4,9 +4,10 @@
 #
 #   scripts/up.sh [--prepare] [--build SERVICE]... [--reload-hermes]
 #
-# --prepare     only create the missing gitignored local configs (the same
-#               files and generated keys setup.sh writes) and sync
-#               profiles (`make ensure-local`), and start nothing
+# --prepare     only create the missing gitignored local configs and keys,
+#               run the prepare steps setup.sh also runs
+#               (prepare_local_stack in lib/local-files.sh), sync profiles
+#               (`make ensure-local`), and start nothing
 # --build S     rebuild service S's image and recreate it after the start
 # --reload-hermes
 #               after the start, run both Hermes bootstraps with
@@ -34,16 +35,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 ensure_local_files
-mkdir -p compose/postgres/services
-./scripts/addon-dirs.sh
-./scripts/web-browser-secrets.sh
-./scripts/vault.sh api-token
 ./scripts/todo.sh ensure
 ./scripts/crm.sh ensure
 ./scripts/budget.sh ensure
-./scripts/sync-signal-profile.sh
-./scripts/sync-buzz-profile.sh
-./scripts/sync-terminal-backend.sh
+prepare_local_stack
 ./scripts/sync-profiles.sh
 ./scripts/check-n8n-keys.sh
 

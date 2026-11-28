@@ -47,10 +47,12 @@ grep -q 'no browser-service tokens created' "${tmp}/err" || fail "a refused data
 [ ! -e "${ROOT}/data/hermes/nope" ] || fail "nothing is created under a refused root"
 
 # Both entry points run it, and make ensure-local before --prepare stops.
-awk '/web-browser-secrets.sh/ { a = NR } /PREPARE_ONLY" == 1/ { p = NR } END { exit !(a && p && a < p) }' \
-  "${ROOT}/scripts/up.sh" || fail "scripts/up.sh runs web-browser-secrets.sh before --prepare stops"
-grep -q '^\./scripts/web-browser-secrets\.sh$' "${ROOT}/scripts/setup.sh" \
-  || fail "scripts/setup.sh runs web-browser-secrets.sh"
+sed -n '/^prepare_local_stack() {/,/^}/p' "${ROOT}/scripts/lib/local-files.sh" | grep -q 'scripts/web-browser-secrets\.sh$' \
+  || fail "prepare_local_stack runs web-browser-secrets.sh"
+awk '/^prepare_local_stack$/ { a = NR } /PREPARE_ONLY" == 1/ { p = NR } END { exit !(a && p && a < p) }' \
+  "${ROOT}/scripts/up.sh" || fail "scripts/up.sh runs prepare_local_stack before --prepare stops"
+grep -q '^prepare_local_stack$' "${ROOT}/scripts/setup.sh" \
+  || fail "scripts/setup.sh runs prepare_local_stack"
 ! grep -q 'WEB_BROWSER_DATA_DIR' "${ROOT}/scripts/setup.sh" \
   || fail "setup.sh must not write the tokens outside ASSISTANT_DATA_ROOT"
 

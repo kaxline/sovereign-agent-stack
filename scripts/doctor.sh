@@ -1314,7 +1314,7 @@ if [[ "$terminal_backend" == "ssh" ]]; then
   if [[ -f compose/hermes/worker/ssh/id_ed25519 && -f compose/hermes/worker/ssh/id_ed25519.pub ]]; then
     ok "hermes-worker SSH key present"
   else
-    warn "hermes-worker SSH key missing — run ./scripts/setup.sh"
+    warn "hermes-worker SSH key missing — run make ensure-local"
   fi
 elif [[ "$terminal_backend" == "local" ]]; then
   ok "local terminal backend does not use the worker key"
