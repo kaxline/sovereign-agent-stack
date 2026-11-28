@@ -22,6 +22,15 @@ the stack under another app.
   every other agent's entry and Buzz pubkey. Registry writes now replace the
   file atomically.
 
+- `make crm-add`, `make vault-add` and `make project-index` pass `--force`
+  only for `FORCE=1`, as `make budget-connect` already did. Any non-empty
+  value, `FORCE=0` included, used to force.
+
+- `scripts/setup.sh` reads `TWENTY_MULTIWORKSPACE` with the same rule as
+  `crm.sh` (`1`, `true`, `yes` or `on`, any case). `on` and `True` used to
+  give `TWENTY_MULTIWORKSPACE_BOOL=false` from setup.sh and `true` from
+  crm.sh.
+
 ## v0.3.19 — 2026-11-25
 
 ### Upgrade steps

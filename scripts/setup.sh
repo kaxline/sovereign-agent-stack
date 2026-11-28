@@ -305,12 +305,13 @@ setup_budget_profile() {
 
 # Twenty reads true/false; the stack's flag is 0/1 like every other.
 sync_twenty_multiworkspace_bool() {
-  local value
-  value="$(env_get_file .env TWENTY_MULTIWORKSPACE)"
-  case "$value" in
-    1|true|TRUE|yes|YES) upsert_env .env TWENTY_MULTIWORKSPACE_BOOL true ;;
-    *) upsert_env .env TWENTY_MULTIWORKSPACE_BOOL false ;;
-  esac
+  # env_truthy is the rule crm.sh's sync_bool applies through env_true, so the
+  # two scripts write the same value.
+  if env_truthy "$(env_get_file .env TWENTY_MULTIWORKSPACE)"; then
+    upsert_env .env TWENTY_MULTIWORKSPACE_BOOL true
+  else
+    upsert_env .env TWENTY_MULTIWORKSPACE_BOOL false
+  fi
 }
 
 setup_research_profile() {
