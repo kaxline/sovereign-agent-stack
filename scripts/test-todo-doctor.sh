@@ -64,6 +64,19 @@ doctor
 has "api-server holding the read/write token fails" "FAIL api-server holds the read/write Vikunja token"
 ok "api-server holding the read/write token fails"
 
+# The token stays off every command line: shims log the argv of grep and awk.
+shims="$tmp/shims"
+mkdir -p "$shims"
+for tool in grep awk; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/argv"\nexec %s "$@"\n' "$tmp" "$(command -v "$tool")" > "$shims/$tool"
+  chmod +x "$shims/$tool"
+done
+PATH="$shims:$PATH" doctor
+has "the shimmed run still fails" "FAIL api-server holds the read/write Vikunja token"
+[[ -s "$tmp/argv" ]] || fail "the shims logged nothing"
+if grep -qF tok-rw "$tmp/argv"; then fail "the read/write token reached argv: $(cat "$tmp/argv")"; fi
+ok "the read/write token never reaches argv"
+
 printf 'TODOS_KEY=\n' > "$h/profiles/api-server/.env"
 doctor
 has "an empty TODOS_KEY warns" "WARN Hermes api-server profile has no todos MCP entry"
