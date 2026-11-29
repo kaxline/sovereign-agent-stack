@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stdlib checks for project_sources / project-index (no PyYAML required)."""
+"""Stdlib checks for project_sources / project-index."""
 
 from __future__ import annotations
 
@@ -169,7 +169,7 @@ def test_stdlib_yaml_flow_and_block() -> None:
             "",
         ]
     )
-    data = ps.parse_sources_yaml(text, force_simple=True)
+    data = ps.parse_sources_yaml(text)
     sources = ps.sources_from_data(data)
     expect(len(sources) == 2, sources)
     expect(sources[0].include == ("**/*.md", "**/*.txt"), sources[0].include)

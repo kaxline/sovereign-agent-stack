@@ -86,7 +86,10 @@ can't be built, for example because `sources.yaml` is invalid.
 
 ## Extra source directories
 
-Declare extra trees in `sources.yaml` (copied by `make project-init`):
+Declare extra trees in `sources.yaml` (copied by `make project-init`). The
+stack reads it with its own parser, not a YAML library: top-level keys, lists
+of mappings, and `[...]` or `- item` lists of strings, as below. Anchors,
+multi-line strings and nested mappings are not supported.
 
 ```yaml
 version: 1
