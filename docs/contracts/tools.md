@@ -31,13 +31,13 @@ for.
 | `uses` | Stack services the add-on needs (`llm`, `search`, `storage`, `postgres`, `neo4j`, `redis`, `secrets`, `scheduler`) |
 | `permissions` | `reads` (personal-data classes), `writes`, `sends`, `exposesToAgent`, `egress`, and `cron` (`true`, `false` or `"ro"`) |
 | `mcp` | One server entry or a list: `name`, `title`, `service`, `path`, `transport`, `timeout`, `connectTimeout`, `tools`, `pin`, `writeTools`, `profiles`, `env`, `when`, and `auth` (`{header, scheme, env: {ro, rw}}`, the variable holding the token for each level) |
-| `mcp.instances` | In place of `service`, `path` and `name`: one server per stored instance, with `name` (`<prefix>{slug}`), a `url` template (`{setting:...}`, `{access}`, `{slug}`), and optional `access`, `auth` and `gate` |
+| `mcp.instances` | In place of `service`, `path` and `name`: one server per stored instance, with `name` (`<prefix>{slug}`), a `url` template (`{setting:...}`, `{access}`, `{slug}`), and optional `access`, `auth` or `headers` (extra request headers filled from instance settings and secrets, not with `auth`), and `gate` |
 | `vaultBackend` | A login backend for the agent's browser vault: `name`, `plugin`, `toolset`, `tools`, `profiles` |
 | `settings` | The add-on's settings schema, each with a `type`, optional `default`, `label`, `optional` and, for a `bool`, a gate `flag` |
 | `instances` | `{name, settings}`: a settings schema stored once per instance slug, plus `optional`, `errors` and the `connect`/`disconnect` hooks |
 | `commands` | `{service, instance, argv}` entries that `addon.sh run` runs in a service |
 | `hooks` | `prepare`, run on the host by every `addon.sh enable` before any service starts, and `init`, run once after the services start (`--reinit` runs it again). Each is `{command}` (a `commands` entry without an instance) or `{script}` (a `scripts/<name>.sh` argv); `prepare` must be a script |
-| `data` | Bind-mount paths and compose volumes that `addon.sh remove --delete-data` deletes |
+| `data` | Bind-mount `paths`, compose `volumes` and shared-Postgres `schemas` (each dropped with its `svc_<schema>` role) that `addon.sh remove --delete-data` deletes |
 | `backup` | `{secrets, recommended}`: lists of env var names that `addon.sh list --json` passes to callers that offer a backup |
 | `host` | A part that runs on the host instead of in Docker (`email-local` and `messages` use it); `addon.sh list --json` reports its `platform` |
 | `gateway` | `{platform, sync}`: the Hermes chat platform the add-on switches and the `scripts/<name>.sh` that seeds or clears it. A gateway add-on may have no `services` |
@@ -54,7 +54,7 @@ Rules a reader of the plans can rely on, all enforced by `validate`:
   `rw`. For an `ro` identity, plans leave out the entry's `writeTools`.
 - A service that mounts `secrets` may not be an MCP service.
 - Two `mcp` entries may not share a service, and an `mcp.name` may not take
-  a name core registers itself (`searxng`, `opencode`, `messages`).
+  a name core registers itself (`searxng`).
 
 ### Removed in 0.3.14
 
