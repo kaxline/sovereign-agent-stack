@@ -230,18 +230,13 @@ def _parse_block_list(
     return items, i
 
 
-def parse_sources_yaml(text: str, *, force_simple: bool = False) -> dict[str, Any]:
-    """Parse the constrained sources.yaml subset (or full YAML if PyYAML is present)."""
-    if not force_simple:
-        try:
-            import yaml  # type: ignore
+def parse_sources_yaml(text: str) -> dict[str, Any]:
+    """Parse the constrained sources.yaml subset.
 
-            data = yaml.safe_load(text) or {}
-            if isinstance(data, dict):
-                return data
-        except ImportError:
-            pass
-
+    The only parser, on the host and in containers, so one file gives the same
+    sources wherever it is read: top-level keys, block and flow lists of
+    scalars, and lists of flat mappings whose last key may hold a block list.
+    """
     lines = text.splitlines()
     root: dict[str, Any] = {}
     i = 0

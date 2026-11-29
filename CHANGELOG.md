@@ -10,6 +10,13 @@ the stack under another app.
 
 ### Changes
 
+- A project's `sources.yaml` is read by the stack's own parser everywhere.
+  The WebUI brief prefill in the `hermes` container used PyYAML when it was
+  installed, so a file using YAML beyond the documented subset could give
+  different sources there than `make project-index` on the host. See
+  [docs/projects.md](docs/projects.md#extra-source-directories) for the
+  subset.
+
 - `make hermes-upgrade` runs the new `scripts/hermes-upgrade.sh`, with the
   same `AGENT=` and `WEBUI=` arguments. It now adds `HERMES_AGENT_IMAGE_TAG`
   or `HERMES_WEBUI_IMAGE_TAG` to `.env` when the line is missing; before,
