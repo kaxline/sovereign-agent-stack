@@ -90,6 +90,7 @@ scripts/test-gateway-multiplex.py               image
 scripts/test-gptr-mcp-registration.sh           ci
 scripts/test-hermes-api-port.py                 ci docker
 scripts/test-hermes-topology.py                 image
+scripts/test-hermes-upgrade.sh                  ci
 scripts/test-history-budget.py                  ci image
 scripts/test-history-task-ids.py                ci image
 scripts/test-hosted-rooms.py                    image
