@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from overlay_patch import ROOT, edit, fail, install
+from overlay_patch import ROOT, FileEdit, edit_files, fail, install
 
 SIGNAL_ENV_SRC = Path("/bootstrap/signal_env.py")
 SIGNAL_ENV_DST = ROOT / "agent" / "signal_env.py"
@@ -47,19 +47,7 @@ WEIXIN_HELPER = '''def _weixin_env_pconfig():
 
 '''
 
-SIGNAL_HELPER = '''def _weixin_env_pconfig():
-    """Synthesize a Weixin PlatformConfig from .env secrets, or None."""
-    wx_token = get_secret("WEIXIN_TOKEN", "").strip()
-    wx_account = get_secret("WEIXIN_ACCOUNT_ID", "").strip()
-    if not (wx_token and wx_account):
-        return None
-    from gateway.config import PlatformConfig
-    return PlatformConfig(enabled=True, token=wx_token, extra={
-        "account_id": wx_account, "base_url": get_secret("WEIXIN_BASE_URL", "").strip(),
-        "cdn_base_url": get_secret("WEIXIN_CDN_BASE_URL", "").strip()})
-
-
-def _signal_env_pconfig():
+SIGNAL_FN = '''def _signal_env_pconfig():
     """Synthesize a Signal PlatformConfig from env when adapter is disabled."""
     # assistant-stack: synthesize Signal from env when adapter disabled
     from agent.signal_env import signal_env_pconfig
@@ -67,6 +55,8 @@ def _signal_env_pconfig():
 
 
 '''
+
+SIGNAL_HELPER = WEIXIN_HELPER + SIGNAL_FN
 
 CALL_OLD = '''    if not pconfig or not pconfig.enabled:
         pconfig = _weixin_env_pconfig() if platform_name == "weixin" else None
@@ -165,13 +155,16 @@ TOOLSETS_NEW = '''    "clarify",
 
 def main() -> None:
     install(SIGNAL_ENV_SRC, SIGNAL_ENV_DST, TAG)
-    edit(TOOL_TARGET, [(WEIXIN_HELPER, SIGNAL_HELPER), (CALL_OLD, CALL_NEW)], SIGNAL_MARKER, TAG,
-         label=f"(signal synth) {TOOL_TARGET}")
-    text = TOOL_TARGET.read_text(encoding="utf-8")
-    if TOOL_MARKER not in text and "SEND_MESSAGE_SCHEMA = {" in text:
-        fail(TAG, f"upstream SEND_MESSAGE_SCHEMA present again in {TOOL_TARGET}: re-check the reregister block")
-    edit(TOOL_TARGET, [(NOTE, REGISTER_BLOCK)], TOOL_MARKER, TAG, label=f"(reregister) {TOOL_TARGET}")
-    edit(TOOLSETS_TARGET, [(TOOLSETS_OLD, TOOLSETS_NEW)], TOOLSETS_MARKER, TAG)
+    if TOOL_TARGET.is_file():
+        text = TOOL_TARGET.read_text(encoding="utf-8")
+        if TOOL_MARKER not in text and "SEND_MESSAGE_SCHEMA = {" in text:
+            fail(TAG, f"upstream SEND_MESSAGE_SCHEMA present again in {TOOL_TARGET}: re-check the reregister block")
+    edit_files([
+        FileEdit(TOOL_TARGET, [(WEIXIN_HELPER, SIGNAL_HELPER), (CALL_OLD, CALL_NEW)],
+                 label=f"(signal synth) {TOOL_TARGET}", marker=SIGNAL_MARKER),
+        FileEdit(TOOL_TARGET, [(NOTE, REGISTER_BLOCK)], label=f"(reregister) {TOOL_TARGET}", marker=TOOL_MARKER),
+        FileEdit(TOOLSETS_TARGET, [(TOOLSETS_OLD, TOOLSETS_NEW)], marker=TOOLSETS_MARKER),
+    ], SIGNAL_MARKER, TAG)
 
 
 if __name__ == "__main__":
