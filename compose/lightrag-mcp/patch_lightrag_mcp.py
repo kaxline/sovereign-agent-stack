@@ -4,8 +4,10 @@ from pathlib import Path
 
 client_path = Path("/usr/local/lib/python3.11/site-packages/lightrag_mcp/lightrag_client.py")
 source = client_path.read_text()
+auth_old = "AuthenticatedClient(base_url=base_url, token=api_key, verify_ssl=False)"
+assert auth_old in source, "lightrag_client.py changed upstream"
 source = source.replace(
-    "AuthenticatedClient(base_url=base_url, token=api_key, verify_ssl=False)",
+    auth_old,
     "AuthenticatedClient(base_url=base_url, token=api_key, prefix=\"\", auth_header_name=\"X-API-Key\", verify_ssl=False)",
 )
 client_path.write_text(source)

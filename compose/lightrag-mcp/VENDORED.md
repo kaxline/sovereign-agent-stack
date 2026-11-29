@@ -54,19 +54,9 @@ request upstream.
 Change `LIGHTRAG_MCP_VERSION` in the `Dockerfile` and record the new version and commit in
 the table. Then, and whenever the LightRAG image changes:
 
-- The auth replace in `patch_lightrag_mcp.py` has no assert. If upstream changes the
-  `AuthenticatedClient(...)` line, the replace does nothing, the build still passes, and every
-  call gets a 401. If upstream fixes #15, delete that replace. Check the built image:
-
-  ```bash
-  docker compose --profile rag build lightrag-mcp
-  ```
-
-  ```bash
-  docker compose --profile rag run --rm --no-deps --entrypoint grep lightrag-mcp -n X-API-Key /usr/local/lib/python3.11/site-packages/lightrag_mcp/lightrag_client.py
-  ```
-
-  No output means the patch did not apply.
+- The auth replace in `patch_lightrag_mcp.py` asserts that `lightrag_client.py` still builds
+  `AuthenticatedClient(base_url=base_url, token=api_key, verify_ssl=False)`, so a changed line
+  fails the build. If upstream fixes #15, delete that replace.
 - The document-list patch asserts that `documents_documents_get.py` still calls
   `"url": "/documents",`, so a renamed file or changed URL fails the build. Check that the
   redefined `asyncio()` signature still matches what `lightrag_client.get_documents` passes,
