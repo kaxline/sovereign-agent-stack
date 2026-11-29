@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from overlay_patch import ROOT, edit, install
+from overlay_patch import ROOT, FileEdit, edit_files, install
 
 TAG = "[patch-browser-exec-hint]"
 TARGET = ROOT / "tools" / "browser_use_cli.py"
@@ -87,9 +87,12 @@ NEW_SAVE_NEXT = (
 
 def main() -> None:
     install(HELPER_SRC, HELPER_DST, TAG)
-    edit(TARGET, [(OLD_RESULT, NEW_RESULT)], MARKER_RESULT, TAG, label="result hints")
-    edit(TARGET, [(OLD_ECHO, NEW_ECHO)], MARKER_ECHO, TAG, label="expression echo")
-    edit(VAULT_TARGET, [(OLD_SAVE_NEXT, NEW_SAVE_NEXT)], MARKER_SAVE_NEXT, TAG, label="vault save next step")
+    edit_files([
+        FileEdit(TARGET, [(OLD_RESULT, NEW_RESULT)], label="result hints", marker=MARKER_RESULT),
+        FileEdit(TARGET, [(OLD_ECHO, NEW_ECHO)], label="expression echo", marker=MARKER_ECHO),
+        FileEdit(VAULT_TARGET, [(OLD_SAVE_NEXT, NEW_SAVE_NEXT)], label="vault save next step",
+                 marker=MARKER_SAVE_NEXT),
+    ], MARKER_RESULT, TAG)
 
 
 if __name__ == "__main__":
