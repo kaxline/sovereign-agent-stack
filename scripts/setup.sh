@@ -547,7 +547,6 @@ set_env_if_missing .env HERMES_TERMINAL_BACKEND ssh
 
 # Signal and Buzz off by default; Buzz agents are operator-local under data/hermes/.
 set_env_if_missing .env HERMES_SIGNAL_ENABLED 0
-set_env_if_missing .env SIGNAL_CLI_IMAGE "registry.gitlab.com/packaging/signal-cli/signal-cli-jre:v0-14-10-1"
 set_env_if_missing .env HERMES_BUZZ_ENABLED 0
 
 # Bind-mount sources, tokens and the Signal, Buzz and terminal-backend syncs,

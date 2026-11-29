@@ -10,6 +10,12 @@ the stack under another app.
 
 ### Changes
 
+- `scripts/setup.sh` no longer writes `SIGNAL_CLI_IMAGE` into `.env`. Without
+  the key, the `signal-cli` service uses the compose default, which moves
+  with each pin bump. An install that already has the line keeps it, and
+  that value still overrides the default; delete the line to follow the
+  compose pin.
+
 - The `hermes` container writes `dashboard.ws_ping_timeout: 120` into the
   default profile's `config.yaml` where the key is unset (was Hermes' 20 s).
   A busy dashboard no longer closes client-gateway and Boundary websockets
