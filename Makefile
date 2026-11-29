@@ -679,40 +679,11 @@ ssh-listener-test:
 gateway-preflight:
 	./scripts/gateway-preflight.sh
 
-# Upgrade Hermes and its WebUI together. The WebUI reads the agent's on-disk
-# state layout and is only tested against a matching agent, so bumping one alone
-# is the failure mode this target exists to prevent — pass both tags:
+# Upgrade Hermes and its WebUI together; pass both tags. See
+# scripts/hermes-upgrade.sh for what it changes.
 #   make hermes-upgrade AGENT=v0.23.2 WEBUI=0.52.702
-# Re-runs both profile bootstraps afterwards, because a new agent may add config
-# keys the running profiles do not have yet. Refuses an agent tag that dropped
-# gateway.standalone while the stack still pins it.
 hermes-upgrade:
-	@if [ -z "$(AGENT)" ] || [ -z "$(WEBUI)" ]; then \
-		echo "Usage: make hermes-upgrade AGENT=<agent-tag> WEBUI=<webui-tag>"; \
-		echo "  agent tags: https://hub.docker.com/r/nousresearch/hermes-agent/tags"; \
-		echo "  webui tags: https://github.com/nesquena/hermes-webui/releases (drop the leading v)"; \
-		echo; \
-		echo "Currently pinned:"; \
-		grep -E '^HERMES_(AGENT|WEBUI)_IMAGE_TAG=' .env; \
-		exit 1; \
-	fi
-	./scripts/check-hermes-standalone.sh "$(AGENT)"
-	@python3 -c 'import re,sys,pathlib; p=pathlib.Path(".env"); t=p.read_text(); \
-	    [t := re.sub(r"(?m)^%s=.*$$" % k, "%s=%s" % (k, v), t) for k, v in \
-	     (("HERMES_AGENT_IMAGE_TAG", "$(AGENT)"), ("HERMES_WEBUI_IMAGE_TAG", "$(WEBUI)"))]; \
-	    p.write_text(t)'
-	@grep -E '^HERMES_(AGENT|WEBUI)_IMAGE_TAG=' .env
-	docker compose pull hermes hermes-webui
-	$(MAKE) hermes-reload
-	docker compose up -d hermes-webui
-	@# bitwarden-signin is built FROM the agent image, so the new tag needs a
-	@# rebuild or its Chromium stops matching the agent's.
-	@if grep -qE '^BITWARDEN_ENABLED=1[[:space:]]*$$' .env; then \
-		docker compose --profile core --profile bitwarden up -d --no-deps --build bitwarden-signin; \
-	fi
-	@echo
-	@echo "Upgraded. Now run the verification block in docs/hermes-webui.md —"
-	@echo "the tool filters and skills.external_dirs are what silently regress."
+	@MAKE="$(MAKE)" ./scripts/hermes-upgrade.sh "$(AGENT)" "$(WEBUI)"
 
 # Removes Docker volumes and repo ./data (including hermes state).
 # Never deletes an ASSISTANT_DATA_ROOT that lives outside the repo.

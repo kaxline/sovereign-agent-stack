@@ -10,6 +10,14 @@ the stack under another app.
 
 ### Changes
 
+- `make hermes-upgrade` runs the new `scripts/hermes-upgrade.sh`, with the
+  same `AGENT=` and `WEBUI=` arguments. It now adds `HERMES_AGENT_IMAGE_TAG`
+  or `HERMES_WEBUI_IMAGE_TAG` to `.env` when the line is missing; before,
+  a missing line was left out and the pull used the compose default without
+  saying so. `BITWARDEN_ENABLED` set to `true`, `yes` or `on` now also
+  rebuilds `bitwarden-signin`, which only `1` did. Host `python3` is no
+  longer needed for the upgrade.
+
 - `scripts/setup.sh` no longer writes `SIGNAL_CLI_IMAGE` into `.env`. Without
   the key, the `signal-cli` service uses the compose default, which moves
   with each pin bump. An install that already has the line keeps it, and
