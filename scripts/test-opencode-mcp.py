@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Checks for opencode-mcp: root handling (needs_access hint, path aliases) and
-task bookkeeping (status, wait, continue, eviction of finished tasks).
+"""Checks for opencode-mcp: root handling (needs_access hint, path aliases),
+task bookkeeping (status, wait, continue, eviction of finished tasks) and
+task completion (_run_prompt against a scripted fake OpenCode: when a turn
+counts as finished, the /message fallback and the timeout paths).
 
 Stdlib only. fastmcp, httpx and starlette are stubbed so server.py imports
 without the container's dependencies; no tool talks to OpenCode here. The
@@ -198,6 +200,201 @@ def check_tasks_route(mod) -> None:
     checks.expect("secret" not in repr(out), f"/tasks leaks task text: {out}")
 
 
+class FakeResponse:
+    def __init__(self, status_code: int, data=None):
+        self.status_code = status_code
+        self._data = data
+
+    def json(self):
+        return self._data
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class FakeOpenCode:
+    """A stand-in for the httpx client _run_prompt gets.
+
+    Each GET of the message list returns the next of *snapshots* (the first is
+    the list before the prompt), then the last one again. *status* is what
+    GET /session/status answers for the session.
+    """
+
+    def __init__(self, snapshots, status=None, async_code=204, message_reply=None):
+        self.snapshots = list(snapshots)
+        self.status = status
+        self.async_code = async_code
+        self.message_reply = message_reply
+        self.calls: list[tuple] = []
+        self.listed = 0
+
+    def get(self, path, params=None):
+        self.calls.append(("GET", path, params))
+        if path == "/session/status":
+            if isinstance(self.status, Exception):
+                raise self.status
+            if isinstance(self.status, FakeResponse):
+                return self.status
+            return FakeResponse(200, {} if self.status is None else {"ses": self.status})
+        i = min(self.listed, len(self.snapshots) - 1)
+        self.listed += 1
+        return FakeResponse(200, self.snapshots[i])
+
+    def post(self, path, params=None, json=None):
+        self.calls.append(("POST", path, params, json))
+        if path.endswith("/prompt_async"):
+            return FakeResponse(self.async_code)
+        return FakeResponse(200, self.message_reply)
+
+
+def user(text="do it"):
+    return {"info": {"role": "user", "id": "u"}, "parts": [{"type": "text", "text": text}]}
+
+
+def assistant(mid, finish=None, text="", completed=None):
+    info = {"role": "assistant", "id": mid}
+    if finish is not None:
+        info["finish"] = finish
+    if completed is not None:
+        info["time"] = {"created": 1, "completed": completed}
+    return {"info": info, "parts": [{"type": "text", "text": text}] if text else []}
+
+
+def run_prompt(mod, fake, task_id="t1"):
+    with mod._tasks_lock:
+        mod._tasks[task_id] = {"status": "running", "progress": ""}
+    try:
+        return mod._run_prompt(fake, "ses", "do it", "/Users/you/code/app", task_id)
+    finally:
+        with mod._tasks_lock:
+            mod._tasks.pop(task_id, None)
+
+
+def check_completion(mod) -> None:
+    mod.POLL_INTERVAL_SEC = 0
+    mod.TASK_DEFAULT_TIMEOUT = 5
+    old = assistant("a0", "stop", "old reply", completed=1)
+
+    # _extract_text: text parts, completed tool output, nothing else.
+    parts = [
+        {"type": "text", "text": "plan"},
+        {"type": "tool", "tool": "bash", "state": {"status": "completed", "output": "ok"}},
+        {"type": "tool", "tool": "bash", "state": {"status": "running", "output": "half"}},
+        {"type": "tool", "state": {"status": "completed", "output": "anon"}},
+        {"type": "reasoning", "text": "hidden"},
+        "junk",
+    ]
+    got = mod._extract_text(parts)
+    checks.expect(got == "plan\n[bash] ok\n[tool] anon", f"_extract_text parts: {got!r}")
+    checks.expect(mod._extract_text({"parts": parts[:1]}) == "plan", "_extract_text on a message dict")
+    checks.expect(mod._extract_text(None) == "" and mod._extract_text("raw") == "raw",
+                  "_extract_text on None and a string")
+
+    # _assistant_snapshot: the latest assistant message, by info.role or role.
+    snap = mod._assistant_snapshot([old, assistant("a1", "tool-calls", "mid"), user()])
+    checks.expect(snap == {"id": "a1", "finish": "tool-calls", "completed": None, "text": "mid"},
+                  f"snapshot skips a trailing user message: {snap}")
+    snap = mod._assistant_snapshot([{"role": "model", "info": {"id": "m1"}, "parts": []}])
+    checks.expect(snap["id"] == "m1", f"snapshot takes role model outside info: {snap}")
+    checks.expect(mod._assistant_snapshot([user()])["id"] is None, "snapshot with no assistant message")
+
+    # _prompt_finished: the finish vocabulary.
+    def finished(before, **snap):
+        return mod._prompt_finished(before, {"id": "a1", "finish": None, "completed": None, **snap})
+    for finish in ("stop", "end_turn", "length", "error", "cancelled", "aborted", "STOP"):
+        checks.expect(finished("a0", finish=finish), f"finish={finish} should end the turn")
+    checks.expect(not finished("a0", finish="tool-calls", completed=5), "tool-calls is not the end")
+    checks.expect(not finished("a0", finish="tool_calls", completed=5), "tool_calls is not the end")
+    checks.expect(not finished("a0", completed=5), "time.completed without finish is not the end")
+    checks.expect(finished("a0", finish="other", completed=5), "time.completed with another finish ends")
+    checks.expect(not finished("a0", finish="other"), "an unknown finish without time.completed")
+    checks.expect(not finished("a1", finish="stop"), "the assistant message from before the prompt")
+    checks.expect(not mod._prompt_finished(None, {"id": None, "finish": "stop"}), "no assistant id")
+
+    # _session_busy: each status shape.
+    busy_cases = [
+        ({"type": "busy"}, True), ({"status": "running"}, True), ("working", True),
+        ({"type": "idle"}, False), ("done", False), ({"type": "retry"}, None), (None, None),
+        (FakeResponse(500), None), (RuntimeError("down"), None),
+    ]
+    for status, want in busy_cases:
+        got = mod._session_busy(FakeOpenCode([[]], status=status), "ses")
+        checks.expect(got is want, f"_session_busy({status!r}): want {want}, got {got}")
+
+    # A tool-call turn, then the stop turn: returns the stop turn's text.
+    fake = FakeOpenCode([
+        [user(), old],
+        [user(), old, user(), assistant("a1", "tool-calls", "editing", completed=2)],
+        [user(), old, user(), assistant("a1", "tool-calls", "editing", completed=2),
+         assistant("a2", "stop", "all done", completed=3)],
+    ])
+    out = run_prompt(mod, fake)
+    checks.expect(out == {"raw": None, "text": "all done"}, f"tool-calls then stop: {out}")
+    checks.expect(fake.listed == 3, f"tool-calls then stop listed messages {fake.listed} times")
+    post = [c for c in fake.calls if c[0] == "POST"]
+    checks.expect(len(post) == 1 and post[0][1] == "/session/ses/prompt_async"
+                  and post[0][2] == {"directory": "/Users/you/code/app"}
+                  and post[0][3] == {"parts": [{"type": "text", "text": "do it"}]},
+                  f"prompt_async request: {post}")
+
+    # The previous reply is still the latest for a while: not mistaken for the answer.
+    fake = FakeOpenCode([[user(), old], [user(), old], [user(), old, user()],
+                         [user(), old, user(), assistant("a1", "end_turn", "new reply")]])
+    out = run_prompt(mod, fake)
+    checks.expect(out["text"] == "new reply" and fake.listed == 4, f"stale previous id: {out}, {fake.listed}")
+
+    # time.completed alone never ends the turn; finish=stop on the same message does.
+    fake = FakeOpenCode([[old], [old, assistant("a1", None, "almost", completed=4)],
+                         [old, assistant("a1", "stop", "finished", completed=4)]])
+    out = run_prompt(mod, fake)
+    checks.expect(out["text"] == "finished" and fake.listed == 3, f"time.completed alone: {out}")
+
+    # Progress while busy, in a session with no assistant text yet.
+    seen: list[str] = []
+    fake = FakeOpenCode([[user()], [user()], [user(), assistant("a1", "stop", "x")]], status={"type": "busy"})
+    orig_list = mod._list_messages
+
+    def spy(client, session_id, directory):
+        with mod._tasks_lock:
+            if "t1" in mod._tasks:
+                seen.append(mod._tasks["t1"]["progress"])
+        return orig_list(client, session_id, directory)
+    mod._list_messages = spy
+    try:
+        run_prompt(mod, fake)
+    finally:
+        mod._list_messages = orig_list
+    checks.expect("OpenCode session busy…" in seen, f"busy progress: {seen}")
+
+    # prompt_async missing (404): the synchronous /message reply is used.
+    reply = {"info": {"role": "assistant", "id": "a1"},
+             "parts": [{"type": "text", "text": "sync reply"},
+                       {"type": "tool", "tool": "bash", "state": {"status": "completed", "output": "ran"}}]}
+    fake = FakeOpenCode([[old]], async_code=404, message_reply=reply)
+    out = run_prompt(mod, fake)
+    checks.expect(out == {"raw": reply, "text": "sync reply\n[bash] ran"}, f"/message fallback: {out}")
+    post = [c for c in fake.calls if c[0] == "POST"]
+    checks.expect([c[1] for c in post] == ["/session/ses/prompt_async", "/session/ses/message"]
+                  and post[1][2] == {"directory": "/Users/you/code/app"} and post[1][3] == post[0][3],
+                  f"/message fallback requests: {post}")
+    fake = FakeOpenCode([[old]], async_code=404, message_reply={"info": {"id": "a1"}, "parts": []})
+    out = run_prompt(mod, fake)
+    checks.expect(out["text"] == str(fake.message_reply)[:2000], f"/message with no text: {out}")
+
+    # Timeout: the latest assistant text, else TimeoutError.
+    mod.TASK_DEFAULT_TIMEOUT = 0.05
+    fake = FakeOpenCode([[old], [old, assistant("a1", "tool-calls", "partial work")]])
+    out = run_prompt(mod, fake)
+    checks.expect(out == {"raw": None, "text": "partial work"}, f"timeout with partial text: {out}")
+    fake = FakeOpenCode([[user()]])
+    try:
+        out = run_prompt(mod, fake)
+        checks.fail(f"timeout with no reply returned {out}")
+    except TimeoutError as exc:
+        checks.expect("timed out" in str(exc), f"timeout message: {exc}")
+
+
 def main() -> int:
     install_stubs()
     base = {
@@ -271,6 +468,7 @@ def main() -> int:
 
     check_tasks(load(base))
     check_tasks_route(load(base))
+    check_completion(load(base))
 
     checks.finish("ok")
 
