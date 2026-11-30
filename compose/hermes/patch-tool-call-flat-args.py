@@ -14,6 +14,11 @@ Fixes observed in WebUI sessions:
 
 These are stack-wide compatibility shims: correct calls are unchanged.
 
+On v0.23.2 upstream parses a stringified ``calls`` itself (#114484), and it
+refuses an entry without a top-level name before the nested-name fix runs, so
+shape 2 is not recovered. scripts/test-text-tool-call-recovery.py covers the
+other shapes.
+
 Hermes v2026.9+ routes parsing through ``normalize_tool_call_entries``.
 """
 from __future__ import annotations

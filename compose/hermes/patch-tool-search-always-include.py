@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Honor tools.tool_search.always_include when classifying deferrable tools.
 
-Hermes v2026.9+ (still v0.22) ignores that list. MCP tools (toolset mcp-*)
+Hermes v2026.9+ (still v0.23.2) ignores that list;
+scripts/test-text-tool-call-recovery.py fails once upstream reads it. MCP tools (toolset mcp-*)
 always defer, so the model must tool_search → tool_describe → tool_call even
 for stack pins (SearXNG, LightRAG, OpenCode). This overlay keeps
 always_include names in the model-visible schema, including names on the
