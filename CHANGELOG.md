@@ -10,6 +10,12 @@ the stack under another app.
 
 ### Changes
 
+- A `tool_call` entry that puts the tool name inside `arguments`
+  (`{"calls": [{"arguments": {"name": "mcp__searxng__web_url_read", "url": ...}}]}`,
+  with `arguments` as an object or a JSON string) now runs the named tool
+  instead of failing with "tool_call calls[0] requires a 'name'". A bridge
+  tool named this way is still refused.
+
 - `addon_cli.py plan-remove` prints only the line form `addon.sh remove
   --delete-data` reads (`service`, `volume`, `schema`, `delete`, `kept` and
   `reload` lines). The JSON object and the `--lines` flag are gone; no stack

@@ -178,6 +178,10 @@ shapes = {
     "flat siblings in an entry": ({"calls": [{"name": U, "url": "u"}]}, [{"name": U, "arguments": {"url": "u"}}]),
     "flat siblings beside calls": ({"calls": [{"name": U}], "url": "u"}, [{"name": U, "arguments": {"url": "u"}}]),
     "legacy single, flat": ({"name": U, "url": "u"}, [{"name": U, "arguments": {"url": "u"}}]),
+    "nested name, dict arguments": ({"calls": [{"arguments": {"name": U, "url": "u"}}]},
+                                    [{"name": U, "arguments": {"url": "u"}}]),
+    "nested name, JSON-string arguments": ({"calls": [{"arguments": json.dumps({"name": "web_url_read", "url": "u"})}]},
+                                           [{"name": U, "arguments": {"url": "u"}}]),
     "short alias": ({"calls": [{"name": "web_url_read", "arguments": {"url": "u"}}]},
                     [{"name": U, "arguments": {"url": "u"}}]),
     "stringified calls": ({"calls": json.dumps([{"name": "web_url_read", "arguments": {"url": "u"}}])},
@@ -190,6 +194,10 @@ for label, (args, want) in shapes.items():
     assert err is None and entries == want, f"{label}: {entries} {err}"
 entries, err = norm({"calls": "[not json"})
 assert entries == [] and "not valid JSON" in err, err
+entries, err = norm({"calls": [{"arguments": {"name": "tool_call", "calls": []}}]})
+assert entries == [] and "bridge tool" in err, err
+entries, err = norm({"calls": [{"arguments": {"url": "u"}}]})
+assert entries == [] and "requires a 'name'" in err, err
 
 # always_include keeps a curated-defer name visible.
 cfg = ts.load_config_readonly()

@@ -3,23 +3,21 @@
 
 Fixes observed in WebUI sessions:
 
-1. Flat siblings — tool_call({name, query}) instead of arguments={query}
-2. Nested name — tool_call({arguments: {name, url}}) with no top-level name
-3. Short MCP aliases — tool_call({name: "web_url_read", ...}) instead of
+1. Flat siblings: tool_call({name, query}) instead of arguments={query}, in a
+   ``calls`` entry, beside ``calls``, or in the legacy single shape
+2. Nested name: tool_call({calls: [{arguments: {name, url}}]}) with no name on
+   the entry. ``arguments`` may be a dict or a JSON string. The name is taken
+   out of ``arguments`` before upstream's "requires a 'name'" check, so the
+   bridge-tool refusal still applies to it.
+3. Short MCP aliases: tool_call({name: "web_url_read", ...}) instead of
    mcp__searxng__web_url_read (not deferrable under the short name)
-4. Stringified calls — tool_call({calls: "[{...}]"}) instead of a real array
-   (local models often JSON-encode the array as a string; upstream only
-   json.loads nested ``arguments``, so validation fails with
-   "calls must be a non-empty array")
 
 These are stack-wide compatibility shims: correct calls are unchanged.
 
-On v0.23.2 upstream parses a stringified ``calls`` itself (#114484), and it
-refuses an entry without a top-level name before the nested-name fix runs, so
-shape 2 is not recovered. scripts/test-text-tool-call-recovery.py covers the
-other shapes.
-
-Hermes v2026.9+ routes parsing through ``normalize_tool_call_entries``.
+A stringified ``calls`` (tool_call({calls: "[{...}]"})) is parsed upstream
+(#114484) in every tag the overlays support (v0.22.7, v0.23.1, v0.23.2), so
+this overlay no longer edits that check. scripts/test-text-tool-call-recovery.py
+covers every shape above.
 """
 from __future__ import annotations
 
@@ -47,9 +45,6 @@ OLD_APPEND = '''        if not isinstance(raw_args, dict):
 NEW_APPEND = '''        if not isinstance(raw_args, dict):
             return [], f"tool_call calls[{position}].arguments must be an object"
         # assistant-stack: tool_call arg shape fixes
-        if not name and isinstance(raw_args, dict) and raw_args.get("name"):
-            name = str(raw_args.get("name") or "").strip()
-            raw_args = {k: v for k, v in raw_args.items() if k != "name"}
         if not raw_args and isinstance(raw, dict):
             _flat = {
                 k: v for k, v in raw.items()
@@ -87,29 +82,32 @@ NEW_LEGACY_SINGLE = '''        if not str(args.get("name") or "").strip():
         raw_calls = [{"name": args.get("name"), "arguments": _legacy_args}]
 '''
 
-OLD_CALLS_LIST_CHECK = '''    if isinstance(raw_calls, dict):
-        raw_calls = [raw_calls]
-    if not isinstance(raw_calls, list) or not raw_calls:
-        return [], "tool_call 'calls' must be a non-empty array of {name, arguments}"
+# Take a name nested in the entry's arguments before upstream refuses the entry.
+OLD_NAME_CHECK = '''        name = str(raw.get("name") or "").strip()
+        if not name:
+            return [], f"tool_call calls[{position}] requires a 'name'"
 '''
 
-NEW_CALLS_LIST_CHECK = '''    # assistant-stack: tool_call stringified calls
-    if isinstance(raw_calls, str):
-        try:
-            raw_calls = json.loads(raw_calls)
-        except json.JSONDecodeError as e:
-            return [], f"tool_call 'calls' is not valid JSON: {e}"
-    if isinstance(raw_calls, dict):
-        raw_calls = [raw_calls]
-    if not isinstance(raw_calls, list) or not raw_calls:
-        return [], "tool_call 'calls' must be a non-empty array of {name, arguments}"
+NEW_NAME_CHECK = '''        name = str(raw.get("name") or "").strip()
+        # assistant-stack: tool_call nested name
+        _nested = raw.get("arguments") if not name else None
+        if isinstance(_nested, str):
+            try:
+                _nested = json.loads(_nested)
+            except json.JSONDecodeError:
+                _nested = None
+        if isinstance(_nested, dict) and str(_nested.get("name") or "").strip():
+            name = str(_nested["name"]).strip()
+            raw = {**raw, "arguments": {k: v for k, v in _nested.items() if k != "name"}}
+        if not name:
+            return [], f"tool_call calls[{position}] requires a 'name'"
 '''
 
 def main() -> None:
     install(ALIASES_SRC, ALIASES_DST, TAG)
     anchor = "def normalize_tool_call_entries("
     edit(TARGET, [(anchor, STACK_ALIASES + "\n" + anchor), (OLD_APPEND, NEW_APPEND),
-                  (OLD_LEGACY_SINGLE, NEW_LEGACY_SINGLE), (OLD_CALLS_LIST_CHECK, NEW_CALLS_LIST_CHECK)],
+                  (OLD_LEGACY_SINGLE, NEW_LEGACY_SINGLE), (OLD_NAME_CHECK, NEW_NAME_CHECK)],
          MARKER, TAG)
 
 
