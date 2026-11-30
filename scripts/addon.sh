@@ -919,7 +919,7 @@ ev_kept() {
 remove_data() {
   local sid="$1" line services=() volumes=() schemas=() paths=() project vol schema path msg started=0 reload=0
   data_env_json "$sid"
-  cli_checked "" plan-remove "$sid" --env "$DATA_ENV_JSON" --flags "$(env_flags_json)" --repo "$ROOT" --lines
+  cli_checked "" plan-remove "$sid" --env "$DATA_ENV_JSON" --flags "$(env_flags_json)" --repo "$ROOT"
   while IFS= read -r line; do
     case "$line" in
       "service "*) services+=("${line#service }") ;;
