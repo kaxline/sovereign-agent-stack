@@ -1162,8 +1162,19 @@ plan_remove() {
   python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "$ADDONS_DIR" --data-root "${root}/data" \
     plan-remove fixture --env "$1" --flags "$2" --repo "$root" > "$out" 2>&1 || true
 }
-plan_is() { python3 -c 'import json, os, sys
-p = json.load(open(sys.argv[1]))
+# plan_is EXPR: EXPR holds for $out's plan-remove lines read into p, a dict of
+# services, volumes, schemas and delete lists, kept [{path, reason}] and reload.
+plan_is() { python3 -c 'import os, sys
+p = {"services": [], "volumes": [], "schemas": [], "delete": [], "kept": [], "reload": False}
+for line in open(sys.argv[1]).read().splitlines():
+    kind, _, rest = line.partition(" ")
+    if kind == "reload":
+        p["reload"] = True
+    elif kind == "kept":
+        reason, _, path = rest.partition("\t")
+        p["kept"].append({"path": path, "reason": reason})
+    else:
+        {"service": p["services"], "volume": p["volumes"], "schema": p["schemas"], "delete": p["delete"]}[kind].append(rest)
 r, t = os.environ["TEST_ROOT"], os.environ["TEST_TMP"]
 sys.exit(0 if eval(sys.argv[2]) else 1)' "$out" "$1" 2> /dev/null; }
 seed_data() {
@@ -1180,7 +1191,7 @@ n=$((n + 1)); out="${tmp}/out/${n}"
 python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "$ADDONS_DIR" --data-root "${root}/data" data-envs fixture > "$out" 2>&1 || true
 if grep -qx FIXTURE_DATA_DIR "$out"; then ok "data-envs names the env of each data path"; else bad "data-envs names the env of each data path"; sed 's/^/    /' "$out"; fi
 plan_remove '{}' '{}'
-r=0; plan_is 'p == {"services": ["fixture-seed", "fixture-worker", "fixture-extra"], "volumes": ["fixture_cache"], "schemas": [], "delete": [r + "/data/fixture", r + "/data/addons/fixture"], "kept": []}' || r=1
+r=0; plan_is 'p == {"services": ["fixture-seed", "fixture-worker", "fixture-extra"], "volumes": ["fixture_cache"], "schemas": [], "delete": [r + "/data/fixture", r + "/data/addons/fixture"], "kept": [], "reload": False}' || r=1
 check "plan-remove lists services, volumes and the paths to delete" "$r"
 plan_remove '{}' '{"FIXTURE_ADDON_ENABLED":"1"}'
 if grep -q '^error: .*enabled' "$out"; then ok "plan-remove refuses an enabled add-on"; else bad "plan-remove refuses an enabled add-on"; sed 's/^/    /' "$out"; fi

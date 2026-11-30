@@ -86,24 +86,25 @@ runs in the Hermes image through stack_python, so the host needs no python3.
     data-envs SID
         Prints the env names the data.paths of every add-on declare, SID's
         first, one per line. addon.sh passes only these to plan-remove.
-    plan-remove SID --env JSON --flags JSON --repo DIR [--lines]
+    plan-remove SID --env JSON --flags JSON --repo DIR
         Exits 2 while SID's builtin flag is "1" in --flags (the .env flags).
-        Prints {"services": [...], "volumes": [...], "schemas": [...],
-        "delete": [...], "kept": [{"path", "reason"}]}: every one-shot and
-        service, the compose volumes, the shared-Postgres schemas (data.schemas,
-        which no other add-on may declare), and SID's data.paths sorted into those to delete and
-        those to keep. A path is the value of its env in --env (addon.sh puts
-        the caller's environment first, then .env), else its default, joined
-        to DIR (the repo root) and normalised lexically: symlinks are never
-        resolved. It is kept, with the reason, when it is a data directory
-        (DIR/data or --data-root), lies outside both, holds a data directory,
-        or is, holds or lies inside hermes, addons or a USER_DATA_SUBDIRS
-        directory under either (as written or with symlinks resolved), has a symlink between the data
-        directory and itself, or overlaps a path that another add-on whose
-        builtin flag is "1" declares. data/addons/SID is always the last item
-        of "delete". --lines prints `service NAME`, `volume NAME`,
-        `schema NAME`, `delete PATH` and `kept REASON<tab>PATH` lines instead, for addon.sh;
-        a path with a control character is refused (exit 2).
+        Prints one line per item, for addon.sh: `service NAME` for every
+        one-shot and service, `volume NAME` for the compose volumes, `schema
+        NAME` for the shared-Postgres schemas (data.schemas, which no other
+        add-on may declare), then SID's data.paths sorted into `delete PATH`
+        and `kept REASON<tab>PATH` lines, and `reload` when a stored instance
+        has an endpoint. A path is the value of its env in --env (addon.sh
+        puts the caller's environment first, then .env), else its default,
+        joined to DIR (the repo root) and normalised lexically: symlinks are
+        never resolved. It is kept, with the reason, when it is a data
+        directory (DIR/data or --data-root), lies outside both, holds a data
+        directory, or is, holds or lies inside hermes, addons or a
+        USER_DATA_SUBDIRS directory under either (as written or with symlinks
+        resolved), has a symlink between the data directory and itself, or
+        overlaps a path that another add-on whose builtin flag is "1"
+        declares. data/addons/SID is always the last `delete` line. A path
+        with a control character is refused (exit 2) before anything is
+        printed.
     delete-path PATH --repo DIR --sid SID
         Deletes PATH: a symlink or file is unlinked, a directory removed with
         shutil.rmtree, which doesn't follow symlinks inside it. Refuses
@@ -793,10 +794,6 @@ def cmd_plan_remove(args) -> None:
         (oneshots if name in runs_once else services).append(name)
     volumes = am.data_volumes(manifest)
     schemas = am.data_schemas(manifest)
-    if not args.lines:
-        _dump({"services": oneshots + services, "volumes": volumes, "schemas": schemas,
-               "delete": delete, "kept": kept})
-        return
     for item in delete + [k["path"] for k in kept]:
         if any(unicodedata.category(c) == "Cc" for c in item):
             raise Fail("a data path has a control character")
@@ -1054,7 +1051,6 @@ def main(argv: list[str]) -> int:
     s.add_argument("--env", default="{}")
     s.add_argument("--flags", default="{}")
     s.add_argument("--repo", required=True)
-    s.add_argument("--lines", action="store_true")
     s.set_defaults(func=cmd_plan_remove)
     s = sub.add_parser("delete-path")
     s.add_argument("path")

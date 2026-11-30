@@ -10,6 +10,11 @@ the stack under another app.
 
 ### Changes
 
+- `addon_cli.py plan-remove` prints only the line form `addon.sh remove
+  --delete-data` reads (`service`, `volume`, `schema`, `delete`, `kept` and
+  `reload` lines). The JSON object and the `--lines` flag are gone; no stack
+  script used the JSON form.
+
 - A project's `sources.yaml` is read by the stack's own parser everywhere.
   The WebUI brief prefill in the `hermes` container used PyYAML when it was
   installed, so a file using YAML beyond the documented subset could give
