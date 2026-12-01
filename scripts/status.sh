@@ -38,16 +38,6 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$JSON" == 1 ]] || { printf 'error: status.sh prints JSON only; pass --json\n' >&2; exit 2; }
 
-stack_version() {
-  local v=""
-  if [[ -f .stack-version ]]; then
-    v="$(head -1 .stack-version | tr -d '[:space:]')"
-  elif [[ -e .git ]] && command -v git > /dev/null 2>&1; then
-    v="$(git describe --tags --always 2> /dev/null || true)"
-  fi
-  printf '%s\n' "${v:-unknown}"
-}
-
 errlog="$(mktemp)"
 trap 'rm -f "$errlog"' EXIT
 if ! config="$(docker compose config --format json 2> "$errlog")"; then

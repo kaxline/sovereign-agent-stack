@@ -333,6 +333,32 @@ for n in 0 1 2 3 4 5 6 7 8 9; do
 done
 [ ! -L "$lock" ] || fail "lock left after the concurrent sets"
 
+# --- lib/env.sh: stack_version ---------------------------------------------
+# .stack-version wins; else git describe; else "unknown". --release-only takes
+# only a vX tag and prints nothing without one.
+sv="${tmp}/sv"
+mkdir -p "$sv"
+[ "$(cd "$sv" && stack_version)" = unknown ] || fail "stack_version without .stack-version or git"
+[ -z "$(cd "$sv" && stack_version --release-only)" ] || fail "stack_version --release-only without a source"
+printf ' v1.2.3 \nignored\n' > "${sv}/.stack-version"
+[ "$(cd "$sv" && stack_version)" = v1.2.3 ] || fail "stack_version ignores .stack-version"
+[ "$(cd "$sv" && stack_version --release-only)" = v1.2.3 ] || fail "stack_version --release-only ignores .stack-version"
+if command -v git > /dev/null 2>&1; then
+  rm "${sv}/.stack-version"
+  (
+    cd "$sv"
+    git init -q . && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one
+    git tag later-tag
+  )
+  head="$(cd "$sv" && git rev-parse --short HEAD)"
+  [ "$(cd "$sv" && stack_version)" = later-tag ] || fail "stack_version on a tag: $(cd "$sv" && stack_version)"
+  [ -z "$(cd "$sv" && stack_version --release-only)" ] || fail "stack_version --release-only took a non-release tag"
+  (cd "$sv" && git tag -d later-tag > /dev/null)
+  [ "$(cd "$sv" && stack_version)" = "$head" ] || fail "stack_version untagged should be the short hash"
+  (cd "$sv" && git tag v0.9.1)
+  [ "$(cd "$sv" && stack_version --release-only)" = v0.9.1 ] || fail "stack_version --release-only on a release tag"
+fi
+
 # --- lib/env.sh: script_help ----------------------------------------------
 # --help is the whole header: it ends on the header's last line before the
 # bash note, for every script that prints its header that way.

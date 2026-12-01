@@ -64,16 +64,8 @@ version_key() {
   printf '%06d%06d%06d\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
 }
 
-this_version() {
-  if [[ -f .stack-version ]]; then
-    head -1 .stack-version | tr -d '[:space:]'
-  elif [[ -e .git ]]; then
-    git describe --tags --match 'v[0-9]*' 2> /dev/null || true
-  fi
-}
-
 [[ -n "$FROM" ]] || fail bad_input "--from VERSION is required"
-[[ -n "$TO" ]] || TO="$(this_version)"
+[[ -n "$TO" ]] || TO="$(stack_version --release-only)"
 [[ -n "$TO" ]] || fail bad_input "cannot tell this tree's version; pass --to"
 from_key="$(version_key "$FROM")" || fail bad_input "--from ${FROM} is not vX.Y.Z"
 to_key="$(version_key "$TO")" || fail bad_input "--to ${TO} is not vX.Y.Z"

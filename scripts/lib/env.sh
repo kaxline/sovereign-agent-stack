@@ -204,3 +204,26 @@ gateway_topology() {
     *) echo standalone ;;
   esac
 }
+
+# stack_version [--release-only]: this tree's version, run from the stack
+# directory. .stack-version (written by install.sh) wins; else `git describe
+# --tags --always`; else "unknown". --release-only takes only a vX tag from
+# git, with no hash fallback, and prints nothing when there is none.
+stack_version() {
+  local v="" release=0
+  [[ "${1:-}" == "--release-only" ]] && release=1
+  if [[ -f .stack-version ]]; then
+    v="$(head -1 .stack-version | tr -d '[:space:]')"
+  elif [[ -e .git ]] && command -v git > /dev/null 2>&1; then
+    if [[ "$release" == 1 ]]; then
+      v="$(git describe --tags --match 'v[0-9]*' 2> /dev/null || true)"
+    else
+      v="$(git describe --tags --always 2> /dev/null || true)"
+    fi
+  fi
+  if [[ "$release" == 1 ]]; then
+    printf '%s\n' "$v"
+  else
+    printf '%s\n' "${v:-unknown}"
+  fi
+}
