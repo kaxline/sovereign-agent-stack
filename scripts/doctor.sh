@@ -89,7 +89,7 @@ if has_profile core; then
     bad "compose/hermes/browser.env missing — run ./scripts/setup.sh"
   fi
   dash_pw="$(env_get HERMES_DASHBOARD_PASSWORD)"
-  if [[ -z "$dash_pw" || "$dash_pw" == change-me* ]]; then
+  if [[ -z "$dash_pw" ]] || env_placeholder "$dash_pw"; then
     bad "HERMES_DASHBOARD_PASSWORD is unset or still a placeholder"
   else
     ok "HERMES_DASHBOARD_PASSWORD is set"
@@ -446,11 +446,13 @@ if has_profile rag || has_profile neo4j; then
   has_profile rag && _graph_keys="${_graph_keys} LIGHTRAG_API_KEY"
   for key in $_graph_keys; do
     val="$(env_get "$key")"
-    case "$val" in
-      "") bad "${key} is empty and rag or neo4j is on — run ./scripts/setup.sh" ;;
-      change-me* | change_me*) warn "${key} is still the .env.example placeholder — run ./scripts/setup.sh" ;;
-      *) ok "${key} is set" ;;
-    esac
+    if [[ -z "$val" ]]; then
+      bad "${key} is empty and rag or neo4j is on — run ./scripts/setup.sh"
+    elif env_placeholder "$val"; then
+      warn "${key} is still the .env.example placeholder — run ./scripts/setup.sh"
+    else
+      ok "${key} is set"
+    fi
   done
   # Silent unless neo4j is running and unhealthy. An auth failure means the
   # volume kept the password it was created with.
@@ -474,11 +476,13 @@ if has_profile automation; then
   # only show up as n8n failing to decrypt its credentials.
   for key in N8N_ENCRYPTION_KEY N8N_USER_MANAGEMENT_JWT_SECRET; do
     val="$(env_get "$key")"
-    case "$val" in
-      "") bad "${key} is empty and automation is on — run ./scripts/setup.sh" ;;
-      change-me* | change_me* | n8n-local-*) warn "${key} is still the .env.example placeholder — run ./scripts/setup.sh" ;;
-      *) ok "${key} is set" ;;
-    esac
+    if [[ -z "$val" ]]; then
+      bad "${key} is empty and automation is on — run ./scripts/setup.sh"
+    elif env_placeholder "$val"; then
+      warn "${key} is still the .env.example placeholder — run ./scripts/setup.sh"
+    else
+      ok "${key} is set"
+    fi
   done
   # n8n-import encrypts the demo credentials with it on a new store; rag
   # checks it above.
@@ -777,7 +781,7 @@ if has_profile db || [[ "$sql_on" -eq 1 || "$db_running" -eq 1 ]]; then
   fi
   for key in DB_ADMIN_PASSWORD DB_AGENT_RO_PASSWORD DB_AGENT_RW_PASSWORD; do
     val="$(env_get "$key")"
-    if [[ -z "$val" || "$val" == change-me* ]]; then
+    if [[ -z "$val" ]] || env_placeholder "$val"; then
       bad "${key} is unset — run ./scripts/setup.sh"
     elif [[ ! "$val" =~ ^[A-Za-z0-9._~-]+$ ]]; then
       warn "${key} has characters that need URL escaping in DATABASE_URI — use hex (openssl rand -hex 24)"
@@ -859,7 +863,7 @@ if has_profile todo || [[ "$vikunja_on" -eq 1 ]]; then
   echo "--- Todo lists (Vikunja) ---"
   check_flag_profile VIKUNJA_MCP_ENABLED todo
   vk_secret="$(env_get VIKUNJA_SECRET)"
-  if [[ -z "$vk_secret" || "$vk_secret" == change-me* ]]; then
+  if [[ -z "$vk_secret" ]] || env_placeholder "$vk_secret"; then
     bad "VIKUNJA_SECRET is unset — run ./scripts/setup.sh (otherwise every restart logs you out)"
   else
     ok "VIKUNJA_SECRET is set"

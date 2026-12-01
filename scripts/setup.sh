@@ -154,15 +154,12 @@ set_env_if_placeholder() {
   local current=""
   current="$(env_get_file "$file" "$key")"
 
-  case "$current" in
-    ""|change-me*|change_me*|n8n-local-*)
-      upsert_env "$file" "$key" "$new_value"
-      log "Set $key"
-      ;;
-    *)
-      log "Keeping existing $key"
-      ;;
-  esac
+  if [[ -z "$current" ]] || env_placeholder "$current"; then
+    upsert_env "$file" "$key" "$new_value"
+    log "Set $key"
+  else
+    log "Keeping existing $key"
+  fi
 }
 
 set_env_if_missing() {

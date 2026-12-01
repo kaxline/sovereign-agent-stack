@@ -181,6 +181,16 @@ compose_with_profile() {
   docker compose "${args[@]}" "$@"
 }
 
+# env_placeholder VALUE: whether VALUE is a placeholder setup.sh replaces
+# (change-me*, change_me*, n8n-local-*). Empty is not a placeholder; callers
+# test it separately.
+env_placeholder() {
+  case "$1" in
+    change-me* | change_me* | n8n-local-*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Gateway topology: HERMES_GATEWAY_TOPOLOGY (standalone|multiplex) from the
 # environment or .env; unset, HERMES_PIN_STANDALONE_GATEWAYS=0 means multiplex.
 # Any other value warns on stderr and means standalone. Same rule as
