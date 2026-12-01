@@ -149,7 +149,7 @@ dc() { (cd "$ROOT" && docker compose "$@"); }
 
 # service_running NAME: whether the compose service has a running container.
 service_running() {
-  dc ps --status running -q "$1" 2> /dev/null | grep -q .
+  (cd "$ROOT" && svc_running "$1")
 }
 
 # json_array TEXT: TEXT when it is one compact JSON array, else fails.

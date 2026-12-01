@@ -206,7 +206,7 @@ sync_bool() {
 
 server_running() {
   command -v docker >/dev/null 2>&1 || return 1
-  docker compose ps --status running -q twenty-server 2>/dev/null | grep -q .
+  svc_running twenty-server
 }
 
 require_running() {

@@ -62,7 +62,7 @@ resolve_channel_id() {
     fi
   fi
 
-  if ! docker compose ps --status running hermes 2>/dev/null | grep -q hermes; then
+  if ! svc_running hermes; then
     return 1
   fi
 
@@ -466,7 +466,7 @@ if [[ -z "$DISPLAY_NAME" ]]; then
   DISPLAY_NAME="$NAME"
 fi
 
-if ! docker compose ps --status running hermes 2>/dev/null | grep -q hermes; then
+if ! svc_running hermes; then
   die "hermes container is not running — make up first"
 fi
 

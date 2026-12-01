@@ -24,7 +24,7 @@ DEST="${DEST_DIR}/buzz"
 
 container_arch() {
   if command -v docker >/dev/null 2>&1 \
-    && docker compose ps --status running hermes 2>/dev/null | grep -q hermes; then
+    && svc_running hermes; then
     docker compose exec -T hermes uname -m 2>/dev/null || true
   elif command -v docker >/dev/null 2>&1; then
     docker info --format '{{.Architecture}}' 2>/dev/null || true
@@ -66,7 +66,7 @@ install_binary() {
 
 verify_in_hermes() {
   if command -v docker >/dev/null 2>&1 \
-    && docker compose ps --status running hermes 2>/dev/null | grep -q hermes; then
+    && svc_running hermes; then
     if docker compose exec -T hermes buzz --help 2>&1 | head -8 | grep -qiE 'buzz|Usage|CLI|command'; then
       log "Verified: docker compose exec hermes buzz --help"
     else

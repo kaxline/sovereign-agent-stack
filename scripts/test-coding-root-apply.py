@@ -48,8 +48,10 @@ FAKE_DOCKER = r"""#!/usr/bin/env bash
 args="$*"
 printf '%s\t%s\n' "$PWD" "${args//$'\n'/ }" >> "$FAKE_DOCKER_LOG"
 case "$*" in
-  "compose ps --status running -q opencode-mcp") [ "${FAKE_MCP_UP:-1}" = 1 ] && echo c1 ;;
-  "compose ps --status running -q hermes") [ "${FAKE_HERMES_UP:-1}" = 1 ] && echo c2 ;;
+  "compose ps --status running --services")
+    [ "${FAKE_MCP_UP:-1}" = 1 ] && echo opencode-mcp
+    [ "${FAKE_HERMES_UP:-1}" = 1 ] && echo hermes
+    true ;;
   "compose exec -T opencode-mcp "*)
     [ "$FAKE_TASKS" = fail ] && exit 1
     printf '%s\n' "$FAKE_TASKS" ;;

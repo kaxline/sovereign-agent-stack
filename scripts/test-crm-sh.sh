@@ -338,6 +338,7 @@ mkdir -p "$tmp/dbin" "$tmp/data-acme"
 cat > "$tmp/dbin/docker" <<'EOF'
 #!/bin/sh
 case "$*" in
+  "compose ps --status running --services") echo twenty-server ;;
   "compose ps"*) echo stub-cid ;;
   inspect*) echo healthy ;;
 esac

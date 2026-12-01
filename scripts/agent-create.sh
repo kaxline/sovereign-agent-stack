@@ -48,7 +48,7 @@ fi
 
 [[ -f .env ]] || die ".env missing — run ./scripts/setup.sh first"
 
-if ! docker compose ps --status running hermes 2>/dev/null | grep -q hermes; then
+if ! svc_running hermes; then
   die "hermes container is not running — make up first"
 fi
 

@@ -43,7 +43,7 @@ db_name() { data_root_env_get DB_NAME assistant; }
 
 require_running() {
   docker info >/dev/null 2>&1 || die "Docker daemon is not running"
-  if ! docker compose ps --status running postgres-db 2>/dev/null | grep -q postgres-db; then
+  if ! svc_running postgres-db; then
     die "postgres-db is not running — add db to COMPOSE_PROFILES (./scripts/setup.sh --db) and make up"
   fi
 }
