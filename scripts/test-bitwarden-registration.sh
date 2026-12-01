@@ -30,9 +30,10 @@ grep -q '^register_addon_vault_backends() {' "$BOOTSTRAP" \
   || fail "register_addon_vault_backends must run for default and for the bootstrap's own profile"
 grep -q 'addon_manifest.cron_fence_toolsets' "$BOOTSTRAP" \
   || fail "the cron fence must use addon_manifest.cron_fence_toolsets"
+# One line in hermes-api-bootstrap, which hermes-browser-bootstrap extends.
 # shellcheck disable=SC2016 # the literal compose line
-[ "$(grep -cF -- '- BITWARDEN_ENABLED=${BITWARDEN_ENABLED:-0}' "$COMPOSE")" = 2 ] \
-  || fail "both hermes-*-bootstrap services, and nothing else, must receive BITWARDEN_ENABLED"
+[ "$(grep -cF -- '- BITWARDEN_ENABLED=${BITWARDEN_ENABLED:-0}' "$COMPOSE")" = 1 ] \
+  || fail "hermes-api-bootstrap (and so both bootstraps), and nothing else, must receive BITWARDEN_ENABLED"
 hermes_block="$(awk '/^  hermes:$/ {on=1; next} on && /^  [a-z0-9-]+:$/ {exit} on' "$COMPOSE")"
 # The flag stays out of hermes' environment, so turning the add-on on or off
 # does not make compose recreate hermes.

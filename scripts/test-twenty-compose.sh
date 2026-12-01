@@ -46,11 +46,12 @@ done
 sed -n '/^networks:/,/^volumes:/p' "$compose" | grep -q '^  crm:' || fail "crm network is declared"
 
 # Both flags reaching the bootstraps, and their sync-profiles rows, are checked
-# for every add-on in test-addon-manifests.py.
-[ "$(grep -cF -- '- ${ASSISTANT_DATA_ROOT:-./data}/addons/twenty:/bootstrap/addon-data/twenty:ro' "$compose")" = 2 ] \
-  || fail "both hermes-*-bootstrap services mount the Twenty instance store read-only"
-[ "$(grep -cF -- '- ADDON_DATA_DIR=/bootstrap/addon-data' "$compose")" = 2 ] \
-  || fail "both hermes-*-bootstrap services receive ADDON_DATA_DIR"
+# for every add-on in test-addon-manifests.py. One line each in
+# hermes-api-bootstrap, which hermes-browser-bootstrap extends.
+[ "$(grep -cF -- '- ${ASSISTANT_DATA_ROOT:-./data}/addons/twenty:/bootstrap/addon-data/twenty:ro' "$compose")" = 1 ] \
+  || fail "hermes-api-bootstrap (and so both bootstraps) mounts the Twenty instance store read-only"
+[ "$(grep -cF -- '- ADDON_DATA_DIR=/bootstrap/addon-data' "$compose")" = 1 ] \
+  || fail "hermes-api-bootstrap (and so both bootstraps) receives ADDON_DATA_DIR"
 if grep -qF -- '/bootstrap/twenty-workspaces' "$compose"; then fail "no service mounts the old workspace files"; fi
 
 # setup.sh: --crm turns both flags on; the secrets are generated for every
