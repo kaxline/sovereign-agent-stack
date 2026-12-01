@@ -1624,6 +1624,8 @@ for path, manifest, parse_error in am.load_dir(ROOT / "addons"):
               [g["flag"], g["profile"], "1" if g["seed"] else "0"] in rows, table.stdout)
         check(f"{sid}: gate profile {g['profile']} exists in docker-compose.yml",
               bool(re.search(rf'^    profiles: \[(?:.*[ ,"])?"?{re.escape(g["profile"])}"?[,\]]', compose, re.M)))
+    # hermes-browser-bootstrap extends hermes-api-bootstrap (checked below), so
+    # one line in the api service reaches both bootstraps.
     def flag_lines(var: str) -> int:
         """Compose lines passing VAR off by default: `- VAR=${VAR:-0}`."""
         return len(re.findall(rf"^      - {var}=\$\{{{var}:-0\}}$", compose, re.M))
@@ -1634,16 +1636,17 @@ for path, manifest, parse_error in am.load_dir(ROOT / "addons"):
         flags += [x["instances"]["gate"]["flag"] for x in entries if "gate" in x.get("instances", {})]
         for var in dict.fromkeys(flags):
             n = flag_lines(var)
-            check(f"{sid}: both hermes-*-bootstrap services receive {var}=${{{var}:-0}}", n == 2, f"found {n}")
+            check(f"{sid}: hermes-api-bootstrap, and so both bootstraps, receives {var}=${{{var}:-0}}",
+                  n == 1, f"found {n}")
         for var in dict.fromkeys(v for x in entries for v in x.get("env", {}).values()):
             n = len(re.findall(rf"^      - {var}=", compose, re.M))
-            check(f"{sid}: both hermes-*-bootstrap services receive {var}", n == 2, f"found {n}")
+            check(f"{sid}: hermes-api-bootstrap, and so both bootstraps, receives {var}", n == 1, f"found {n}")
     if manifest.get("vaultBackend"):
         # Both bootstraps read the flag for vault-plan. hermes installs the plugin
         # whatever the flag says, so flipping it does not recreate hermes.
         n = flag_lines(b["flag"])
-        check(f"{sid}: both hermes-*-bootstrap services, and not hermes, receive {b['flag']}=${{{b['flag']}:-0}}",
-              n == 2, f"found {n}")
+        check(f"{sid}: hermes-api-bootstrap, and so both bootstraps, but not hermes, receives "
+              f"{b['flag']}=${{{b['flag']}:-0}}", n == 1, f"found {n}")
 
 # --- Twenty ------------------------------------------------------------------
 tw_path = ROOT / "addons" / "twenty" / "addon.json"
@@ -1673,15 +1676,17 @@ if tw_path.is_file():
           not re.search(r"register_twenty|reconcile_twenty|twenty_[a-z_]+\(\)|TWENTY_WORKSPACES_DIR|TWENTY_LOCAL_MCP_URL"
                         r"|TWENTY_MCP_PINS", bootstrap))
 
-for svc in ("hermes-api-bootstrap", "hermes-browser-bootstrap"):
-    block = service_block(svc)
-    check(f"{svc} mounts addons/", "- ./addons:/bootstrap/addons:ro" in block)
-    check(f"{svc} mounts addon_manifest.py",
-          "- ./scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro" in block)
-    check(f"{svc} mounts the Twenty instance store read-only",
-          "- ${ASSISTANT_DATA_ROOT:-./data}/addons/twenty:/bootstrap/addon-data/twenty:ro" in block)
-    check(f"{svc} sets ADDON_DATA_DIR", "- ADDON_DATA_DIR=/bootstrap/addon-data" in block)
-    check(f"{svc} no longer mounts the workspace files", "twenty-workspaces" not in block)
+check("hermes-browser-bootstrap extends hermes-api-bootstrap",
+      re.search(r"^    extends:\n      service: hermes-api-bootstrap$", service_block("hermes-browser-bootstrap"), re.M))
+# The browser bootstrap gets these mounts and environment through extends.
+block = service_block("hermes-api-bootstrap")
+check("the bootstraps mount addons/", "- ./addons:/bootstrap/addons:ro" in block)
+check("the bootstraps mount addon_manifest.py",
+      "- ./scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro" in block)
+check("the bootstraps mount the Twenty instance store read-only",
+      "- ${ASSISTANT_DATA_ROOT:-./data}/addons/twenty:/bootstrap/addon-data/twenty:ro" in block)
+check("the bootstraps set ADDON_DATA_DIR", "- ADDON_DATA_DIR=/bootstrap/addon-data" in block)
+check("the bootstraps no longer mount the workspace files", "twenty-workspaces" not in block)
 
 # --- share (CR 0044 R1) ---------------------------------------------------------
 TW_SHARE = json.loads((ROOT / "addons" / "twenty" / "addon.json").read_text())

@@ -27,10 +27,12 @@ MOUNT = "- ./compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro"
 
 def host_checks() -> None:
     compose = (ROOT / "docker-compose.yml").read_text()
-    for svc in ("hermes-api-bootstrap", "hermes-browser-bootstrap"):
-        m = re.search(rf"^  {svc}:\n(.*?)(?=^  \S)", compose, re.S | re.M)
-        expect(m is not None, f"docker-compose.yml defines {svc}")
-        expect(MOUNT in m.group(1), f"{svc} mounts profile_config.py at /bootstrap")
+    m = re.search(r"^  hermes-api-bootstrap:\n(.*?)(?=^  \S)", compose, re.S | re.M)
+    expect(m is not None, "docker-compose.yml defines hermes-api-bootstrap")
+    expect(MOUNT in m.group(1), "hermes-api-bootstrap mounts profile_config.py at /bootstrap")
+    m = re.search(r"^  hermes-browser-bootstrap:\n(.*?)(?=^  \S)", compose, re.S | re.M)
+    expect(m is not None and "      service: hermes-api-bootstrap\n" in m.group(1),
+           "hermes-browser-bootstrap extends hermes-api-bootstrap, so it gets the same mount")
 
     text = BOOTSTRAP.read_text()
     m = re.search(r"^bootstrap_inputs_hash\(\) \{\n(.*?)^\}", text, re.S | re.M)

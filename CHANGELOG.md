@@ -10,6 +10,14 @@ the stack under another app.
 
 ### Changes
 
+- `hermes-browser-bootstrap` now `extends` `hermes-api-bootstrap` in
+  `docker-compose.yml` and sets only the keys that differ, so an add-on flag
+  or mount is written once. Both bootstraps read their API key file at
+  `/bootstrap/profile.env` (`api-server.env` and `browser.env` on the host, as
+  before); `/bootstrap/api-server.env`, `/bootstrap/browser.env` and the
+  browser's `BOOTSTRAP_API_ENV` are gone. A compose override that mounts the
+  key file at the old paths must move it to `/bootstrap/profile.env`.
+
 - `.env.example` no longer lists `HERMES_API_URL` or the commented
   `LIGHTRAG_KV_STORAGE`, `LIGHTRAG_VECTOR_STORAGE` and
   `LIGHTRAG_DOC_STATUS_STORAGE` lines. Nothing read them, so setting them had
