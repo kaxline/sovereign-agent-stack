@@ -27,11 +27,6 @@ warn() { printf ' WARN %s\n' "$1"; WARN=$((WARN + 1)); }
 # sections use.
 has_profile() { has_compose_profile "$1"; }
 
-# svc_running SERVICE: whether compose has SERVICE running.
-svc_running() {
-  docker compose ps --status running "$1" 2>/dev/null | grep -q "$1"
-}
-
 # service_health SERVICE: its container's healthcheck status, else its state
 # (running, exited...), or nothing when compose has no container for it.
 service_health() {

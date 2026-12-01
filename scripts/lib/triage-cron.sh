@@ -46,7 +46,7 @@ triage_cron() {
     fi
     if declare -F triage_cron_notes >/dev/null; then triage_cron_notes; fi
   fi
-  docker compose ps --status running hermes 2>/dev/null | grep -q hermes || die "hermes isn't running; make up"
+  svc_running hermes || die "hermes isn't running; make up"
   if [[ "$action" == "create" ]] && declare -F triage_cron_ready >/dev/null; then triage_cron_ready; fi
 
   local request

@@ -1446,7 +1446,7 @@ cmd_reload_plugins() {
   done
   [[ -n "$found" ]] || return 0
   command -v docker >/dev/null 2>&1 || return 0
-  docker compose ps --status running -q hermes 2>/dev/null | grep -q . || return 0
+  svc_running hermes || return 0
   local result
   if ! result="$(docker compose exec -T hermes /opt/hermes/.venv/bin/python - "$PLUGINS_MARKER" <<'PY' 2>&1
 import os

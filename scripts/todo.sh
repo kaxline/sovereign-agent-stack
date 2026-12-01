@@ -96,7 +96,7 @@ cmd_ensure() {
 
 require_running() {
   docker info >/dev/null 2>&1 || die "Docker daemon is not running"
-  if ! docker compose ps --status running vikunja 2>/dev/null | grep -q vikunja; then
+  if ! svc_running vikunja; then
     die "vikunja is not running — add todo to COMPOSE_PROFILES (./scripts/setup.sh --todo) and make up"
   fi
 }

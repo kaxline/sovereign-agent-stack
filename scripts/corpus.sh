@@ -274,7 +274,7 @@ cmd_destroy() {
   rm -rf "${DATA_ROOT}/inputs/${slug}" "${DATA_ROOT}/rag_storage/${slug}"
   log "Removed input and storage directories"
 
-  if docker compose ps --status running neo4j 2>/dev/null | grep -q neo4j; then
+  if svc_running neo4j; then
     neo_user="$(env_get NEO4J_USERNAME neo4j)"
     neo_pass="$(env_get NEO4J_PASSWORD)"
     if [[ -n "$neo_pass" ]]; then

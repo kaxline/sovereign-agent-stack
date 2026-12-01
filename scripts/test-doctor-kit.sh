@@ -29,18 +29,19 @@ has_profile todo || fail "todo with spaces around it"
 has_profile mail-drafts || fail "mail-drafts"
 if has_profile mail; then fail "mail matched mail-drafts"; fi
 
-# compose lists running services by container name; the fake runs one.
+# svc_running (lib/env.sh) matches the service name exactly; the fake runs
+# vikunja and hermes-webui, not hermes.
 mkdir bin
 cat > bin/docker <<'SH'
 #!/bin/sh
-[ "$1 $2 $3 $4" = "compose ps --status running" ] || exit 1
-[ "$5" = vikunja ] && printf 'NAME IMAGE\nassistant-vikunja-1 vikunja\n'
-exit 0
+[ "$*" = "compose ps --status running --services" ] || exit 1
+printf 'vikunja\nhermes-webui\n'
 SH
 chmod +x bin/docker
 PATH="${tmp}/bin:$PATH"
 svc_running vikunja || fail "vikunja is running"
 if svc_running mail-mcp; then fail "mail-mcp is not running"; fi
+if svc_running hermes; then fail "hermes matched hermes-webui"; fi
 
 # check_flag_profile and check_flag_set: COMPOSE_PROFILES has todo and
 # mail-drafts (above).

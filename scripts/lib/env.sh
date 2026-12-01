@@ -181,6 +181,16 @@ compose_with_profile() {
   docker compose "${args[@]}" "$@"
 }
 
+# svc_running SERVICE: whether compose has SERVICE running, matched by exact
+# service name (so hermes is not hermes-webui). Run from the stack directory.
+# The list is read whole before matching: with pipefail, grep -q exiting early
+# can fail the pipe when compose writes after it.
+svc_running() {
+  local running
+  running="$(docker compose ps --status running --services 2> /dev/null)" || return 1
+  grep -qx -- "$1" <<< "$running"
+}
+
 # env_placeholder VALUE: whether VALUE is a placeholder setup.sh replaces
 # (change-me*, change_me*, n8n-local-*). Empty is not a placeholder; callers
 # test it separately.

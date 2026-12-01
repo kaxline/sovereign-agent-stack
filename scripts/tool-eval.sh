@@ -13,6 +13,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=lib/env.sh
+source "${ROOT}/scripts/lib/env.sh"
 
 CASES_FILE="${ROOT}/eval/tool-calling/cases.yaml"
 CASES_LOADER="${ROOT}/scripts/tool_eval_cases.py"
@@ -177,10 +179,6 @@ raise SystemExit(0)
 PY
 }
 
-hermes_running() {
-  docker compose ps --status running --services 2>/dev/null | grep -qx hermes
-}
-
 run_one() {
   local cid="$1"
   local prompt
@@ -191,7 +189,7 @@ run_one() {
   local key
   key="$(api_key)"
 
-  if ! hermes_running; then
+  if ! svc_running hermes; then
     echo "hermes container is not running — make up first" >&2
     return 1
   fi
