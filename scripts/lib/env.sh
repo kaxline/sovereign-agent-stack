@@ -191,6 +191,15 @@ svc_running() {
   grep -qx -- "$1" <<< "$running"
 }
 
+# hermes_bootstraps_forced: both Hermes profile bootstraps with
+# HERMES_BOOTSTRAP_FORCE=1, api first, then browser without its dependencies
+# (the api run just finished). Returns 1 when either fails; callers map that to
+# their own exit code and decide whether hermes is recreated or reloaded after.
+hermes_bootstraps_forced() {
+  docker compose run --rm -e HERMES_BOOTSTRAP_FORCE=1 hermes-api-bootstrap || return 1
+  docker compose run --rm --no-deps -e HERMES_BOOTSTRAP_FORCE=1 hermes-browser-bootstrap || return 1
+}
+
 # env_placeholder VALUE: whether VALUE is a placeholder setup.sh replaces
 # (change-me*, change_me*, n8n-local-*). Empty is not a placeholder; callers
 # test it separately.

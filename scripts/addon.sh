@@ -226,8 +226,7 @@ compose_project() {
 # bootstrap marked. It does not recreate hermes. Returns 1 when a bootstrap
 # fails and 2 when reload-plugins fails.
 reload_hermes() {
-  docker compose run --rm -e HERMES_BOOTSTRAP_FORCE=1 hermes-api-bootstrap || return 1
-  docker compose run --rm --no-deps -e HERMES_BOOTSTRAP_FORCE=1 hermes-browser-bootstrap || return 1
+  hermes_bootstraps_forced || return 1
   ./scripts/vault.sh reload-plugins || return 2
 }
 # reload_step: reload_hermes as step reload. A bootstrap failure is
