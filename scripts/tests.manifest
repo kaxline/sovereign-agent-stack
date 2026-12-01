@@ -30,6 +30,7 @@ scripts/test-addon-manifests.py                 ci
 scripts/test-addon-store.py                     ci
 scripts/test-agent-registry.py                  ci
 scripts/test-agent-rules.sh                     ci
+scripts/test-atomic-write.py                    ci
 scripts/test-backup-sh.sh                       ci
 scripts/test-bash32.sh
 scripts/test-bitwarden-access.py                ci

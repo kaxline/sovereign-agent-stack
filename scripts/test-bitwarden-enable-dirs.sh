@@ -29,7 +29,7 @@ mkdir -p "${root}/scripts/lib" "${tmp}/bin" "${tmp}/out"
 for f in addon.sh sync-profiles.sh vault.sh; do
   cp "${REPO}/scripts/${f}" "${root}/scripts/"
 done
-for f in env.sh data-root.sh secret.sh python.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py; do
+for f in env.sh data-root.sh secret.sh python.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py atomic_write.py; do
   cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/"
 done
 cp -R "${REPO}/addons" "${root}/addons"

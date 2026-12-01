@@ -22,6 +22,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from atomic_write import write_atomic
+
 
 def warn(message: str) -> None:
     print(f"[corpus] WARNING: {message}", file=sys.stderr)
@@ -48,7 +50,7 @@ def save(path: Path, data: dict, bad: bool) -> None:
         kept = path.with_name(path.name + ".bad")
         path.replace(kept)
         warn(f"kept the invalid registry as {kept} and started a new one")
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    write_atomic(path, json.dumps(data, indent=2) + "\n", keep_mode=True)
 
 
 def find(data: dict, slug: str) -> dict | None:

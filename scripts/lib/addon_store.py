@@ -21,12 +21,12 @@ import json
 import os
 import re
 import shlex
-import tempfile
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import addon_manifest as am
+from atomic_write import write_atomic
 
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}\Z")
 SETTING_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
@@ -108,18 +108,7 @@ def _settings_env(d: Path) -> Path:
 
 def _write(path: Path, data: str, mode: int) -> None:
     _mkdir(path.parent)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        os.fchmod(fd, mode)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    write_atomic(path, data, mode)
 
 
 # --- state -------------------------------------------------------------------

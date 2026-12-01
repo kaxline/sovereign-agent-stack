@@ -17,12 +17,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+from atomic_write import write_atomic  # noqa: E402
 DIR = ROOT / "model-defaults"
 EXAMPLES = DIR / "examples"
 LOCAL = DIR / "local.json"
@@ -51,12 +51,7 @@ def models(data: dict) -> list[str]:
 
 def write(path: Path, data: dict) -> None:
     """Replace the file in one step, so llm-proxy never reads half of it."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".local-", suffix=".json")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
-        fh.write("\n")
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    write_atomic(path, json.dumps(data, indent=2) + "\n", 0o644)
 
 
 def cmd_list(_args) -> None:
