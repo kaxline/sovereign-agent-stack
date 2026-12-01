@@ -20,8 +20,9 @@ log() { printf '==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-# Disable Buzz adapter on a stack profile that must not hold a Buzz identity lock.
-disable_buzz_on_profile() {
+# Disable the Buzz adapter on a stack profile (browser, api-server), which must
+# not hold a Buzz identity lock.
+disable_buzz_on_stack_profile() {
   local profile_name="$1"
   local cfg="data/hermes/profiles/${profile_name}/config.yaml"
   [[ -f "$cfg" ]] || return 0
@@ -29,63 +30,58 @@ disable_buzz_on_profile() {
   hermes_set_platform_disabled "$profile_name" buzz
 }
 
-# Seed recommended Buzz gateway + display defaults for an agent profile.
+# Seed recommended Buzz gateway + display defaults for an agent profile. Each
+# key is written with Hermes's round-trip writer, as disable_buzz_on_agent_profile
+# does, so the operator's comments and layout survive.
 enable_buzz_on_profile_config() {
   local profile_name="$1"
   local relay_url="$2"
-  local cfg="data/hermes/profiles/${profile_name}/config.yaml"
-  [[ -f "$cfg" ]] || return 0
+  [[ -f "data/hermes/profiles/${profile_name}/config.yaml" ]] || return 0
 
   hermes_python "$profile_name" "$relay_url" <<'PY'
 import sys
 from pathlib import Path
-try:
-    import yaml
-except ImportError:  # Hermes v0.22+ ships ruamel only; hermes_yaml wraps it
-    import sys as _sys
-    _sys.path.insert(0, "/opt/hermes")
-    import hermes_yaml as yaml
+sys.path.insert(0, "/opt/hermes")
+from hermes_cli.config import read_user_config_raw
+from utils import atomic_roundtrip_yaml_update
+
 name, relay = sys.argv[1], sys.argv[2]
 path = Path(f"/opt/data/profiles/{name}/config.yaml")
 if not path.is_file():
     raise SystemExit(0)
-data = yaml.safe_load(path.read_text()) or {}
+data = read_user_config_raw(path)
 
-# gateway.platforms.buzz (Hermes canonical)
-gateway = data.setdefault("gateway", {})
-platforms = gateway.setdefault("platforms", {})
-buzz = platforms.setdefault("buzz", {})
-buzz["enabled"] = True
-extra = buzz.setdefault("extra", {})
-if relay:
-    extra["relay_url"] = relay
-extra.setdefault("require_mention", True)
+
+def has(dotted):
+    node = data
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return False
+        node = node[part]
+    return True
+
+
+# gateway.platforms.buzz is Hermes's canonical place; top-level
+# platforms.buzz.enabled is pinned too for adapters that read it there.
 # Local Buzz communities already ACL via relay membership. Hermes' separate
 # allowlist (allow_all_users=false + empty BUZZ_ALLOWED_USERS) rejects the human
 # with "Unauthorized user" after the eyes ack and never calls the LLM.
-extra["allow_all_users"] = True
-buzz["extra"] = extra
-platforms["buzz"] = buzz
-gateway["platforms"] = platforms
-data["gateway"] = gateway
-
-# Also pin top-level platforms.buzz.enabled for adapters that read it there.
-top_platforms = data.setdefault("platforms", {})
-top_buzz = top_platforms.setdefault("buzz", {})
-top_buzz["enabled"] = True
-top_platforms["buzz"] = top_buzz
-data["platforms"] = top_platforms
-
-display = data.setdefault("display", {})
-disp_platforms = display.setdefault("platforms", {})
-disp_buzz = disp_platforms.setdefault("buzz", {})
-disp_buzz.setdefault("interim_assistant_messages", False)
-disp_buzz.setdefault("tool_progress", "off")
-disp_platforms["buzz"] = disp_buzz
-display["platforms"] = disp_platforms
-data["display"] = display
-
-path.write_text(yaml.safe_dump(data, sort_keys=False, default_flow_style=False))
+always = {
+    "gateway.platforms.buzz.enabled": True,
+    "gateway.platforms.buzz.extra.allow_all_users": True,
+    "platforms.buzz.enabled": True,
+}
+if relay:
+    always["gateway.platforms.buzz.extra.relay_url"] = relay
+defaults = {
+    "gateway.platforms.buzz.extra.require_mention": True,
+    "display.platforms.buzz.interim_assistant_messages": False,
+    "display.platforms.buzz.tool_progress": "off",
+}
+updates = dict(always)
+updates.update({k: v for k, v in defaults.items() if not has(k)})
+for key, value in updates.items():
+    atomic_roundtrip_yaml_update(path, key, value)
 print(f"enabled gateway.platforms.buzz on {name} allow_all_users=true")
 PY
 }
@@ -138,8 +134,8 @@ if [[ "$enabled" -eq 0 && -z "$(env_get HERMES_BUZZ_PROFILES)" && -z "$(env_get 
 fi
 
 # Always keep stack gateways off Buzz (identity lock + WebUI/n8n roles).
-disable_buzz_on_profile browser
-disable_buzz_on_profile api-server
+disable_buzz_on_stack_profile browser
+disable_buzz_on_stack_profile api-server
 
 if [[ "$enabled" -eq 1 ]]; then
   relay="$(env_get BUZZ_RELAY_URL)"

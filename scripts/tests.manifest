@@ -50,7 +50,7 @@ scripts/test-bootstrap-stamp.sh                 ci
 scripts/test-browser-exec-hints.py              ci image
 scripts/test-browser-unresolvable-host.py       image
 scripts/test-budget-sh.sh                       ci
-scripts/test-buzz-sync-gate.sh                  ci
+scripts/test-buzz-sync-gate.sh                  ci image
 scripts/test-caldav-foreign-entries.py          image
 scripts/test-check-n8n-keys.sh                  ci
 scripts/test-client-context.py                  ci image
