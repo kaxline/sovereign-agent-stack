@@ -126,7 +126,7 @@ printf 'ok: set refuses data/hermes\n'
 
 # --- migrate <to>, keeping the source ---
 printf 'ASSISTANT_DATA_ROOT=./data\n' > "${stack}/.env"
-mkdir -p "${stack}/data/memory" "${stack}/data/projects/p"
+mkdir -p "${stack}/data/memory" "${stack}/data/projects/p" "${stack}/data/addons/gptr"
 printf 'm\n' > "${stack}/data/memory/m.md"
 printf 'p\n' > "${stack}/data/projects/p/f.txt"
 dd migrate '~/moved'
@@ -135,6 +135,9 @@ dd migrate '~/moved'
 [ "$(cat "${home}/moved/projects/p/f.txt")" = p ] || fail "migrate did not copy projects/p"
 [ -f "${stack}/data/memory/m.md" ] || fail "migrate without --remove-source removed the source"
 has "migrate says the source is left" "Source copies left in place under ${stack}/data"
+has "migrate prints the rm hint" "Or: rm -rf ${stack}/data/projects ${stack}/data/voice ${stack}/data/memory ${stack}/data/inputs ${stack}/data/rag_storage ${stack}/data/corpora"
+has "migrate names the folders it left" "Not copied, still under ${stack}/data: addons"
+[ ! -e "${home}/moved/addons" ] || fail "migrate copied addons/"
 printf 'ok: migrate keeps the source\n'
 
 # --- migrate <from> <to> --remove-source ---

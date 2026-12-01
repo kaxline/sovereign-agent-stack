@@ -12,6 +12,10 @@ source "${ROOT}/scripts/lib/data-root.sh"
 
 REMOVE_SOURCE=0
 FORCE=0
+# Folders under the data root that follow ASSISTANT_DATA_ROOT but that migrate
+# does not copy: add-on settings and secrets, the web-browser profile, and the
+# synced coding roots. Moving secrets stays a choice the user makes.
+UNCOPIED_SUBDIRS=(addons web-browser coding-roots)
 
 usage() {
   cat <<'EOF'
@@ -214,7 +218,17 @@ cmd_migrate() {
   else
     log "Source copies left in place under $from"
     log "After smoke-test, remove with: ./scripts/data-dir.sh migrate \"$from\" \"$to\" --remove-source"
-    log "Or: rm -rf $from/projects $from/voice $from/memory $from/inputs $from/rag_storage $from/corpora"
+    log "Or: rm -rf$(printf ' %s' "${USER_DATA_SUBDIRS[@]/#/$from/}")"
+  fi
+
+  local uncopied=()
+  for name in "${UNCOPIED_SUBDIRS[@]}"; do
+    [[ -d "$from/$name" ]] && uncopied+=("$name")
+  done
+  if [[ ${#uncopied[@]} -gt 0 ]]; then
+    log "Not copied, still under $from: ${uncopied[*]}"
+    log "Services start without them at the new root. To move one (stack down):"
+    log "  rsync -a \"$from/NAME/\" \"$to/NAME/\"   (see docs/data-dir.md)"
   fi
 
   log "Recreate containers: make down && make up"

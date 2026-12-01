@@ -28,7 +28,7 @@ changes only the host side:
 | `<data root>/corpora/` | (host scripts only) | corpus registry, `registry.json` |
 | `<data root>/addons/<short id>/` | per add-on, see below | add-on store directories |
 
-These six subdirectories, without `addons/`, are the ones `make data-dir-migrate` copies.
+These subdirectories, without `addons/`, are the ones `make data-dir-migrate` copies. It also leaves `web-browser/` and `coding-roots/` in place and names what it left.
 [User data directory](../data-dir.md) has the commands.
 
 Some data stays outside the data root:
