@@ -17,6 +17,9 @@ without destroying projects and notes that live outside the repo.
 | `$ASSISTANT_DATA_ROOT/inputs/` | LightRAG / n8n document drop folders |
 | `$ASSISTANT_DATA_ROOT/rag_storage/` | LightRAG vector/KV persistence |
 | `$ASSISTANT_DATA_ROOT/corpora/` | Corpus registry (`registry.json`) |
+| `$ASSISTANT_DATA_ROOT/addons/` | Add-on settings, instances and secrets ([contracts/storage.md](contracts/storage.md)). Not copied by `migrate` |
+| `$ASSISTANT_DATA_ROOT/web-browser/` | The `web-browser` service's client tokens (`secrets/`). Not copied by `migrate` |
+| `$ASSISTANT_DATA_ROOT/coding-roots/` | Synced coding roots and their registry ([opencode.md](opencode.md)). Not copied by `migrate` |
 | `./data/hermes/` | Hermes config, sessions, USER.md / MEMORY.md, WebUI state |
 | `DB_DATA_DIR` (default `./data/db`) | Shared Postgres cluster, `db` profile. Not moved by `data-dir-migrate`; see [database.md](database.md#storage) |
 | `OPENCODE_WORKSPACE_HOST` | Primary coding root for OpenCode + Hermes (see [opencode.md](opencode.md)) |
@@ -58,6 +61,12 @@ Or call the script directly:
 `migrate` refuses while hermes / hermes-webui / lightrag / n8n / gpt-researcher
 are running unless you pass `--force` (prefer `make down` first). It never
 copies or deletes `./data/hermes`.
+
+`migrate` leaves `addons/`, `web-browser/` and `coding-roots/` at the old root
+and names the ones it found. The services that use them find nothing at the
+new root until you move the folders yourself with the stack down, for example
+`rsync -a ./data/addons/ ~/AssistantData/addons/`. `addons/` holds add-on
+secrets, so check the new location's permissions before you copy it.
 
 Setup also accepts `--data-root PATH` so a fresh install never starts under
 `./data` for user content.
