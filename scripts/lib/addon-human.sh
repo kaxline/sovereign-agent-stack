@@ -2,7 +2,7 @@
 # and scripts/crm.sh run addon.sh connect, disconnect and configure for their
 # make targets and print their own "[prefix]" lines instead of JSON.
 #
-# Needs ROOT and stack_python. ADDON_SH and VAULT_SH, when set, replace
+# Needs ROOT, stack_python and lib/env.sh (hermes_bootstraps_forced). ADDON_SH and VAULT_SH, when set, replace
 # scripts/addon.sh and scripts/vault.sh (test hooks).
 # shellcheck shell=bash
 
@@ -50,7 +50,6 @@ sys.exit(0 if seen else 3)
 # Their stderr goes to ERRFILE. Returns 1 when a bootstrap failed, 2 when
 # reload-plugins did.
 hermes_reload() {
-  docker compose run --rm -e HERMES_BOOTSTRAP_FORCE=1 hermes-api-bootstrap > /dev/null 2> "$1" < /dev/null || return 1
-  docker compose run --rm --no-deps -e HERMES_BOOTSTRAP_FORCE=1 hermes-browser-bootstrap > /dev/null 2>> "$1" < /dev/null || return 1
+  hermes_bootstraps_forced > /dev/null 2> "$1" < /dev/null || return 1
   "${VAULT_SH:-${ROOT}/scripts/vault.sh}" reload-plugins > /dev/null 2>&1 < /dev/null || return 2
 }

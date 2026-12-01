@@ -351,8 +351,7 @@ restart:
 # profile reloads its config and the system prompt. Takes about two minutes.
 #   make hermes-reload
 hermes-reload: ensure-local
-	docker compose run --rm -e HERMES_BOOTSTRAP_FORCE=1 hermes-api-bootstrap
-	docker compose run --rm --no-deps -e HERMES_BOOTSTRAP_FORCE=1 hermes-browser-bootstrap
+	bash -c '. scripts/lib/env.sh && hermes_bootstraps_forced'
 	docker compose up -d --no-deps --force-recreate hermes
 
 # Recreate hermes alone, so s6 picks up new profiles and gateways. Runs no

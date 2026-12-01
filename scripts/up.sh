@@ -65,7 +65,6 @@ if [[ ${#builds[@]} -gt 0 ]]; then
 fi
 
 if [[ "$RELOAD" == 1 ]]; then
-  docker compose run --rm -e HERMES_BOOTSTRAP_FORCE=1 hermes-api-bootstrap
-  docker compose run --rm --no-deps -e HERMES_BOOTSTRAP_FORCE=1 hermes-browser-bootstrap
+  hermes_bootstraps_forced
   docker compose up -d --no-deps --force-recreate hermes
 fi

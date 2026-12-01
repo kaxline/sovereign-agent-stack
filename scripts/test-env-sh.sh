@@ -384,4 +384,19 @@ done < "${tmp}/help-scripts"
 [ "$(wc -l < "${tmp}/help-scripts")" -ge 5 ] || fail "fewer scripts than expected call script_help"
 grep -rn "sed -n '2,[0-9]*p' \"\$0\"" "${ROOT}/scripts" && fail "a script still prints a hand-counted header range"
 
+# hermes_bootstraps_forced: api then browser, both forced; stops at a failure.
+# shellcheck disable=SC2329 # called by hermes_bootstraps_forced
+docker() { printf '%s\n' "$*" >> "${tmp}/docker.argv"; [ "$*" != "${DOCKER_FAIL:-}" ]; }
+api='compose run --rm -e HERMES_BOOTSTRAP_FORCE=1 hermes-api-bootstrap'
+browser='compose run --rm --no-deps -e HERMES_BOOTSTRAP_FORCE=1 hermes-browser-bootstrap'
+: > "${tmp}/docker.argv"
+hermes_bootstraps_forced || fail "hermes_bootstraps_forced failed with docker succeeding"
+[ "$(cat "${tmp}/docker.argv")" = "$(printf '%s\n%s' "$api" "$browser")" ] \
+  || fail "hermes_bootstraps_forced ran: $(cat "${tmp}/docker.argv")"
+: > "${tmp}/docker.argv"
+rc=0; DOCKER_FAIL="$api" hermes_bootstraps_forced || rc=$?
+[ "$rc" = 1 ] && [ "$(cat "${tmp}/docker.argv")" = "$api" ] \
+  || fail "a failed api bootstrap returns 1 and skips the browser one (rc=${rc})"
+unset -f docker
+
 echo "ok env.sh"
