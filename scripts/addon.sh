@@ -368,10 +368,8 @@ generate_secrets() {
     size="${encoding#*:}"
     encoding="${encoding%%:*}"
     [[ -z "$(env_get "${key}_FILE")" ]] || continue
-    case "$(env_get "$key")" in
-      "" | change-me* | change_me*) ;;
-      *) continue ;;
-    esac
+    value="$(env_get "$key")"
+    [[ -z "$value" ]] || env_placeholder "$value" || continue
     value="$(random_value "$encoding" "$size")" || return 1
     upsert_env .env "$key" "$value" || return 1
     echo "Set $key"

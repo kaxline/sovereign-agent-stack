@@ -333,6 +333,15 @@ for n in 0 1 2 3 4 5 6 7 8 9; do
 done
 [ ! -L "$lock" ] || fail "lock left after the concurrent sets"
 
+# --- lib/env.sh: env_placeholder -------------------------------------------
+# The values setup.sh replaces; empty is the caller's own case.
+for v in change-me change-me-db change_me change_me_x n8n-local-key; do
+  env_placeholder "$v" || fail "env_placeholder misses ${v}"
+done
+for v in "" abc123 xchange-me my-change_me n8n-locals; do
+  ! env_placeholder "$v" || fail "env_placeholder takes '${v}'"
+done
+
 # --- lib/env.sh: stack_version ---------------------------------------------
 # .stack-version wins; else git describe; else "unknown". --release-only takes
 # only a vX tag and prints nothing without one.

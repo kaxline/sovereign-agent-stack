@@ -10,6 +10,12 @@ the stack under another app.
 
 ### Changes
 
+- `make doctor` and `credentials.sh` treat every placeholder `setup.sh`
+  replaces (`change-me*`, `change_me*`, `n8n-local-*`) as unset. Before, a
+  dashboard, database or Vikunja secret like `change_me_x` passed doctor, and
+  `credentials.sh` returned it. `addon.sh` and the SearXNG secret now also
+  regenerate `n8n-local-*` values.
+
 - A `tool_call` entry that puts the tool name inside `arguments`
   (`{"calls": [{"arguments": {"name": "mcp__searxng__web_url_read", "url": ...}}]}`,
   with `arguments` as an object or a JSON string) now runs the named tool

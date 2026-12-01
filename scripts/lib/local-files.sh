@@ -65,12 +65,12 @@ ensure_hermes_env_files() {
   fi
 }
 
-# SEARXNG_SECRET from .env. A missing or change-me value is replaced with a
+# SEARXNG_SECRET from .env. A missing or placeholder value is replaced with a
 # new one, written back to .env when there is one.
 searxng_secret() {
   local secret=""
   [[ -f "$ROOT/.env" ]] && secret="$(env_get_file "$ROOT/.env" SEARXNG_SECRET)"
-  if [[ -z "$secret" || "$secret" == change-me* ]]; then
+  if [[ -z "$secret" ]] || env_placeholder "$secret"; then
     secret="$(random_value hex 24)"
     if [[ -f "$ROOT/.env" ]]; then
       upsert_env "$ROOT/.env" SEARXNG_SECRET "$secret"

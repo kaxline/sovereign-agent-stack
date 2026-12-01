@@ -36,14 +36,15 @@ done
 [[ "$JL_JSON" == 1 ]] || jl_fail bad_input "" "credentials.sh prints JSON only; pass --json"
 
 # secret FILE KEY: KEY's value in FILE as a JSON string, or null when it is
-# missing, empty or a change-me placeholder.
+# missing, empty or a placeholder (env_placeholder).
 secret() {
   local val
   val="$(ENV_FILE="$1" env_get "$2")"
-  case "$val" in
-    "" | change-me* | change_me*) printf 'null' ;;
-    *) jl_str "$val" ;;
-  esac
+  if [[ -z "$val" ]] || env_placeholder "$val"; then
+    printf 'null'
+  else
+    jl_str "$val"
+  fi
 }
 
 printf '{"HERMES_DASHBOARD_PASSWORD":%s,"HERMES_DASHBOARD_HANDOFF_SECRET":%s,"API_SERVER_KEY":%s,"LLM_PROXY_ADMIN_TOKEN":%s}\n' \
