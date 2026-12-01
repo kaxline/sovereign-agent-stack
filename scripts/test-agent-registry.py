@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Sibling blocks, through the shell wrappers as agent-create.sh calls them.
     stack = t / "stack"
     (stack / "scripts" / "lib").mkdir(parents=True)
-    for lib in [*(ROOT / "scripts" / "lib").glob("*.sh"), LIB]:
+    for lib in [*(ROOT / "scripts" / "lib").glob("*.sh"), LIB, LIB.with_name("atomic_write.py")]:
         shutil.copy(lib, stack / "scripts" / "lib" / lib.name)
     profiles = stack / "data" / "hermes" / "profiles"
     for name in ("ada", "bob"):

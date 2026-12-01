@@ -17,12 +17,12 @@ matched.
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
-import tempfile
 import time
 from pathlib import Path
+
+from atomic_write import write_atomic
 
 
 class RegistryError(Exception):
@@ -44,19 +44,9 @@ def load(path: Path) -> dict:
 
 
 def save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # mkstemp makes the file 0600; keep the registry's mode (0644 when new),
-    # since agent_registry_has may read it as another uid in a container.
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        os.fchmod(fd, mode)
-        with os.fdopen(fd, "w") as fh:
-            fh.write(json.dumps(data, indent=2) + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    # Keep the registry's mode (0644 when new), since agent_registry_has may
+    # read it as another uid in a container.
+    write_atomic(path, json.dumps(data, indent=2) + "\n", keep_mode=True)
 
 
 def find_or_create(data: dict, name: str, display_name: str = "", role: str = "") -> tuple[dict, bool]:

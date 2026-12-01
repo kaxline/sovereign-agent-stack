@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory() as tmp:
     stack = t / "stack"
     (stack / "scripts" / "lib").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "corpus.sh", stack / "scripts")
-    for f in ("env.sh", "data-root.sh", "corpus_registry.py"):
+    for f in ("env.sh", "data-root.sh", "corpus_registry.py", "atomic_write.py"):
         shutil.copy(ROOT / "scripts" / "lib" / f, stack / "scripts" / "lib")
     shutil.copytree(ROOT / "scripts" / "seed", stack / "scripts" / "seed")
     sdata = t / "sdata"
