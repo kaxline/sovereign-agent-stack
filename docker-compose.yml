@@ -1581,7 +1581,8 @@ services:
       - MCP_PARKED_RETRY_INTERVAL=${MCP_PARKED_RETRY_INTERVAL-15}
     volumes:
       - ./data/hermes:/opt/data
-      - ./compose/hermes/api-server.env:/bootstrap/api-server.env:ro
+      # Each bootstrap's own API key file; hermes-browser-bootstrap mounts browser.env here.
+      - ./compose/hermes/api-server.env:/bootstrap/profile.env:ro
       - ./compose/hermes/bootstrap-api-profile.sh:/bootstrap/bootstrap-api-profile.sh:ro
       - ./compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro
       # The web-browser service's agent client token, which the bootstrap puts
@@ -1605,37 +1606,26 @@ services:
 
   # Second gateway profile, for interactive browser chat via hermes-webui.
   # Same script as hermes-api-bootstrap with a different name, port, turn cap,
-  # and toolset. It leaves the default profile to hermes-api-bootstrap.
+  # and toolset. It leaves the default profile to hermes-api-bootstrap. It
+  # extends that service, so a new add-on flag or mount goes there once; only
+  # the keys below differ. Environment entries and mounts merge by name and
+  # container path.
   #
   # Port 8644 stays unpublished on purpose. hermes-webui reaches it in-network
   # at http://hermes:8644.
   hermes-browser-bootstrap:
-    profiles: ["core"]
-    image: nousresearch/hermes-agent:${HERMES_AGENT_IMAGE_TAG:-v0.23.2}
-    restart: "no"
+    extends:
+      service: hermes-api-bootstrap
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
     environment:
-      - HERMES_UID=${HERMES_UID:-1000}
-      - HERMES_GID=${HERMES_GID:-1000}
-      - TZ=${TZ:-UTC}
-      - HERMES_TERMINAL_BACKEND=${HERMES_TERMINAL_BACKEND:-ssh}
       - HERMES_API_PROFILE_NAME=${HERMES_BROWSER_PROFILE_NAME:-browser}
       # Interactive chat: a human is watching and can interrupt, and the tight
       # unattended cap would only truncate useful work mid-task.
       - HERMES_API_MAX_TURNS=${HERMES_BROWSER_MAX_TURNS:-60}
       - HERMES_API_SERVER_PORT=${HERMES_BROWSER_API_PORT:-8644}
-      - HERMES_AGENT_IMAGE_TAG=${HERMES_AGENT_IMAGE_TAG:-v0.23.2}
-      - HERMES_BOOTSTRAP_FORCE=${HERMES_BOOTSTRAP_FORCE:-0}
-      # With the browser service on, the bootstrap points this profile's
-      # browser.cdp_url at it (compose/hermes/bootstrap-api-profile.sh).
-      - WEB_BROWSER_ENABLED=${WEB_BROWSER_ENABLED:-0}
       # hermes-api-bootstrap has already set up the default profile and every
       # other profile; this run does the browser profile only.
       - HERMES_BOOTSTRAP_SHARED=0
-      # Gateway topology (019-pin-profile-gateways.sh); decides what the default
-      # profile's .env keeps for its API server.
-      - HERMES_GATEWAY_TOPOLOGY=${HERMES_GATEWAY_TOPOLOGY:-}
-      - HERMES_PIN_STANDALONE_GATEWAYS=${HERMES_PIN_STANDALONE_GATEWAYS:-1}
       # Interactive chat: background memory review every N user turns. Default 10
       # keeps a single local LM Studio slot free for foreground chat; the old
       # value of 3 fired on turn 3/6 and often raced the user's next message.
@@ -1643,109 +1633,14 @@ services:
       # Full CLI toolset: interactive-only tools (clarify, send_message,
       # text_to_speech) are wanted here, unlike the unattended API profile.
       - HERMES_API_TOOLSET=hermes-cli
-      - BOOTSTRAP_API_ENV=/bootstrap/browser.env
-      - SEARXNG_MCP_URL=${SEARXNG_MCP_URL:-http://mcp-searxng:3000/mcp}
-      - LIGHTRAG_MCP_URL=${LIGHTRAG_MCP_URL:-http://lightrag-mcp:8000/mcp}
-      - LIGHTRAG_MCP_ENABLED=${LIGHTRAG_MCP_ENABLED:-0}
-      - LIGHTRAG_MCP_TIMEOUT=${LIGHTRAG_MCP_TIMEOUT:-120}
-      - LIGHTRAG_MCP_CONNECT_TIMEOUT=${LIGHTRAG_MCP_CONNECT_TIMEOUT:-30}
-      - CALDAV_MCP_ENABLED=${CALDAV_MCP_ENABLED:-0}
-      - CALDAV_MCP_TIMEOUT=${CALDAV_MCP_TIMEOUT:-60}
-      - CALDAV_MCP_CONNECT_TIMEOUT=${CALDAV_MCP_CONNECT_TIMEOUT:-30}
-      # Twenty CRM: one MCP entry per workspace in the add-on's instance store. docs/crm.md
-      - TWENTY_MCP_ENABLED=${TWENTY_MCP_ENABLED:-0}
-      - TWENTY_MCP_TIMEOUT=${TWENTY_MCP_TIMEOUT:-60}
-      - TWENTY_MCP_CONNECT_TIMEOUT=${TWENTY_MCP_CONNECT_TIMEOUT:-30}
-      # 0: local workspaces aren't registered (no twenty-server to reach).
-      - TWENTY_LOCAL_ENABLED=${TWENTY_LOCAL_ENABLED:-0}
-      # Twenty's instance store (one MCP entry per workspace), mounted below.
-      - ADDON_DATA_DIR=/bootstrap/addon-data
-      - ACTUAL_MCP_ENABLED=${ACTUAL_MCP_ENABLED:-0}
-      - OPENCODE_MCP_URL=${OPENCODE_MCP_URL:-http://opencode-mcp:8000/sse}
-      - OPENCODE_MCP_ENABLED=${OPENCODE_MCP_ENABLED:-0}
-      - OPENCODE_MCP_TIMEOUT=${OPENCODE_MCP_TIMEOUT:-600}
-      - OPENCODE_MCP_CONNECT_TIMEOUT=${OPENCODE_MCP_CONNECT_TIMEOUT:-30}
-      # SQL MCP (db profile): ro on api-server, rw on default + browser.
-      - SQL_MCP_ENABLED=${SQL_MCP_ENABLED:-0}
-      - SQL_MCP_RO_URL=${SQL_MCP_RO_URL:-http://sql-mcp-ro:8000/sse}
-      - SQL_MCP_RW_URL=${SQL_MCP_RW_URL:-http://sql-mcp-rw:8000/sse}
-      - SQL_MCP_TIMEOUT=${SQL_MCP_TIMEOUT:-60}
-      - SQL_MCP_CONNECT_TIMEOUT=${SQL_MCP_CONNECT_TIMEOUT:-30}
-      - VIKUNJA_MCP_ENABLED=${VIKUNJA_MCP_ENABLED:-0}
-      - VIKUNJA_MCP_URL=${VIKUNJA_MCP_URL:-http://vikunja:3456/api/v2/mcp}
-      - VIKUNJA_MCP_TIMEOUT=${VIKUNJA_MCP_TIMEOUT:-60}
-      - VIKUNJA_MCP_CONNECT_TIMEOUT=${VIKUNJA_MCP_CONNECT_TIMEOUT:-30}
-      - VIKUNJA_MCP_TOKEN_RO=${VIKUNJA_MCP_TOKEN_RO:-}
-      - VIKUNJA_MCP_TOKEN_RW=${VIKUNJA_MCP_TOKEN_RW:-}
-      # Mail MCP (mail profile): default + browser only, never api-server.
-      - MAIL_MCP_ENABLED=${MAIL_MCP_ENABLED:-0}
-      - MAIL_MCP_URL=${MAIL_MCP_URL:-http://mail-mcp:8000/mcp}
-      - MAIL_MCP_TIMEOUT=${MAIL_MCP_TIMEOUT:-60}
-      - MAIL_MCP_CONNECT_TIMEOUT=${MAIL_MCP_CONNECT_TIMEOUT:-30}
-      # Mail drafts MCP (mail-drafts profile): default + browser only, never api-server.
-      - MAIL_DRAFTS_ENABLED=${MAIL_DRAFTS_ENABLED:-0}
-      - MAIL_DRAFTS_MCP_URL=${MAIL_DRAFTS_MCP_URL:-http://mail-drafts-mcp:8000/mcp}
-      - MAIL_DRAFTS_MCP_TIMEOUT=${MAIL_DRAFTS_MCP_TIMEOUT:-60}
-      - MAIL_DRAFTS_MCP_CONNECT_TIMEOUT=${MAIL_DRAFTS_MCP_CONNECT_TIMEOUT:-30}
-      # Email add-on (profiles email, email-drafts): default + browser only, never api-server.
-      - EMAIL_ENABLED=${EMAIL_ENABLED:-0}
-      - EMAIL_DRAFTS_ENABLED=${EMAIL_DRAFTS_ENABLED:-0}
-      # AI text detector (profiles detector, detector-agent): check_text on default + browser
-      # only while the agent setting is on, never api-server.
-      - DETECTOR_ENABLED=${DETECTOR_ENABLED:-0}
-      - DETECTOR_AGENT_ENABLED=${DETECTOR_AGENT_ENABLED:-0}
-      # GPT Researcher MCP (research profile): default + browser only, never api-server.
-      - GPTR_MCP_ENABLED=${GPTR_MCP_ENABLED:-0}
-      - GPTR_MCP_URL=${GPTR_MCP_URL:-http://gptr-mcp:8000/sse}
-      - GPTR_MCP_TIMEOUT=${GPTR_MCP_TIMEOUT:-900}
-      - GPTR_MCP_CONNECT_TIMEOUT=${GPTR_MCP_CONNECT_TIMEOUT:-30}
-      # Bitwarden broker's login backend (bitwarden profile): default + browser only.
-      - BITWARDEN_ENABLED=${BITWARDEN_ENABLED:-0}
-      # Messages MCP (messages profile): default + browser only, never api-server.
-      - MESSAGES_MCP_ENABLED=${MESSAGES_MCP_ENABLED:-0}
-      - MESSAGES_MCP_URL=${MESSAGES_MCP_URL:-http://messages-mcp:8000/mcp}
-      - MESSAGES_MCP_TIMEOUT=${MESSAGES_MCP_TIMEOUT:-60}
-      - MESSAGES_MCP_CONNECT_TIMEOUT=${MESSAGES_MCP_CONNECT_TIMEOUT:-30}
-      # The default profile's webhook route for new-message events checks this.
-      - MESSAGES_WEBHOOK_SECRET=${MESSAGES_WEBHOOK_SECRET:-}
-      - MESSAGES_WEBHOOK_PORT=${MESSAGES_WEBHOOK_PORT:-8646}
-      # Upstream URL only (no key), to size the stale-stream timeout and
-      # decide whether auto-title may compete with the reply.
-      - LLM_BINDING_HOST=${LLM_BINDING_HOST:-http://host.docker.internal:1234/v1}
-      # Seeds model.default on a fresh home (scripts/model-use.sh keeps it in sync after).
-      - LLM_MODEL=${LLM_MODEL:-}
-      - HERMES_PROXY_STALE_TIMEOUT=${HERMES_PROXY_STALE_TIMEOUT:-}
-      - HERMES_MAX_TOKENS=${HERMES_MAX_TOKENS:-16384}
-      - HERMES_TOOL_LOOP_HARD_STOP=${HERMES_TOOL_LOOP_HARD_STOP:-true}
-      # Probe interval for a parked stack MCP server; empty keeps Hermes' 300 s.
-      - MCP_PARKED_RETRY_INTERVAL=${MCP_PARKED_RETRY_INTERVAL-15}
+      # Auto-title; LLM_BINDING_HOST decides whether it may compete with the reply.
       - HERMES_BROWSER_AUTO_TITLE=${HERMES_BROWSER_AUTO_TITLE:-auto}
     volumes:
-      - ./data/hermes:/opt/data
-      - ./compose/hermes/browser.env:/bootstrap/browser.env:ro
-      - ./compose/hermes/bootstrap-api-profile.sh:/bootstrap/bootstrap-api-profile.sh:ro
-      - ./compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro
-      # The web-browser service's agent client token, which the bootstrap puts
-      # into each attended profile's .env so browser.cdp_url resolves it. The
-      # credential client's token is the broker's and is not mounted here.
-      - ${ASSISTANT_DATA_ROOT:-./data}/web-browser/secrets/agent:/run/web-browser/agent:ro
-      # Twenty's workspaces: instances/<slug>.json and secrets/<slug>.key_ro|key_rw.
-      # Only this add-on's directory; other add-ons keep secrets under data/addons.
-      - ${ASSISTANT_DATA_ROOT:-./data}/addons/twenty:/bootstrap/addon-data/twenty:ro
-      # Connected Actual budgets: instances/<slug>.json only, never secrets/.
-      # scripts/addon-dirs.sh (setup.sh, make ensure-local) creates the
-      # add-on directories, so this works with Twenty and Actual off.
-      - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/instances:/bootstrap/addon-data/actual/instances:ro
-      # CalDAV accounts: instances/<slug>.json and secrets/<slug>.password.
-      - ${ASSISTANT_DATA_ROOT:-./data}/addons/caldav:/bootstrap/addon-data/caldav:ro
-      # Built-in add-on manifests and the reader for them (GPT Researcher so far).
-      - ./addons:/bootstrap/addons:ro
-      - ./scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro
+      # Replaces the api profile's env file at the same container path.
+      - ./compose/hermes/browser.env:/bootstrap/profile.env:ro
     depends_on:
       hermes-api-bootstrap:
         condition: service_completed_successfully
-    entrypoint: /bin/sh
-    command: /bootstrap/bootstrap-api-profile.sh
 
   # hermes-worker is in compose/hermes/terminal-ssh.yml. The worker
   # depends_on and the workspace mounts come from extends below.

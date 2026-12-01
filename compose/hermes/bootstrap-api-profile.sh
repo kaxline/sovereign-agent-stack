@@ -18,7 +18,7 @@ API_PORT="${HERMES_API_SERVER_PORT:-8643}"
 # hermes-api-server is hermes-cli minus the interactive-only tools. Interactive
 # front-ends (WebUI) want the full hermes-cli set back.
 API_TOOLSET="${HERMES_API_TOOLSET:-hermes-api-server}"
-SOURCE_ENV="${BOOTSTRAP_API_ENV:-/bootstrap/api-server.env}"
+SOURCE_ENV="${BOOTSTRAP_API_ENV:-/bootstrap/profile.env}"
 SKILLS_EXTERNAL_DIR="${HERMES_SKILLS_EXTERNAL_DIR:-/opt/skills}"
 # Interactive sessions (dashboard / CLI / WebUI) review memory every 3 user
 # turns. The factory default of 10 almost never fires: most chats here are
