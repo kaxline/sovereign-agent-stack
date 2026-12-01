@@ -53,11 +53,11 @@ data = read_user_config_raw(path)
 
 
 def has(dotted):
-    node = data
+    cur = data
     for part in dotted.split("."):
-        if not isinstance(node, dict) or part not in node:
+        if not isinstance(cur, dict) or part not in cur:
             return False
-        node = node[part]
+        cur = cur[part]
     return True
 
 
