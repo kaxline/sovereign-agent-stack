@@ -8,12 +8,15 @@ prompt scope, patched once by whichever vault overlay runs first
 prompt and ``reset(tokens)`` when it restores it. A slot is a ContextVar, so
 tool workers started with ``propagate_context_to_thread`` inherit it.
 
-A new action adds its module to ``ACTION_MODULES``.
+A new action adds its module to ``ACTION_MODULES``. ``action_error`` and
+``can_prompt`` are the helpers every action shares.
 """
 from __future__ import annotations
 
 import contextvars
 import importlib
+import inspect
+import json
 import logging
 from typing import Any, Callable, Optional
 
@@ -37,6 +40,23 @@ class PromptSlot:
 
     def get(self) -> Optional[Callable[..., Any]]:
         return self._var.get()
+
+
+def action_error(error: str, error_type: str = "", **extra) -> str:
+    """An action's failure result: ``{"success": false, "error", "error_type"?, ...extra}``."""
+    out = {"success": False, "error": error, **extra}
+    if error_type:
+        out["error_type"] = error_type
+    return json.dumps(out, ensure_ascii=False)
+
+
+def can_prompt(can_prompt_here: Callable[..., bool], prompt: Callable[..., Any]) -> bool:
+    """Ask Hermes's ``can_prompt_here`` about the callback this action uses. v0.23.2 takes it as
+    an argument; before, the check always looked at the unlock prompt, which a chat surface may
+    not install."""
+    if inspect.signature(can_prompt_here).parameters:
+        return can_prompt_here(prompt)
+    return can_prompt_here()
 
 
 def install(ask: Callable[[str, dict, float], Any]) -> list:

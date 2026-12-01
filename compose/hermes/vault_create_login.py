@@ -25,9 +25,9 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 try:
-    from tools.vault_prompt_slot import PromptSlot
+    from tools.vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
 except ImportError:  # host tests import this module from compose/hermes
-    from vault_prompt_slot import PromptSlot
+    from vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
 
 logger = logging.getLogger(__name__)
 
@@ -377,13 +377,6 @@ def select_new_password_fields(controls: list[dict]) -> list[dict]:
 
 # ── the action ────────────────────────────────────────────────────────────────────────────────
 
-def _err(error: str, error_type: str = "", **extra) -> str:
-    out = {"success": False, "error": error, **extra}
-    if error_type:
-        out["error_type"] = error_type
-    return json.dumps(out, ensure_ascii=False)
-
-
 def _identifier_type(identifier: str) -> str:
     return "email" if "@" in identifier else ("phone" if identifier.lstrip("+").isdigit() else "username")
 
@@ -549,12 +542,3 @@ def handle_action(args: dict, task_id: Optional[str]) -> str:
     return browser_vault_create_login(identifier=str(args.get("identifier") or ""),
                                       label=str(args.get("label") or ""),
                                       handle=str(args.get("handle") or ""), task_id=task_id)
-
-
-def _can_prompt_here(can_prompt_here, prompt) -> bool:
-    """Ask about the callback this action uses. v0.23.2 takes it as an argument; before, the
-    check always looked at the unlock prompt, which a chat surface may not install."""
-    import inspect
-    if inspect.signature(can_prompt_here).parameters:
-        return can_prompt_here(prompt)
-    return can_prompt_here()

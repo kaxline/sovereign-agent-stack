@@ -35,9 +35,9 @@ from datetime import UTC, datetime
 from typing import Any, Callable, Optional
 
 try:
-    from tools.vault_prompt_slot import PromptSlot
+    from tools.vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
 except ImportError:  # host tests import this module from compose/hermes
-    from vault_prompt_slot import PromptSlot
+    from vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
 
 ACTION = "capture_secret"
 PROMPT_METHOD = "vault.capture_secret"
@@ -272,13 +272,6 @@ def take_capture(capture_id: str) -> Optional[dict]:
 
 # ── the action ────────────────────────────────────────────────────────────────────────────────
 
-def _err(error: str, error_type: str = "", **extra) -> str:
-    out = {"success": False, "error": error, **extra}
-    if error_type:
-        out["error_type"] = error_type
-    return json.dumps(out, ensure_ascii=False)
-
-
 def _scan(vt: Any, task_id: str, selector: str) -> tuple[Optional[str], list[dict]]:
     """(error_type, candidates) read over the supervisor socket; values never pass through argv."""
     res = vt._eval_js_secret(task_id, build_scan_js(selector))
@@ -405,12 +398,3 @@ def handle_action(args: dict, task_id: Optional[str]) -> str:
                                         destination=str(args.get("destination") or ""),
                                         selector=str(args.get("selector") or ""),
                                         candidate=args.get("candidate"), task_id=task_id)
-
-
-def _can_prompt_here(can_prompt_here, prompt) -> bool:
-    """Ask about the callback this action uses. v0.23.2 takes it as an argument; before, the
-    check always looked at the unlock prompt, which a chat surface may not install."""
-    import inspect
-    if inspect.signature(can_prompt_here).parameters:
-        return can_prompt_here(prompt)
-    return can_prompt_here()
