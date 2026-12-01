@@ -10,6 +10,11 @@ the stack under another app.
 
 ### Changes
 
+- `.env.example` no longer lists `HERMES_API_URL` or the commented
+  `LIGHTRAG_KV_STORAGE`, `LIGHTRAG_VECTOR_STORAGE` and
+  `LIGHTRAG_DOC_STATUS_STORAGE` lines. Nothing read them, so setting them had
+  no effect; an existing `.env` that has them keeps working.
+
 - `make doctor` and `credentials.sh` treat every placeholder `setup.sh`
   replaces (`change-me*`, `change_me*`, `n8n-local-*`) as unset. Before, a
   dashboard, database or Vikunja secret like `change_me_x` passed doctor, and
