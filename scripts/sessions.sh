@@ -100,16 +100,6 @@ hermes_py() {
     -c "$(cat "$MODULE")" "$@"
 }
 
-stack_version() {
-  local v=""
-  if [[ -f .stack-version ]]; then
-    v="$(head -1 .stack-version | tr -d '[:space:]')"
-  elif [[ -e .git ]] && command -v git > /dev/null 2>&1; then
-    v="$(git describe --tags --always 2> /dev/null || true)"
-  fi
-  printf '%s\n' "${v:-unknown}"
-}
-
 abs_path() {
   local p="$1"
   [[ "$p" == /* ]] || p="${ROOT}/${p#./}"

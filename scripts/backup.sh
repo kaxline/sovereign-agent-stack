@@ -131,16 +131,6 @@ done
 # inside PATH DIR: whether PATH is DIR or under it.
 inside() { [[ "$1" == "$2" || "$1" == "$2/"* ]]; }
 
-stack_version() {
-  local v=""
-  if [[ -f .stack-version ]]; then
-    v="$(head -1 .stack-version | tr -d '[:space:]')"
-  elif [[ -e .git ]] && command -v git > /dev/null 2>&1; then
-    v="$(git describe --tags --always 2> /dev/null || true)"
-  fi
-  printf '%s\n' "${v:-unknown}"
-}
-
 project_name() {
   if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then
     printf '%s\n' "$COMPOSE_PROJECT_NAME"
