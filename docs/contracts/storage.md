@@ -118,8 +118,10 @@ not part of storage: n8n never read it, and no profile starts it.
 
 `make db-backup` (`scripts/db.sh backup`) writes `<DB_BACKUP_DIR>/<db>-<timestamp>.dump` at mode
 600 with `pg_dump -Fc`. Roles and passwords are not in the dump; `db-provision` recreates them.
-Restore steps are in [Backup and restore](../database.md#backup-and-restore). The stack has no
-backup command for the data root, `./data/hermes`, Neo4j or the named volumes.
+Restore steps are in [Backup and restore](../database.md#backup-and-restore). That is the
+logical dump of one database. `scripts/backup.sh` copies the stopped stack: the data root,
+`./data` (including `./data/hermes`) and the named volumes (including Neo4j's); its parts and
+what each leaves out are in [Backups](../data-dir.md#backups).
 
 `make clean` runs `docker compose down -v`, which removes the named volumes, and then
 `rm -rf data/` in the repo. That takes `./data/hermes` and every default path above that starts

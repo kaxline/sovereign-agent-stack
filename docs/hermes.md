@@ -382,7 +382,7 @@ The `hermes-api-bootstrap` service registers these for you. Each one sets indivi
 
 | Server | Profiles | Tools exposed | Gate |
 |---|---|---|---|
-| `lightrag` | `api-server` / `browser` | `query_document`, `get_documents`, `get_pipeline_status`, `get_graph_labels`, `check_lightrag_health` | `LIGHTRAG_MCP_ENABLED=1` (`rag` profile; setup `--rag`) |
+| `lightrag` | default + `api-server` / `browser` | `query_document`, `get_documents`, `get_pipeline_status`, `get_graph_labels`, `check_lightrag_health` | `LIGHTRAG_MCP_ENABLED=1` (`rag` profile; setup `--rag`) |
 | `searxng` | default + `api-server` / `browser` | `searxng_web_search`, `web_url_read` | Always (on `core`) |
 | `caldav-<slug>` | default / `browser` | All 14 | `CALDAV_MCP_ENABLED=1` and a connected account (`calendar` profile; setup `--calendar`) |
 | `sql` | default + `api-server` / `browser` | `list_schemas`, `list_objects`, `get_object_details`, `execute_sql`, `explain_query`. `sql-mcp-ro` (`agent_ro`) on `api-server`, `sql-mcp-rw` (`agent_rw`) elsewhere | `SQL_MCP_ENABLED=1` (`db` profile; setup `--db`) |
@@ -444,21 +444,9 @@ Only one LightRAG workspace is hot at a time (`WORKSPACE` in `.env`). Create and
 
 ## Memory
 
-Six places a fact can live. They are not interchangeable.
-
-| Store | Job | Cap / scope |
-|---|---|---|
-| Native `memory` tool | Tiny durable facts (identity, standing prefs) injected every session | `USER.md` ~1375 chars, `MEMORY.md` ~2200 chars |
-| `session_search` | What was said in a past chat | FTS over **that gateway's** `state.db` |
-| `working-memory` skill | Long-form notes that will not fit the cap | files under `/opt/memory` |
-| `living-todos` skill | Cross-session task list | Vikunja with the `todo` profile ([todo.md](todo.md)), else `/opt/projects/project-todo-list/README.md` |
-| `database` skill | Structured rows: integration data, tables the agent keeps | shared Postgres, schema `agent` for its own (`db` profile) |
-| LightRAG | Ingested documents | the hot `WORKSPACE` |
+[Memory](memory.md) lists the six places a fact can live, their caps, and what to put where. This section covers the profile wiring.
 
 `session_search` is a native Hermes tool on both `hermes-cli` and `hermes-api-server`. There is no companion recall skill.
-
-[Memory](memory.md) is the user-facing how-to (what to put where, remember / recall /
-consolidate, troubleshooting).
 
 ### Built-in USER.md / MEMORY.md
 

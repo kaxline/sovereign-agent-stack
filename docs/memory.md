@@ -1,7 +1,7 @@
 # Memory
 
-Four places a fact can live. Pick the one that matches the question; do not add a
-fifth.
+Six places a fact can live. Pick the one that matches the question; do not add a
+seventh.
 
 | Store | What it is for | Where it lives |
 | --- | --- | --- |
@@ -9,10 +9,11 @@ fifth.
 | `session_search` | What you said in a past chat | that gateway's `state.db` (FTS, already enabled) |
 | Curated files | Long-form notes that will not fit the character cap | `$ASSISTANT_DATA_ROOT/memory/` → `/opt/memory` |
 | Living todos | Cross-session task list ("add to the todo list") | Vikunja with the `todo` profile ([todo.md](todo.md)); otherwise `$ASSISTANT_DATA_ROOT/projects/project-todo-list/README.md` → `/opt/projects/project-todo-list/README.md` |
+| `database` skill | Structured rows: integration data, tables the agent keeps | shared Postgres with the `db` profile, schema `agent` for the agent's own ([database.md](database.md)) |
 | LightRAG | Documents ingested as a knowledge base | the hot `WORKSPACE` (see [Knowledge bases](knowledge-bases.md)) |
 
 This page is the how-to for the curated files and how they sit next to the other
-two. Service wiring lives in [Hermes Agent](hermes.md#memory).
+stores. Service wiring lives in [Hermes Agent](hermes.md#memory).
 
 ## Before you start
 

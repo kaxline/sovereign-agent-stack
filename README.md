@@ -65,9 +65,11 @@ flowchart TB
   WebUI --> Hermes
 ```
 
+The diagram shows the core and the first add-ons. The [Profiles](#profiles) table lists every profile.
+
 ## Profiles
 
-Each optional service has one switch in `.env`, its `*_ENABLED` flag. `make up`
+Each optional service has a switch in `.env`, its `*_ENABLED` flag. `make up`
 (through `make ensure-local`) adds the service's profile to `COMPOSE_PROFILES`
 when the flag is `1` and removes it when the flag is `0`, and Hermes registers
 the service's tools from the same flag. `make services` lists every flag and
@@ -81,19 +83,30 @@ whether its profile is on.
 | **`calendar`** | `CALDAV_MCP_ENABLED` | CalDAV calendars via caldav-mcp (multi-account) |
 | **`automation`** | `AUTOMATION_ENABLED` | n8n + GPT Researcher |
 | **`research`** | `GPTR_MCP_ENABLED` | GPT Researcher deep research as Hermes tools, without n8n ([docs/gpt-researcher.md](docs/gpt-researcher.md)) |
-| **`coding`** | `OPENCODE_MCP_ENABLED` | OpenCode AI coding agent + Hermes coding delegation (opencode-mcp) |
+| **`coding`** | `OPENCODE_MCP_ENABLED` | OpenCode AI coding agent + Hermes coding delegation (opencode-mcp). On by default: setup writes `OPENCODE_MCP_ENABLED=1`; set it to `0` to leave it out ([docs/opencode.md](docs/opencode.md)) |
 | **`db`** | `SQL_MCP_ENABLED` | Shared Postgres for integrations and the agent + SQL MCP (read-only on the API profile) |
 | **`todo`** | `VIKUNJA_MCP_ENABLED` | Vikunja todo lists (web app + built-in MCP), stored in the shared Postgres |
 | **`crm`** | `TWENTY_LOCAL_ENABLED` | Local Twenty CRM (web app + built-in MCP), about 1.8 GiB of RAM. Remote Twenty workspaces need only `TWENTY_MCP_ENABLED` ([docs/crm.md](docs/crm.md)) |
+| **`budget`** | `ACTUAL_MCP_ENABLED` | Actual Budget files as Hermes tools, read-only until a budget is bound for writes ([docs/budget.md](docs/budget.md)) |
+| **`budget-local`** | `ACTUAL_LOCAL_ENABLED` | A local Actual Budget server for the `budget` add-on |
+| **`email`** | `EMAIL_ENABLED` | Read-only search over IMAP accounts, indexed in a container ([docs/email.md](docs/email.md)) |
+| **`email-drafts`** | `EMAIL_DRAFTS_ENABLED` | Hermes queues drafts that are saved to the account's Drafts mailbox over IMAP; nothing is sent |
 | **`mail`** | `MAIL_MCP_ENABLED` | Read-only search over Apple Mail, indexed on the host |
 | **`mail-drafts`** | `MAIL_DRAFTS_ENABLED` | Hermes queues drafts for Mail's Drafts folder |
 | **`messages`** | `MESSAGES_MCP_ENABLED` | Read-only iMessage/SMS history, indexed on the host |
 | **`bitwarden`** | `BITWARDEN_ENABLED` | Browser sign-ins with logins from Bitwarden, filled by a broker so the gateway never holds the password ([docs/bitwarden.md](docs/bitwarden.md)) |
 | **`vault`** | `BITWARDEN_LOCAL_ENABLED` | A local Vaultwarden for the Bitwarden add-on, set up by `make vault-init` |
 | **`signal`** | `HERMES_SIGNAL_ENABLED` | signal-cli daemon for Hermes ([docs/signal.md](docs/signal.md)) |
+| **`buzz`** | `HERMES_BUZZ_ENABLED` | Hermes joins a Buzz community; no extra container ([docs/buzz.md](docs/buzz.md)) |
+| **`detector`** | `DETECTOR_ENABLED` | AI-writing scores from Pangram or GPTZero for Boundary; each check costs money on the provider account ([docs/detector.md](docs/detector.md)) |
+| **`detector-agent`** | `DETECTOR_AGENT_ENABLED` | The detector's `check_text` tool for Hermes |
+| **`web-browser`** | `WEB_BROWSER_ENABLED` | A headful Chromium the default and `browser` profiles drive, with a noVNC viewer for signing in ([docs/hermes.md](docs/hermes.md#browser-tools)) |
 | **`ollama`** | `OLLAMA_ENABLED` | Bundled Ollama + demo model pull |
 | **`searxng-prod`** | `SEARXNG_PROD_ENABLED` | Valkey + rate limiting for SearXNG |
 | **`search-gate`** | `SEARCH_GATE_ENABLED` | One SearXNG engine at a time ([docs/searxng.md](docs/searxng.md#search-gate)) |
+| **`client-gateway`** | none; add it to `COMPOSE_PROFILES` | ACP over a WebSocket for Boundary and other ACP clients ([compose/client-gateway/ACP.md](compose/client-gateway/ACP.md)) |
+
+`bitwarden-tools` and `n8n-postgres-legacy` are internal: scripts start the first, and the second exists for older overrides.
 
 `./scripts/setup.sh --rag --calendar` sets the flags and runs any first-time
 setup a service needs (secrets, config files), so use it the first time you
@@ -147,7 +160,7 @@ See [SECURITY.md](SECURITY.md).
 | [Memory](docs/memory.md) | Built-in USER.md, session search, curated notes |
 | [Independent agents](docs/agents.md) | Multi-role Hermes profiles, shared vs private memory |
 | [User data directory](docs/data-dir.md) | Relocate projects / voice / memory / LightRAG inputs |
-| [Releasing](docs/releasing.md) | Thematic commit playbook for the first public history |
+| [Releasing](docs/releasing.md) | Version tags and the changelog |
 
 ## Commands
 
