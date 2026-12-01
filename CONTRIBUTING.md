@@ -33,7 +33,7 @@ See [README.md](README.md) and [docs/](docs/README.md).
 
 ## Profiles
 
-Default: `COMPOSE_PROFILES=core`. Add with setup flags (`--rag`, `--calendar`, `--automation`, `--coding`, `--ollama`) or by editing `.env`.
+Default: `core` plus `coding` (setup writes `OPENCODE_MCP_ENABLED=1`). Add others with setup flags (`--rag`, `--calendar`, `--automation`, `--ollama`) or by setting their `*_ENABLED` flag in `.env`; [README.md](README.md#profiles) lists every profile.
 
 ## Changing secrets
 
@@ -65,7 +65,3 @@ AGPL-3.0). Keep that boundary:
   comment and its doc, as `vikunja` does.
 
 See [docs/todo.md](docs/todo.md#license).
-
-## First public history
-
-If you are cutting the first GitHub release from a finished working tree, follow [docs/releasing.md](docs/releasing.md) so the commits tell the engineering story instead of collapsing into one squash.

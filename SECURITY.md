@@ -9,6 +9,7 @@ This is a **local development** stack. It is not hardened for internet-facing de
 | Hermes dashboard | `127.0.0.1:9119` | HTTP basic auth (`HERMES_DASHBOARD_PASSWORD`) |
 | Hermes WebUI | `127.0.0.1:8787` | Relies on loopback bind + gateway API key |
 | Hermes API | `127.0.0.1:8643` | Bearer token (`compose/hermes/api-server.env`) |
+| Hermes gateway | `127.0.0.1:8642` (`HERMES_GATEWAY_PORT`); listens only under `HERMES_GATEWAY_TOPOLOGY=multiplex` | Per-profile bearer keys on `/p/<profile>/`; the default profile's `API_SERVER_KEY` in `data/hermes/.env` reaches its full toolset |
 | Hermes browser gateway | compose-internal `:8644` | Bearer token (`compose/hermes/browser.env`) |
 | SearXNG | `127.0.0.1:8080` | Shared secret (`searxng/settings.local.yml`) |
 | LightRAG | `127.0.0.1:9621` | API key (`LIGHTRAG_API_KEY`) |
@@ -17,12 +18,17 @@ This is a **local development** stack. It is not hardened for internet-facing de
 | OpenCode | `127.0.0.1:4096` | HTTP basic auth |
 | opencode-mcp (optional) | compose-internal `:8000` | None — keep unpublished; Hermes-only |
 | GPT Researcher | `127.0.0.1:8000` | None (loopback-only) |
+| Ollama (optional) | `127.0.0.1:11434` (`OLLAMA_HOST_PORT`) | None (loopback-only) |
 | llm-proxy inference | compose-internal `:4000` | Placeholder `local-llm`; real keys stay on this service |
 | llm-proxy admin | `127.0.0.1:4001` | Bearer `LLM_PROXY_ADMIN_TOKEN`; updates stay in memory |
 | postgres-db (optional) | compose-internal `:5432` on the internal `db` network | Per-role passwords (`DB_*_PASSWORD`); no host publish |
 | sql-mcp-ro / sql-mcp-rw (optional) | compose-internal `:8000` on the internal `db` network | None at the MCP layer; Postgres roles `agent_ro` / `agent_rw` bound what each can do |
 | caldav-mcp (optional) | compose-internal `:8080` | Per-request CalDAV credentials from Hermes MCP headers; no host publish |
 | vikunja-proxy (optional) | `127.0.0.1:3456` | `/login-local` signs any local caller in as the managed account (by design); refuses non-localhost host names and cross-site fetches |
+| twenty-server (optional) | `127.0.0.1:3000` (`TWENTY_PORT`) | Twenty accounts; its MCP takes an API key bearer ([docs/crm.md](docs/crm.md)) |
+| actual-server (optional) | `127.0.0.1:5006` (`ACTUAL_PORT`) | The server password in `<data root>/addons/actual/secrets/server_password`; actual-mcp-ro / actual-mcp-rw have no auth and share a network only with `hermes` and actual-server |
+| detector (optional) | `127.0.0.1:8790` (`DETECTOR_PORT`); compose-internal `:8000` for detector-mcp | Bearer token in `<data root>/addons/detector/secrets/http_token` on the published port; none on the internal one |
+| client-gateway (optional) | `127.0.0.1:8650` (`CLIENT_GATEWAY_PORT`) | Bearer `CLIENT_API_TOKEN` on the WebSocket upgrade, and, when the client sends an `Origin` header, one listed in `CLIENT_API_ALLOWED_ORIGINS` |
 | vikunja (optional) | compose-internal `:3456`; also on the internal `db` network | Vikunja accounts (sign-up off by default); MCP needs a scoped API token |
 | signal-cli (optional) | compose-internal `:8080` | None — HTTP JSON-RPC has no auth; keep unpublished |
 | web-browser (optional) | compose-internal `:9222` (CDP) on the internal `browser` network; the noVNC viewer on `127.0.0.1:6080` (`WEB_BROWSER_VIEWER_PORT`) | One token per CDP client (`agent`, `credentials`) compared in constant time; refuses an `Origin` header, whole-jar cookie and storage reads, and `file:`/browser-internal URLs. The viewer asks for the password in `data/web-browser/secrets/viewer` (`make web-browser-viewer` prints both) and does not start when that file is empty |
@@ -62,7 +68,7 @@ If you discover a security issue in this repository, please open a private advis
 - Treat `HERMES_TERMINAL_BACKEND=local` as an escape hatch for debugging or a machine that cannot run the extra container. It does not start the worker, and it mounts the workspace read-write on `hermes`. That container also holds the dashboard password and profile secrets, so the shell is no longer isolated from them. Switch back to `ssh` when you are done.
 - Send model calls through `llm-proxy`. LightRAG, GPT Researcher, OpenCode, and Hermes use the placeholder `local-llm`. `LLM_BINDING_API_KEY`, `LIGHTRAG_LLM_BINDING_API_KEY`, and `EMBEDDING_BINDING_API_KEY` are interpolated only into the proxy. The inference port is not published. The admin API is on `127.0.0.1` and keeps pushed keys in memory only.
 - Treat a cloud fallback upstream (`LLM_PROXY_FALLBACKS_FILE` or `fallbacks` in an admin push) as consent to send prompts to that provider. With a local primary, every request made while the local server is down goes there. Keep the fallbacks file outside `.env`, as you would a key file.
-- Publish host ports on `127.0.0.1` only. LightRAG, Neo4j, n8n, and OpenCode are bound that way, same as Hermes, the WebUI, SearXNG, GPT Researcher, and Ollama. A LAN client needs an SSH tunnel.
+- Publish host ports on `127.0.0.1` only. Every port in the table above is bound that way. A LAN client needs an SSH tunnel.
 - Shadow every secret under `OPENCODE_WORKSPACE_HOST` (and any `CODING_EXTRA_ROOTS`) if you mount a parent folder of many projects. A parent mount exposes each project's `.env` to the agent; mounting `compose/opencode/blank` read-only over each one leaves it reading an empty file and unable to overwrite the real one. Keep those machine-specific mounts in `docker-compose.override.yml` (gitignored). See [docs/opencode.md](docs/opencode.md).
 - Re-run setup or rotate secrets if you suspect leakage.
 - Set a strong `HERMES_DASHBOARD_PASSWORD`. As of agent 0.20.0 the dashboard will not bind a non-loopback interface without an auth provider, so basic auth has to be there for the healthcheck to pass. Move to OAuth (`hermes dashboard register`) if Hermes is reachable beyond localhost.
