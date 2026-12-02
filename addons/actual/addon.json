@@ -197,6 +197,12 @@
     "path": "/"
   },
   "hooks": {
+    "prepare": {
+      "script": [
+        "scripts/budget.sh",
+        "prepare"
+      ]
+    },
     "init": {
       "script": [
         "scripts/budget.sh",

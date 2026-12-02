@@ -727,6 +727,28 @@ with tempfile.TemporaryDirectory() as tmp:
     check("listing shows trust on an ordinary instance",
           st.listing(TWENTY, root, {})["instances"]["plain"].get("trust") == "untrusted")
 
+# hostPorts: from share.listen, the listening services' published ports and
+# share.auth.tokens, while their gate is on.
+ACTUAL = json.loads((ROOT / "addons" / "actual" / "addon.json").read_text())
+HP_FIG = {"services": {"actual-mcp-ro-share": {"ports": {3000: ("127.0.0.1", 5107)}},
+                       "actual-mcp-rw-share": {"ports": {}}}}
+with tempfile.TemporaryDirectory() as tmp:
+    on = st.listing(ACTUAL, Path(tmp), {"ACTUAL_HOST_PORTS_ENABLED": "1"}, HP_FIG)["hostPorts"]
+    actual_dir = Path(tmp).resolve() / "addons" / "actual"
+    check("hostPorts gives each level's published port and absolute token path",
+          on["ro"] == {"port": 5107, "tokenFile": str(actual_dir / "share" / "ro.token")}, str(on))
+    check("hostPorts port is null for a level whose service isn't published",
+          on["rw"] == {"port": None, "tokenFile": str(actual_dir / "share" / "rw.token")}, str(on))
+    off = st.listing(ACTUAL, Path(tmp), {"ACTUAL_HOST_PORTS_ENABLED": "0"}, HP_FIG)
+    check("hostPorts is null while the gate is off", "hostPorts" in off and off["hostPorts"] is None, str(off.get("hostPorts")))
+    unset = st.listing(ACTUAL, Path(tmp), {})
+    check("hostPorts is null with the gate unset", unset["hostPorts"] is None)
+    nofig = st.listing(ACTUAL, Path(tmp), {"ACTUAL_HOST_PORTS_ENABLED": "1"})["hostPorts"]
+    check("hostPorts ports are null without compose figures", nofig["ro"]["port"] is None and nofig["rw"]["port"] is None)
+    check("hostPorts reads no token file", not (actual_dir / "share").exists())
+    check("hostPorts key is absent for an add-on without share.listen", "hostPorts" not in st.listing(TWENTY, Path(tmp), {})
+          and "hostPorts" not in st.listing(FIXTURE, Path(tmp), {}))
+
 if failures:
     print(f"{failures} failed")
     sys.exit(1)

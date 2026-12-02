@@ -90,6 +90,16 @@ Usage: scripts/budget.sh <command> [options]
         printed as [budget] lines.
   open  Open the local server's web app and copy its stored server password
         to the clipboard.
+  prepare [--json]
+        The Actual add-on's hooks.prepare, run by addon.sh enable before the
+        flags are written. With host_ports on (the stored setting, or
+        ACTUAL_HOST_PORTS_ENABLED in .env) it creates a bearer token per MCP
+        server, <data root>/addons/actual/share/ro.token and rw.token (mode
+        600, 32 random bytes as hex), and writes ACTUAL_MCP_RO_PORT and
+        ACTUAL_MCP_RW_PORT to .env when they are unset, each a free loopback
+        port. A token or port that exists is kept. A token path that is a
+        folder (Docker makes one when the file is missing) is an error. With
+        host_ports off it does nothing. Prints no token.
   ensure  Create <data root>/addons/actual/instances and secrets (0700). make
           ensure-local runs this so Docker doesn't create them root-owned on
           Linux when it bind-mounts them.
@@ -823,6 +833,71 @@ cmd_access() {
   emit_done mcp "[$(json_str "budget-${slug}")]"
 }
 
+# port_free PORT: nothing accepts connections on 127.0.0.1:PORT.
+port_free() {
+  ! (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null
+}
+
+# pick_port START AVOID: the first free loopback port from START up, skipping
+# AVOID. Fails after 200 tries.
+pick_port() {
+  local p="$1" n=0
+  while [[ $n -lt 200 && $p -le 65535 ]]; do
+    if [[ "$p" != "${2:-}" ]] && port_free "$p"; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+    p=$((p + 1))
+    n=$((n + 1))
+  done
+  return 1
+}
+
+# prepare [--json]: the add-on's hooks.prepare. addon.sh enable runs it before
+# it writes ACTUAL_HOST_PORTS_ENABLED, so the stored setting
+# (config/settings.env, written by configure) counts as well as the flag.
+# Creates share/ro.token and share/rw.token under the add-on's data folder and
+# fills in ACTUAL_MCP_RO_PORT and ACTUAL_MCP_RW_PORT when .env has none. Keeps
+# whatever exists. Prints no token.
+cmd_prepare() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) JSON=1; shift ;;
+      *) die "usage: budget.sh prepare [--json]" ;;
+    esac
+  done
+  local root store stored envf level f ro_port rw_port
+  root="$DATA_ROOT"
+  store="${root}/addons/actual"
+  stored="$(env_get_file "${store}/config/settings.env" ADDON_ACTUAL_HOST_PORTS 0)"
+  if ! env_true ACTUAL_HOST_PORTS_ENABLED && ! env_truthy "$stored"; then
+    return 0
+  fi
+  validate_data_root_path "$root" 2> "${WORK}/root.err" \
+    || emit_error not_found "$(cat "${WORK}/root.err")"
+  for level in ro rw; do
+    f="${store}/share/${level}.token"
+    [[ ! -d "$f" ]] || emit_error command_failed "${f} is a folder (Docker creates one when the token file is missing); stop the stack, remove it with rmdir and run this again"
+    if ! ensure_secret_file "$f" warn bare; then
+      emit_error command_failed "could not write the ${level} share token at ${f}"
+    fi
+    [[ "$SECRET_FILE_CREATED" == 0 ]] || log "Created the ${level} share token (${f})" >&2
+  done
+  envf="${ENV_FILE:-.env}"
+  ro_port="$(env_get ACTUAL_MCP_RO_PORT)"
+  rw_port="$(env_get ACTUAL_MCP_RW_PORT)"
+  if [[ -z "$ro_port" ]]; then
+    ro_port="$(pick_port 5007 "$rw_port")" || emit_error command_failed "no free loopback port found from 5007 for ACTUAL_MCP_RO_PORT"
+    upsert_env "$envf" ACTUAL_MCP_RO_PORT "$ro_port"
+    log "ACTUAL_MCP_RO_PORT=${ro_port}" >&2
+  fi
+  if [[ -z "$rw_port" ]]; then
+    rw_port="$(pick_port 5008 "$ro_port")" || emit_error command_failed "no free loopback port found from 5008 for ACTUAL_MCP_RW_PORT"
+    upsert_env "$envf" ACTUAL_MCP_RW_PORT "$rw_port"
+    log "ACTUAL_MCP_RW_PORT=${rw_port}" >&2
+  fi
+}
+
 # The actual-mcp containers and the Hermes bootstraps bind-mount the store.
 # Not fatal: on a store Docker already created root-owned, make up goes on and
 # the warning says how to fix it.
@@ -925,6 +1000,7 @@ case "${1:-}" in
   disconnect) shift; cmd_disconnect "$@" ;;
   connect-cli) shift; cmd_connect_cli "$@" ;;
   disconnect-cli) shift; cmd_disconnect_cli "$@" ;;
+  prepare) shift; cmd_prepare "$@" ;;
   ensure) shift; cmd_ensure "$@" ;;
   -h | --help | help) usage ;;
   *) usage >&2; exit 1 ;;
