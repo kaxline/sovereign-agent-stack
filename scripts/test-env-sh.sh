@@ -173,7 +173,7 @@ inline="$(grep -nE '^[A-Za-z_][A-Za-z0-9_]*=[^"'"'"'#]*[[:space:]]#' "${ROOT}/.e
 # counts as a read. Keys nothing reads look configurable but do nothing
 # (AS-0092, AS-0118, AS-0150, AS-0160). env_unread_baseline lists keys still
 # waiting for removal; keep it empty.
-env_unread_baseline="RETRIEVER SEARX_URL"
+env_unread_baseline=""
 # shellcheck disable=SC2016  # regexes: $ and {} match those characters
 env_unread="$(cd "$ROOT" && grep -oE '^#? ?[A-Z][A-Z0-9_]+=' .env.example | tr -d '# =' | sort -u \
   | while read -r k; do
