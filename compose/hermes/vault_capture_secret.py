@@ -35,9 +35,9 @@ from datetime import UTC, datetime
 from typing import Any, Callable, Optional
 
 try:
-    from tools.vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
+    from tools.vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
 except ImportError:  # host tests import this module from compose/hermes
-    from vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
+    from vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
 
 ACTION = "capture_secret"
 PROMPT_METHOD = "vault.capture_secret"
@@ -356,7 +356,9 @@ def browser_vault_capture_secret(name: str = "", destination: str = "", selector
             replaces = False
 
     prompt = PROMPT_SLOT.get()
-    if prompt is None or not _can_prompt_here(can_prompt_here, prompt):
+    refusal = prompt_refusal(can_prompt_here, prompt)
+    if refusal:
+        log_refusal(ACTION, refusal)
         return _err("This session cannot ask the user to approve storing the value (headless/cron/API). Tell them "
                     "where the key is on the page so they can copy it into the app themselves.", "prompt_unavailable")
     host = origin.split("://", 1)[-1]
