@@ -165,17 +165,9 @@ CAPABILITIES = {"turn_speaker": True}
 def declare_contracts() -> None:
     """Add ``speaker`` to prompt.submit and the capability flag to the
     capabilities result, extending whatever other overlays registered."""
-    from pydantic import create_model
-    from tui_gateway.contracts import registry
     from tui_gateway.contracts.base import JsonValue
 
-    contract = registry.METHODS["prompt.submit"]
-    if "speaker" not in contract.params.model_fields:
-        params = create_model(
-            contract.params.__name__, __base__=contract.params, __module__=__name__,
-            speaker=(dict[str, JsonValue] | None, None))
-        registry.METHODS["prompt.submit"] = registry.MethodContract(
-            "prompt.submit", params, contract.result, contract.doc)
+    kit.extend_params("prompt.submit", {"speaker": (dict[str, JsonValue] | None, None)}, __name__)
     kit.extend_capabilities(dict.fromkeys(CAPABILITIES, bool), __name__)
 
 
