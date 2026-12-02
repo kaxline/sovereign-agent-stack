@@ -38,6 +38,7 @@ cat > "${tmp}/bin/docker" <<'SH'
 printf '%s\n' "$*" >> "$STUB/log"
 case " $* " in
   *" ps "*bitwarden-broker*) echo cid-broker; exit 0 ;;
+  *" ps --status running --services "*) echo bitwarden-broker; exit 0 ;;
   *" --force-recreate bitwarden-broker"*)
     # What the broker would load: the instance files at the restart.
     printf 'instances at recreate: %s\n' "$(ls "$STUB_DATA/instances" 2>/dev/null | tr '\n' ' ')" >> "$STUB/log"
