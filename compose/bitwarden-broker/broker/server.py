@@ -301,7 +301,7 @@ class Broker:
         if field not in cdp.FIELDS:
             raise HttpError(400, "invalid_field")
         base = body.get("base")
-        if not digest_redaction._valid_base(base):
+        if not digest_redaction.valid_base(base):
             raise HttpError(400, "invalid_base")
         target_id, handle = body["target_id"], body["handle"]
         _tab(target_id, body["browser"])

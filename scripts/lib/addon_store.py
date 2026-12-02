@@ -13,6 +13,10 @@ explicit chmods. config/ is created with the add-on directory, so a service
 that mounts it finds a directory before the first configure. Every file is written to a temp name in its own directory and
 renamed. No exception message, and nothing listing() returns, holds a secret
 value; messages name the setting only.
+
+Other modules call instance_schema() (the manifest's instance settings) and
+instance_values() (one instance's non-secret values, {} when its file is
+missing or unreadable).
 """
 
 from __future__ import annotations
@@ -154,7 +158,8 @@ def _schema(manifest: dict) -> dict:
     return s if isinstance(s, dict) else {}
 
 
-def _inst_schema(manifest: dict) -> dict:
+def instance_schema(manifest: dict) -> dict:
+    """The manifest's instances.settings, or {}."""
     i = manifest.get("instances")
     s = i.get("settings") if isinstance(i, dict) else None
     return s if isinstance(s, dict) else {}
@@ -176,7 +181,7 @@ def _check_value(name: str, spec: dict, value):
     if t == "choice":
         ok = isinstance(value, str) and value in (spec.get("options") or [])
     elif t in ("int", "port", "bool", "list", "date"):
-        ok = am._default_fits(t, value)
+        ok = am.value_fits_type(t, value)
     else:
         ok = isinstance(value, str)
     if not ok:
@@ -230,7 +235,7 @@ def _env_value(spec: dict, text: str):
             return am.truthy(text)
         if t == "list":
             v = json.loads(text)
-            return v if am._default_fits("list", v) else None
+            return v if am.value_fits_type("list", v) else None
         if t in ("int", "port"):
             return int(text)
     except ValueError:
@@ -274,7 +279,8 @@ def stored(manifest: dict, d: Path) -> dict:
     return out
 
 
-def _instance_values(d: Path, slug: str) -> dict:
+def instance_values(d: Path, slug: str) -> dict:
+    """instances/<slug>.json as a dict; {} when it is missing, unreadable or not an object."""
     try:
         v = json.loads((d / "instances" / f"{slug}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -380,7 +386,7 @@ def check_instance(manifest: dict, values: dict) -> None:
     """Raise InputError unless `values` is a complete new instance: every
     setting known and well-typed, and every required one given. Writes
     nothing; `connect` calls it before the hook sees the values."""
-    schema = _inst_schema(manifest)
+    schema = instance_schema(manifest)
     values, _fields = _split_stack_fields(manifest, values)
     clean = _validated_instance(schema, values, _has_connect(manifest))
     for name, spec in schema.items():
@@ -396,9 +402,9 @@ def apply_instance(manifest: dict, data_root: Path, slug: str, values: dict,
     deleted. VALUES may carry `bind` and `trust` (_split_stack_fields), stored
     beside the settings."""
     slug = _slug(slug)
-    schema = _inst_schema(manifest)
+    schema = instance_schema(manifest)
     d = addon_dir(data_root, manifest)
-    if not replace and isinstance(values, dict) and "endpoint" in _instance_values(d, slug) \
+    if not replace and isinstance(values, dict) and "endpoint" in instance_values(d, slug) \
             and not set(values) <= {"trust", "bind"}:
         raise InputError("an endpoint instance takes only trust and bind; "
                          "change the rest with connect --endpoint --force", "slug")
@@ -407,7 +413,7 @@ def apply_instance(manifest: dict, data_root: Path, slug: str, values: dict,
     # A transient secret was checked above and goes to the connect hook only.
     plain = {k: v for k, v in clean.items() if schema[k]["type"] != "secret"}
     _mkdir_addon(d)
-    merged = {} if replace else _instance_values(d, slug)
+    merged = {} if replace else instance_values(d, slug)
     merged.update(plain)
     merged.update(fields)
     _write(d / "instances" / f"{slug}.json", json.dumps(merged, indent=2) + "\n", 0o644)
@@ -526,10 +532,10 @@ def missing(manifest: dict, data_root: Path) -> list[str]:
             # Prefixed so it can't be read as a top-level setting's name.
             out.append(f"instances:{manifest['instances'].get('name') or 'instance'}")
         for slug in found:
-            vals = _instance_values(d, slug)
+            vals = instance_values(d, slug)
             if "endpoint" in vals:
                 continue  # an endpoint instance skips the settings schema
-            for name, spec in _inst_schema(manifest).items():
+            for name, spec in instance_schema(manifest).items():
                 if not _required(spec) or spec.get("transient"):
                     continue
                 if spec["type"] == "secret":
@@ -721,7 +727,7 @@ def listing(manifest: dict, data_root: Path, environ, figures=None) -> dict:
             "settings": _schema_view(_schema(manifest)),
             "instances": {"name": manifest["instances"].get("name"),
                           **({"optional": True} if manifest["instances"].get("optional") is True else {}),
-                          "settings": _schema_view(_inst_schema(manifest))}
+                          "settings": _schema_view(instance_schema(manifest))}
             if isinstance(manifest.get("instances"), dict) else None,
         },
     }
@@ -732,11 +738,11 @@ def listing(manifest: dict, data_root: Path, environ, figures=None) -> dict:
     if share is not None:
         out["share"] = share
     for slug in slugs(d):
-        vals = _instance_values(d, slug)
+        vals = instance_values(d, slug)
         if "endpoint" in vals:
             view = {k: vals[k] for k in ("endpoint", "access", "trust") if k in vals}
         else:
-            view = _view(_inst_schema(manifest), vals, lambda n, s=slug: d / "secrets" / f"{s}.{n}")
+            view = _view(instance_schema(manifest), vals, lambda n, s=slug: d / "secrets" / f"{s}.{n}")
             if vals.get("trust") in TRUST_VALUES:
                 view["trust"] = vals["trust"]
         if isinstance(vals.get("bind"), dict):

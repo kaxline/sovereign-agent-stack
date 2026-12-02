@@ -3,14 +3,11 @@
 # `other._helper(` breaks when `other` renames its helper, with no sign of it in
 # the file being edited, and the repo has no Python linter to catch it
 # (AS-0158). This test greps the tracked host and service modules for
-# `module._name(` and fails on any call not listed below.
+# `module._name(` and fails on any call not listed in ALLOWED.
 #
-# ALLOWED lists the calls that stay: Hermes's own SessionDB, which is upstream
-# code. BASELINE lists the calls that were there when the test was added; the
-# sweep (AS-0158, phase 10 of the 2026-12-02 cleanup plan) makes those names
-# public and empties it. Each entry allows one occurrence of that call in that
-# file, so a second copy of a baselined call still fails. Drop an entry when
-# its call goes away; the test fails on entries that no longer match.
+# ALLOWED holds calls into code this repo doesn't own: Hermes's own SessionDB,
+# which is upstream. Each entry is "file module._name"; the test fails on an
+# entry that no longer matches a call, so drop it when the call goes away.
 #
 #   bash scripts/test-python-names.sh
 set -euo pipefail
@@ -20,20 +17,6 @@ cd "$ROOT"
 
 ALLOWED='
 scripts/lib/sessions_move.py db._read_ctx
-'
-
-BASELINE='
-compose/bitwarden-broker/broker/server.py digest_redaction._valid_base
-compose/email-imap/lib/mail_index.py mail_imap_conn._path
-compose/email-imap/lib/mail_index.py mail_imap_conn._path
-scripts/lib/addon_cli.py am._share_auth_secrets
-scripts/lib/addon_cli.py am._key_problem
-scripts/lib/addon_cli.py store._instance_values
-scripts/lib/addon_cli.py store._instance_values
-scripts/lib/addon_cli.py store._inst_schema
-scripts/lib/addon_store.py am._default_fits
-scripts/lib/addon_store.py am._default_fits
-scripts/twenty_admin.py addon_store._instance_values
 '
 
 # Tracked files only, as they are in the working tree.
@@ -62,26 +45,23 @@ calls="$(printf '%s\n' "$hits" | awk '
     }
   }')"
 
-# Matches each call against ALLOWED and BASELINE, one entry per occurrence,
-# then reports unlisted calls and unused baseline entries.
+# Reports calls not in ALLOWED and ALLOWED entries that match no call.
 report="$(awk '
   FNR == 1 { part++ }
-  part == 1 && NF == 2 { allowed[$1 " " $2] = 1; next }
-  part == 2 && NF == 2 { base[$1 " " $2]++; next }
-  part == 3 && NF == 3 {
+  part == 1 && NF == 2 { allowed[$1 " " $2] = 0; next }
+  part == 2 && NF == 3 {
     key = $2 " " $3
-    if (key in allowed) next
-    if (base[key] > 0) { base[key]--; next }
+    if (key in allowed) { allowed[key]++; next }
     split($3, t, ".")
     printf "FAIL %s: %s is private to %s; make it public and list it in the module docstring\n", $1, $3, t[1]
   }
   END {
-    for (k in base) if (base[k] > 0)
-      printf "FAIL baseline entry \"%s\" no longer matches a call; remove it from scripts/test-python-names.sh\n", k
-  }' <(printf '%s\n' "$ALLOWED") <(printf '%s\n' "$BASELINE") <(printf '%s\n' "$calls"))"
+    for (k in allowed) if (allowed[k] == 0)
+      printf "FAIL ALLOWED entry \"%s\" no longer matches a call; remove it from scripts/test-python-names.sh\n", k
+  }' <(printf '%s\n' "$ALLOWED") <(printf '%s\n' "$calls"))"
 
 if [[ -n "$report" ]]; then
   printf '%s\n' "$report" >&2
   exit 1
 fi
-echo "ok: no Python module calls another module's private names outside the baseline"
+echo "ok: no Python module calls another module's private names"
