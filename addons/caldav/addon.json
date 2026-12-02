@@ -113,7 +113,8 @@
       "internet"
     ],
     "exposesToAgent": false,
-    "cron": false
+    "cron": false,
+    "cronClientAllow": true
   },
   "store": {
     "dataLeaves": "Calendar data is read from and written to the CalDAV server each account connects to."

@@ -477,6 +477,44 @@ check("an invalid vault manifest is fenced by its toolset", got == [("bwbroker",
 got = toolsets_of({"gptr": am.canonical(variant(permissions__cron=False))})
 check("an MCP-only add-on has no plugin toolset to fence", got == [], str(got))
 
+# permissions.cronClientAllow: a client may mark an entry at the add-on's
+# address cron_fence: allowed.
+ALLOW = {"permissions__cron": False, "permissions__cronClientAllow": True}
+check("cronClientAllow with cron false is accepted",
+      am.validate(variant(**ALLOW)) == [], str(am.validate(variant(**ALLOW))))
+refused("cronClientAllow not a bool",
+        variant(**{**ALLOW, "permissions__cronClientAllow": "yes"}), "cronClientAllow")
+refused("cronClientAllow with cron true", variant(**{**ALLOW, "permissions__cron": True}),
+        "cronClientAllow")
+refused("cronClientAllow with cron ro", variant(**{**ALLOW, "permissions__cron": "ro"}),
+        "cronClientAllow")
+refused("cronClientAllow on an add-on that sends", variant(**ALLOW, permissions__sends=True),
+        "cronClientAllow")
+for cls in ("mail", "messages", "credentials"):
+    refused(f"cronClientAllow on an add-on that reads {cls}",
+            variant(**ALLOW, permissions__reads=[cls]), "cronClientAllow")
+check("cronClientAllow on an add-on that reads calendar is accepted",
+      am.validate(variant(**ALLOW, permissions__reads=["calendar"])) == [],
+      str(am.validate(variant(**ALLOW, permissions__reads=["calendar"]))))
+
+
+def allow_of(manifests: dict[str, str], environ) -> list[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in manifests.items():
+            (Path(tmp) / name).mkdir()
+            (Path(tmp) / name / "addon.json").write_text(text)
+        return am.cron_client_allow(Path(tmp), environ)
+
+
+got = allow_of({"gptr": am.canonical(variant(**ALLOW))}, env)
+check("cronClientAllow lists the add-on's URL", got == ["http://gptr-mcp:8000/sse"], str(got))
+got = allow_of({"gptr": am.canonical(variant(permissions__cron=False))}, env)
+check("without cronClientAllow no URL is listed", got == [], str(got))
+got = allow_of({"gptr": am.canonical(variant(**ALLOW, permissions__sends=True))}, env)
+check("an invalid manifest with cronClientAllow lists nothing", got == [], str(got))
+got = am.cron_client_allow(ROOT / "addons", env)
+check("only CalDAV lets clients allow entries in cron", got == ["http://caldav-mcp:8080/mcp"], str(got))
+
 # --- gates and several MCP entries ---------------------------------------------
 def two_entry(**changes):
     m = variant(**changes)
@@ -568,6 +606,13 @@ def vk_variant(**auth):
 
 
 check("vikunja manifest is valid", am.validate(VK) == [], str(am.validate(VK)))
+
+# projects_create is pinned on the read-write profiles. The read-only token
+# doesn't list it, so api-server's pins stay as they were.
+for prof, want in (("default", True), ("browser", True), ("api-server", False)):
+    vk_line = next(p for p in am.mcp_plan(ROOT / "addons", prof, {}) if p.startswith("todos|"))
+    check(f"vikunja pins projects_create on {prof}: {want}",
+          ("projects_create" in vk_line.split("|")[9].split()) == want, vk_line)
 refused("auth.env must cover every level in mcp.profiles",
         vk_variant(env={"rw": "VIKUNJA_MCP_TOKEN_RW"}), "names no token for ro")
 refused("auth.env ro and rw must differ",
@@ -577,6 +622,24 @@ refused("auth.env keys are ro and rw", vk_variant(env={"admin": "X", "rw": "Y"})
 refused("auth.header is a header name", vk_variant(header="Bad Header"), "mcp.auth.header")
 refused("auth takes no unknown fields", vk_variant(secret={"ro": "a", "rw": "b"}), "mcp.auth has unknown fields")
 refused("auth must be an object", {**copy.deepcopy(VK), "mcp": {**VK["mcp"], "auth": "Bearer"}}, "mcp.auth must be")
+
+
+# --- mcp.keywords ---------------------------------------------------------------
+def vk_keywords(value):
+    m = copy.deepcopy(VK)
+    m["mcp"]["keywords"] = value
+    return m
+
+
+refused("keywords must be an object", vk_keywords(["vikunja"]), "mcp.keywords must map")
+refused("keywords may not be empty", vk_keywords({}), "mcp.keywords must map")
+refused("a keywords glob must match a tool", vk_keywords({"boards_*": ["list"]}), "matches none of mcp.tools")
+refused("a keywords glob holds tool-name characters", vk_keywords({"projects create": ["x"]}), "tool-name characters")
+refused("keywords are lowercase words", vk_keywords({"*": ["Vikunja"]}), "lowercase words")
+refused("keywords list at least one word", vk_keywords({"*": []}), "lowercase words")
+check("mcp-keywords prints Vikunja's keywords",
+      am.mcp_keywords(ROOT / "addons", "todos") == VK["mcp"]["keywords"], str(am.mcp_keywords(ROOT / "addons", "todos")))
+check("mcp-keywords gives None for a server without keywords", am.mcp_keywords(ROOT / "addons", "sql") is None)
 
 # web: the page a person opens (Boundary CR 0032 R3).
 check("web naming a service with a port is accepted",

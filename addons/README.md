@@ -82,6 +82,13 @@ except where noted:
   level `mcp.profiles` uses, and `ro` and `rw` must name different variables.
   The bootstrap writes no `tools.include` for the entry; `tools` and
   `writeTools` still decide the pins. Vikunja uses it.
+- `mcp.keywords`: on an entry without `instances`, a map from a tool-name
+  glob (`*`, `projects_*`) to a list of lowercase words. The bootstrap writes
+  it to `mcp_servers.<name>.search_keywords`, and `tool_search` adds the words
+  to each matching tool's search text (`patch-tool-search-keywords.py`), so a
+  query naming the product or a word people use for it finds tools whose
+  descriptions don't say it. Each glob must match one of `tools`. Vikunja uses
+  it.
 - `mcp.instances`: an `mcp` entry that registers one
   server per instance in the add-on's store, instead of one fixed server. It
   has no `service`, `path` or `name`. Its fields, besides the usual
@@ -258,7 +265,12 @@ so a job never gets write tools; `false` or a missing field fences them
 all. Twenty sets
 `true`, so a cron job on the default profile gets a write workspace's
 read/write key. A manifest that fails validation is still fenced by its
-`mcp.name` and by the name of each stored instance. If
+`mcp.name` and by the name of each stored instance.
+`permissions.cronClientAllow: true` (CalDAV) lets a client mark its own entry
+at the add-on's address `cron_fence: allowed`, so cron jobs get it; it needs
+`cron` false and is refused on an add-on that sends or reads mail, messages or
+credentials (see
+[docs/extending.md](../docs/extending.md#servers-you-add-and-cron-jobs)). If
 `addon_manifest.py` can't be loaded, the list written on the last run is
 kept. `sh scripts/test-addon-cron-fence.sh` runs the fence in the Hermes
 image.

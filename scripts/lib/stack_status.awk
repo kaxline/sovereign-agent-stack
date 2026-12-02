@@ -7,7 +7,7 @@
 # and its ports come from the config, as stack_status.py prints them with
 # --engine-down. The other fields come from the environment:
 # STATUS_VERSION, STATUS_HERMES_AGENT, STATUS_HERMES_WEBUI, STATUS_OS,
-# STATUS_ARCH and STATUS_ENGINE ("true" or "false").
+# STATUS_ARCH, STATUS_ENGINE_KIND and STATUS_ENGINE ("true" or "false").
 #
 # It walks the JSON with a small tokenizer and keeps only the top-level name,
 # service names and services.*.ports[] fields, so it reads no secrets. Strings
@@ -122,7 +122,8 @@ END {
     ",\"images\":{\"hermes_agent\":" jstr(ENVIRON["STATUS_HERMES_AGENT"]) \
     ",\"hermes_webui\":" jstr(ENVIRON["STATUS_HERMES_WEBUI"]) "}" \
     ",\"project\":\"" project "\"" \
-    ",\"host\":{\"os\":" jstr(ENVIRON["STATUS_OS"]) ",\"arch\":" jstr(ENVIRON["STATUS_ARCH"]) "}" \
+    ",\"host\":{\"os\":" jstr(ENVIRON["STATUS_OS"]) ",\"arch\":" jstr(ENVIRON["STATUS_ARCH"]) \
+    ",\"engine_kind\":" jstr(ENVIRON["STATUS_ENGINE_KIND"]) "}" \
     ",\"engine\":" (ENVIRON["STATUS_ENGINE"] == "true" ? "true" : "false") \
     ",\"services\":["
   for (a = 1; a <= nsvc; a++) {

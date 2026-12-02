@@ -1,7 +1,7 @@
-"""Shared helpers for the gateway overlays that extend prompt.submit and gateway.capabilities.
+"""Shared helpers for the gateway overlays that extend gateway contracts and prompt.submit.
 
-Stack-only, not upstream. client_context, turn_speaker and gateway_liveness
-import it. Each of their patch scripts copies it to ``agent/gateway_overlay_kit.py``
+Stack-only, not upstream. client_context, turn_speaker, gateway_liveness and
+history_budget_hook import it. Each of their patch scripts copies it to ``agent/gateway_overlay_kit.py``
 beside the overlay it installs; host tests import it from compose/hermes.
 
 A turn-scoped submit field (client context, speaker) is validated when
@@ -118,21 +118,51 @@ def add_turn_note(agent: Any, note: str) -> None:
     agent._gateway_turn_context_notes = "\n\n".join(n for n in (existing, note) if n)
 
 
-def extend_capabilities(fields: dict[str, type], module: str) -> None:
-    """Add *fields* to the registered ``gateway.capabilities`` result model.
-
-    Extends whatever is registered now, because several overlays add capabilities and the
-    result model refuses fields it does not declare. A no-op once all fields are present.
-    """
+def _extend(model: type, fields: dict[str, tuple], module: str) -> type | None:
+    """Return *model* subclassed with *fields* (``name: (type, default)``), or ``None``
+    when it already declares them all."""
     from pydantic import create_model
+
+    if set(fields) <= set(model.model_fields):
+        return None
+    return create_model(model.__name__, __base__=model, __module__=module, **fields)
+
+
+def extend_params(method: str, fields: dict[str, tuple], module: str) -> None:
+    """Add *fields* (``name: (type, default)``) to *method*'s registered params model.
+
+    Each ``extend_*`` extends whatever is registered now, because several overlays extend
+    the same contracts and the models refuse fields they do not declare. A no-op once all
+    fields are present.
+    """
     from tui_gateway.contracts import registry
 
-    caps = registry.METHODS["gateway.capabilities"]
-    if not set(fields) <= set(caps.result.model_fields):
-        result = create_model(
-            caps.result.__name__, __base__=caps.result, __module__=module,
-            **{name: (kind, ...) for name, kind in fields.items()})
-        registry.METHODS[caps.name] = registry.MethodContract(caps.name, caps.params, result, caps.doc)
+    contract = registry.METHODS[method]
+    if (params := _extend(contract.params, fields, module)) is not None:
+        registry.METHODS[method] = registry.MethodContract(method, params, contract.result, contract.doc)
+
+
+def extend_result(method: str, fields: dict[str, tuple], module: str) -> None:
+    """Add *fields* (``name: (type, default)``) to *method*'s registered result model."""
+    from tui_gateway.contracts import registry
+
+    contract = registry.METHODS[method]
+    if (result := _extend(contract.result, fields, module)) is not None:
+        registry.METHODS[method] = registry.MethodContract(method, contract.params, result, contract.doc)
+
+
+def extend_payload(event: str, fields: dict[str, tuple], module: str) -> None:
+    """Add *fields* (``name: (type, default)``) to *event*'s registered payload model."""
+    from tui_gateway.contracts import registry
+
+    contract = registry.EVENTS[event]
+    if (payload := _extend(contract.payload, fields, module)) is not None:
+        registry.EVENTS[event] = registry.EventContract(event, payload, contract.doc)
+
+
+def extend_capabilities(fields: dict[str, type], module: str) -> None:
+    """Add required *fields* (``name: type``) to the ``gateway.capabilities`` result."""
+    extend_result("gateway.capabilities", {name: (kind, ...) for name, kind in fields.items()}, module)
 
 
 def wrap_capabilities(handler: Callable, flags: dict | Callable[[], dict]) -> Callable:

@@ -40,6 +40,7 @@ register_mcp_server() {
 hermes_config_set() {
   case "$2" in mcp_servers.email.*|mcp_servers.email-drafts.*) printf 'set:%s:%s=%s;' "${1:-default}" "$2" "$3" >> "$record" ;; esac
 }
+write_mcp_search_keywords() { :; }  # tool_search keywords: test-tool-search-keywords.py
 pin_mcp_tools() {
   case "$2" in email|email-drafts) ;; *) return 0 ;; esac
   printf 'pin:%s:%s:%s;' "${1:-default}" "$2" "$(shift 2; echo "$*")" >> "$record"
