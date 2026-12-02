@@ -41,7 +41,7 @@ got() { calls="$(cat "$record")"; : > "$record"; }
 unset VIKUNJA_MCP_URL VIKUNJA_MCP_TIMEOUT VIKUNJA_MCP_CONNECT_TIMEOUT
 URL="http://vikunja:3456/api/v2/mcp"
 PIN_RO="tasks_list tasks_read projects_list"
-PIN_RW="tasks_list tasks_read tasks_create tasks_update projects_list"
+PIN_RW="tasks_list tasks_read tasks_create tasks_update projects_list projects_create"
 export VIKUNJA_MCP_TOKEN_RO=ro-token VIKUNJA_MCP_TOKEN_RW=rw-token
 
 # Off: the URL and the profile's key are dropped on every profile.
