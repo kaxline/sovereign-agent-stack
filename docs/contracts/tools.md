@@ -83,10 +83,10 @@ identity it leaves out gets no entry. It may raise `ro` to `rw`, but never on
 the rules, and `addon.sh connect` and `configure --instance` write it.
 
 A slug is a lowercase letter followed by up to 30 lowercase letters, digits
-or `-`: `^[a-z][a-z0-9-]{0,30}\Z` (`SLUG_RE` in `addon_store.py`). An adapter
-that reads the store validates slugs against the same rule and skips a file
-whose name fails it. `addon_manifest.py` keeps a copy as `STORE_SLUG_RE`, and
-the Actual launcher has its own in `compose/actual-mcp/src/launcher/rows.ts`.
+or `-`: `^[a-z][a-z0-9-]{0,30}\Z` (`SLUG_RE` in `addon_manifest.py`, which
+`addon_store.py` re-exports). An adapter that reads the store validates slugs
+against the same rule and skips a file whose name fails it. The Actual
+launcher has its own copy in `compose/actual-mcp/src/launcher/rows.ts`.
 
 A service whose manifest lists `mounts` gets `config/`, `instances/` and
 `secrets/` at `/run/addon/config`, `/run/addon/instances` and

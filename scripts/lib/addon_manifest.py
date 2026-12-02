@@ -100,8 +100,10 @@ it to a URL on the port compose publishes for that service's `port`.
 its sync script when the flags change (_validate_gateway()).
 
 Other modules call share_auth_secrets() (the auth secret map of an
-mcp.instances entry), key_problem() (why a key file can't be used) and
-value_fits_type() (whether a value fits a setting type).
+mcp.instances entry), key_problem() (why a key file can't be used),
+value_fits_type() (whether a value fits a setting type), and, for the instance
+store, SLUG_RE, store_slugs() (the slugs and bad file names under instances/)
+and read_instance() (one instances/<slug>.json, None when unreadable).
 
 Policy follows docs/private/addon-manifest-spec.md (draft). Only built-in
 add-ons (manifests in addons/) are accepted; packaged add-ons and feeds are
@@ -1610,7 +1612,7 @@ def cron_fence(addons_dir: Path, environ=os.environ,
                 template = _raw_instance_template(entry)
                 if template and data_dir is not None:
                     names.extend(template.replace("{slug}", s)
-                                 for s in _store_slugs(Path(data_dir) / path.parent.name)[0])
+                                 for s in store_slugs(Path(data_dir) / path.parent.name)[0])
             continue
         cron = manifest.get("permissions", {}).get("cron")
         if data_dir is not None:
@@ -1620,8 +1622,8 @@ def cron_fence(addons_dir: Path, environ=os.environ,
                 if "instances" not in mcp:
                     continue
                 store = Path(data_dir) / path.parent.name
-                for s in _store_slugs(store)[0]:
-                    stored = _instance_values(store, s, manifest["instances"]["settings"])
+                for s in store_slugs(store)[0]:
+                    stored = _instance_with_defaults(store, s, manifest["instances"]["settings"])
                     if stored is not None and isinstance(stored.get("endpoint"), str):
                         names.append(mcp["instances"]["name"].replace("{slug}", s))
                         urls.append(endpoint_url(stored["endpoint"], mcp["instances"]["url"]))
@@ -1647,17 +1649,17 @@ def cron_fence(addons_dir: Path, environ=os.environ,
                     continue
                 store = Path(data_dir) / path.parent.name
                 if cron != "ro":
-                    names.extend(inst["name"].replace("{slug}", s) for s in _store_slugs(store)[0])
+                    names.extend(inst["name"].replace("{slug}", s) for s in store_slugs(store)[0])
                     if "{" in inst["url"]:
                         schema = manifest["instances"]["settings"]
-                        for s in _store_slugs(store)[0]:
-                            values = _instance_values(store, s, schema) or {}
+                        for s in store_slugs(store)[0]:
+                            values = _instance_with_defaults(store, s, schema) or {}
                             urls.extend(_instance_url(inst["url"], values, schema, level, s)
                                         for level in ("ro", "rw"))
                 elif "{access}" in inst["url"]:
                     schema = manifest["instances"]["settings"]
-                    for s in _store_slugs(store)[0]:
-                        values = _instance_values(store, s, schema) or {}
+                    for s in store_slugs(store)[0]:
+                        values = _instance_with_defaults(store, s, schema) or {}
                         urls.append(_instance_url(inst["url"], values, schema, "rw", s))
                 continue
             mcp_urls = _mcp_urls(manifest, mcp, environ)
@@ -1798,8 +1800,8 @@ def mcp_urls(addons_dir: Path, environ=os.environ) -> list[str]:
     return urls
 
 
-# The instance store's slug rule (addon_store.SLUG_RE; addon_store imports this module).
-STORE_SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}\Z")
+# The instance store's slug rule. addon_store re-exports it as addon_store.SLUG_RE.
+SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}\Z")
 # A key that reaches a profile's .env must be one line of printable text.
 KEY_TEXT_RE = re.compile(r"^[^\x00-\x1f\x7f]+\Z")
 
@@ -1815,7 +1817,7 @@ def _raw_instance_template(entry) -> str | None:
     return name
 
 
-def _store_slugs(store: Path) -> tuple[list[str], list[str]]:
+def store_slugs(store: Path) -> tuple[list[str], list[str]]:
     """(slugs, bad file names) of instances/*.json under an add-on's store.
     Names starting with a dot are neither."""
     try:
@@ -1823,8 +1825,8 @@ def _store_slugs(store: Path) -> tuple[list[str], list[str]]:
                        if p.name.endswith(".json") and not p.name.startswith("."))
     except OSError:
         return [], []
-    good = [f[:-len(".json")] for f in files if STORE_SLUG_RE.match(f[:-len(".json")])]
-    bad = [f for f in files if not STORE_SLUG_RE.match(f[:-len(".json")])]
+    good = [f[:-len(".json")] for f in files if SLUG_RE.match(f[:-len(".json")])]
+    bad = [f for f in files if not SLUG_RE.match(f[:-len(".json")])]
     return good, bad
 
 
@@ -1845,12 +1847,20 @@ def _header_secret(inst: dict) -> str | None:
     return None
 
 
-def _instance_values(store: Path, slug: str, schema: dict) -> dict | None:
+def read_instance(store: Path, slug: str) -> dict | None:
+    """instances/<slug>.json under an add-on's store as stored, or None when it
+    is missing, unreadable or not a JSON object. No schema defaults."""
     try:
         stored = json.loads((store / "instances" / f"{slug}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(stored, dict):
+    return stored if isinstance(stored, dict) else None
+
+
+def _instance_with_defaults(store: Path, slug: str, schema: dict) -> dict | None:
+    """read_instance() over the schema's defaults, or None as read_instance gives it."""
+    stored = read_instance(store, slug)
+    if stored is None:
         return None
     values = {k: s["default"] for k, s in schema.items() if isinstance(s, dict) and "default" in s}
     values.update(stored)
@@ -2009,7 +2019,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
 
             schema = manifest["instances"]["settings"]
             store = data_dir / sid_dir
-            slugs, bad = _store_slugs(store)
+            slugs, bad = store_slugs(store)
             for f in bad:
                 print(f"warning: {sid_dir}: skipping instance file {f}: a slug is lowercase letters, "
                       "digits and -, starting with a letter", file=sys.stderr)
@@ -2027,7 +2037,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                           "untrusted" if values and values.get("trust") == "untrusted" else ""],
                          f"{sid_dir}/{slug}")
 
-                values = _instance_values(store, slug, schema)
+                values = _instance_with_defaults(store, slug, schema)
                 # An endpoint instance registers whether or not the add-on is
                 # enabled; disconnect is its off switch.
                 endpoint = values.get("endpoint") if values is not None else None
@@ -2194,11 +2204,11 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
     has_access = "{access}" in inst["url"]
     access_setting = SETTING_REF_RE.fullmatch(inst["access"]).group(1) if "access" in inst else None
     out = []
-    for slug in _store_slugs(store)[0]:
+    for slug in store_slugs(store)[0]:
         fields = rows.get(inst["name"].replace("{slug}", slug))
         if fields is None:
             continue
-        values = _instance_values(store, slug, schema) or {}
+        values = _instance_with_defaults(store, slug, schema) or {}
         access = values.get(access_setting) if access_setting else None
         raw_url = url_rows.get(fields[0], fields)[3]
         served_rw = rw_served(values, mcp["profiles"])
