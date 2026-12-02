@@ -215,15 +215,10 @@ require_running() {
   docker info >/dev/null 2>&1 || die "Docker daemon is not running"
   server_running \
     || die "twenty-server is not running — ./scripts/setup.sh --crm (or TWENTY_LOCAL_ENABLED=1), then make up"
-  local i
-  for i in $(seq 1 60); do
-    if [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q twenty-server)" 2>/dev/null)" == healthy ]]; then
-      return 0
-    fi
-    [[ "$i" -eq 1 ]] && log "Waiting for twenty-server to finish starting (first start runs migrations)"
-    sleep 5
-  done
-  die "twenty-server did not become healthy — docker compose logs twenty-server"
+  [[ "$(service_health twenty-server)" == healthy ]] && return 0
+  log "Waiting for twenty-server to finish starting (first start runs migrations)"
+  wait_service_healthy twenty-server 300 \
+    || die "twenty-server did not become healthy — docker compose logs twenty-server"
 }
 
 twenty_psql() {

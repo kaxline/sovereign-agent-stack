@@ -105,7 +105,7 @@ ${lines}
 EOF_ROWS
 
   [[ -n "$good" ]] || return 0
-  if [[ -z "$(docker compose ps -q hermes 2>/dev/null || true)" ]]; then
+  if ! svc_running hermes; then
     warn "hermes not running — the MCP tools/list checks need it"
     return 0
   fi
@@ -125,7 +125,7 @@ EOF_ROWS
 # The read-only service must list none of WRITES.
 actual_row_tools() {
   local svc="$1" slug="$2" writes="$3" resp names n w found=""
-  [[ -n "$(docker compose ps -q "$svc" 2>/dev/null || true)" ]] || return 0
+  svc_running "$svc" || return 0
   resp="$(actual_tools_list "http://${svc}:3000/${slug}/mcp" || true)"
   names="$(printf '%s' "$resp" | grep -o '"name":"[^"]*"' | cut -d'"' -f4 | sort -u || true)"
   n="$(printf '%s' "$names" | grep -c . || true)"

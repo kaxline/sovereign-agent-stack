@@ -16,7 +16,8 @@ trap 'rm -rf "$tmp"' EXIT
 export STUB="$tmp/stub"
 mkdir -p "$tmp/bin" "$tmp/work" "$STUB"
 
-# docker: info works; compose ps -q prints an id for each $STUB/running-<svc>;
+# docker: info works; compose ps -q prints an id for each $STUB/running-<svc>,
+# and ps --status running --services prints each such <svc>;
 # inspect says healthy; exec in hermes logs the URL to $STUB/tools.urls and
 # prints $STUB/tools-<host>.json; the admin check prints $STUB/check_word and
 # exits with $STUB/check_rc.
@@ -27,6 +28,10 @@ case "$1 ${2:-}" in
   "info "*) exit 0 ;;
   "inspect "*) echo healthy; exit 0 ;;
   "compose ps")
+    if [[ "$*" == "compose ps --status running --services" ]]; then
+      for f in "$STUB"/running-*; do [[ -e "$f" ]] && echo "${f##*/running-}"; done
+      exit 0
+    fi
     svc="${*: -1}"
     [[ -e "$STUB/running-$svc" ]] && echo "cid-$svc"
     exit 0 ;;

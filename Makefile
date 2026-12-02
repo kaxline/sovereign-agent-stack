@@ -28,6 +28,9 @@
 # scripts/lib/env.sh's env_get_file like every stack script.
 ENV_GET = bash -c '. scripts/lib/env.sh && env_get_file .env "$$@"' env-get
 
+# $(SVC_RUNNING) SERVICE in a recipe: scripts/lib/env.sh's svc_running.
+SVC_RUNNING = bash -c '. scripts/lib/env.sh && svc_running "$$@"' svc-running
+
 # Resolve ASSISTANT_DATA_ROOT (environment, then .env, default ./data) to an
 # absolute path with scripts/lib/data-root.sh's expand_user_path.
 define resolve_data_root
@@ -321,7 +324,7 @@ model-defaults-add:
 
 # Re-read model-defaults/local.json without restarting llm-proxy.
 model-defaults-reload:
-	@if [ -n "$$(docker compose ps -q llm-proxy 2>/dev/null)" ]; then \
+	@if $(SVC_RUNNING) llm-proxy; then \
 		docker compose kill -s HUP llm-proxy >/dev/null && echo "[model-defaults] llm-proxy reloaded"; \
 	else \
 		echo "[model-defaults] llm-proxy is not running; it reads the file when it starts"; \
@@ -395,11 +398,10 @@ neo4j-reset-password:
 # even when the import fails. WORKFLOWS=1 re-imports the starter workflows
 # too. See docs/n8n.md.
 n8n-reimport:
-	@n8n="$$(docker compose ps -q --status running n8n 2>/dev/null)"; \
-	if [ -n "$$n8n" ]; then echo "Stopping n8n"; docker stop "$$n8n" >/dev/null || exit 1; fi; \
+	@n8n=0; if $(SVC_RUNNING) n8n; then n8n=1; echo "Stopping n8n"; docker compose stop n8n >/dev/null 2>&1 || exit 1; fi; \
 	status=0; docker compose run --rm --no-deps n8n-import /scripts/import-demo-data.sh \
 		$(if $(filter 1,$(WORKFLOWS)),all,credentials) || status=$$?; \
-	if [ -n "$$n8n" ]; then echo "Starting n8n"; docker start "$$n8n" >/dev/null || status=1; fi; \
+	if [ "$$n8n" = 1 ]; then echo "Starting n8n"; docker compose start n8n >/dev/null 2>&1 || status=1; fi; \
 	exit $$status
 
 # Per-project working dirs under ASSISTANT_DATA_ROOT/projects/. See docs/projects.md.
