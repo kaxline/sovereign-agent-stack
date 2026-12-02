@@ -29,6 +29,15 @@ the stack under another app.
   `create a new list in vikunja` find `projects_create`. Takes effect on the
   next bootstrap and `hermes` recreate.
 
+- `browser_vault` `create_login` and `capture_secret` now reach a client
+  that sends `prompt.submit` on the dashboard socket (`/api/ws`), such as
+  Boundary: the client gets the `vault.create_login` and
+  `vault.capture_secret` server requests. Before, both returned
+  `prompt_unavailable` in those chats, because the stack installed its
+  prompts only on the session authority's turns. A `prompt_unavailable` now
+  logs one line naming the check that refused (`no_slot`,
+  `no_user_can_answer` or `no_callback`) with the session id and platform.
+
 - `hermes-browser-bootstrap` now `extends` `hermes-api-bootstrap` in
   `docker-compose.yml` and sets only the keys that differ, so an add-on flag
   or mount is written once. Both bootstraps read their API key file at
