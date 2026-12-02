@@ -187,6 +187,31 @@ for k in $env_unread; do
   fail "${k} in .env.example is not read: compose never interpolates it and no script reads it; delete it or pass it through docker-compose.yml (a comment or docstring mention in a script also counts as a read)"
 done
 
+# Running and health checks go through svc_running, service_health and
+# wait_service_healthy (AS-0039, AS-0110, AS-0157). The pattern catches a
+# container-id test, a ps piped to grep -q and a State.Health.Status read;
+# a container-id lookup for exec does not match. svc_check_baseline holds
+# "FILE COUNT" for copies still waiting for the sweep; a file may not go over
+# its count, and the list should only shrink.
+svc_check_baseline="Makefile 2
+scripts/crm.sh 1
+scripts/doctor.sh 1
+scripts/lib/doctor-actual.sh 2
+scripts/model-use.sh 1
+scripts/reset-neo4j-password.sh 1
+scripts/vault.sh 1"
+# shellcheck disable=SC2016  # a regex: $ and {} match those characters
+svc_check_re='-[nz] "\$\$?\((docker compose|compose_with_profile [a-z-]+) ps |ps (--status running )?(-q )?[a-z$"{}-]+ [^|]*\| *grep -q|ps -q --status running [a-z]|State\.Health\.Status'
+svc_checks="$(cd "$ROOT" && git ls-files 'scripts/*.sh' 'scripts/lib/*.sh' Makefile \
+  | grep -vxE 'scripts/lib/env\.sh|scripts/lib/doctor-kit\.sh|scripts/test-.*' \
+  | xargs grep -cE -e "$svc_check_re" | grep -v ':0$' || true)"
+while IFS=: read -r f n; do
+  [ -n "$f" ] || continue
+  allowed="$(printf '%s\n' "$svc_check_baseline" | awk -v f="$f" '$1 == f { print $2 }')"
+  [ "$n" -le "${allowed:-0}" ] \
+    || fail "${f} has ${n} hand-written running or health checks (baseline ${allowed:-0}): use svc_running / service_health / wait_service_healthy from scripts/lib/env.sh"
+done <<< "$svc_checks"
+
 # These read .env through lib/env.sh alone (AS-0006, AS-0014). install.sh
 # keeps its own reader because it runs before the checkout exists.
 for s in scripts/doctor.sh scripts/coding-root.sh scripts/context-root.sh \

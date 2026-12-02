@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/doctor-kit.sh: the counters behind ok/bad/warn, has_profile's
-# reading of COMPOSE_PROFILES, and svc_running against a fake docker.
+# reading of COMPOSE_PROFILES, and the lib/env.sh running and health helpers against a fake docker.
 #
 #   bash scripts/test-doctor-kit.sh
 set -euo pipefail
@@ -32,16 +32,51 @@ if has_profile mail; then fail "mail matched mail-drafts"; fi
 # svc_running (lib/env.sh) matches the service name exactly; the fake runs
 # vikunja and hermes-webui, not hermes.
 mkdir bin
+# With a profile, compose sees that profile's services too. service_health
+# reads the state the fake keeps in health.<cid>.
 cat > bin/docker <<'SH'
 #!/bin/sh
-[ "$*" = "compose ps --status running --services" ] || exit 1
-printf 'vikunja\nhermes-webui\n'
+case "$*" in
+  "compose ps --status running --services") printf 'vikunja\nhermes-webui\n' ;;
+  "compose --profile core --profile todo --profile mail-drafts --profile bitwarden ps --status running --services")
+    printf 'vikunja\nbitwarden-broker\n' ;;
+  "compose ps -q neo4j") echo cid-neo4j ;;
+  "compose ps -q plain") echo cid-plain ;;
+  "compose ps -q "*) ;;
+  "inspect -f "*) cat "health.$4" ;;
+  *) exit 1 ;;
+esac
 SH
 chmod +x bin/docker
 PATH="${tmp}/bin:$PATH"
 svc_running vikunja || fail "vikunja is running"
 if svc_running mail-mcp; then fail "mail-mcp is not running"; fi
 if svc_running hermes; then fail "hermes matched hermes-webui"; fi
+if svc_running bitwarden-broker; then fail "bitwarden-broker without its profile"; fi
+svc_running bitwarden-broker bitwarden || fail "bitwarden-broker with its profile"
+
+echo healthy > health.cid-neo4j
+echo running > health.cid-plain
+[ "$(service_health neo4j)" = healthy ] || fail "service_health neo4j: $(service_health neo4j)"
+[ "$(service_health plain)" = running ] || fail "service_health plain"
+[ -z "$(service_health absent)" ] || fail "service_health with no container"
+
+# wait_service_healthy polls every 5 s; the fake sleep turns neo4j healthy on
+# its second call and counts the calls.
+sleeps=0
+# shellcheck disable=SC2329 # called by wait_service_healthy
+sleep() { sleeps=$((sleeps + 1)); [ "$sleeps" -lt 2 ] || echo healthy > health.cid-neo4j; }
+echo starting > health.cid-neo4j
+wait_service_healthy neo4j 60 || fail "neo4j turns healthy"
+[ "$sleeps" = 2 ] || fail "wait_service_healthy slept ${sleeps} times, want 2"
+sleeps=-100
+echo starting > health.cid-neo4j
+if wait_service_healthy neo4j 12; then fail "starting past the timeout"; fi
+[ "$sleeps" = -97 ] || fail "a 12 s timeout sleeps 3 times, got $((sleeps + 100))"
+sleeps=0
+if wait_service_healthy absent 0; then fail "no container is not healthy"; fi
+[ "$sleeps" = 0 ] || fail "a 0 s timeout does not sleep"
+unset -f sleep
 
 # check_flag_profile and check_flag_set: COMPOSE_PROFILES has todo and
 # mail-drafts (above).

@@ -181,14 +181,41 @@ compose_with_profile() {
   docker compose "${args[@]}" "$@"
 }
 
-# svc_running SERVICE: whether compose has SERVICE running, matched by exact
-# service name (so hermes is not hermes-webui). Run from the stack directory.
+# svc_running SERVICE [PROFILE]: whether compose has SERVICE running, matched
+# by exact service name (so hermes is not hermes-webui). Run from the stack
+# directory. compose lists only services in active profiles, so a service in a
+# profile COMPOSE_PROFILES may lack passes PROFILE (see compose_with_profile).
 # The list is read whole before matching: with pipefail, grep -q exiting early
 # can fail the pipe when compose writes after it.
 svc_running() {
   local running
-  running="$(docker compose ps --status running --services 2> /dev/null)" || return 1
+  if [[ -n "${2:-}" ]]; then
+    running="$(compose_with_profile "$2" ps --status running --services 2> /dev/null)" || return 1
+  else
+    running="$(docker compose ps --status running --services 2> /dev/null)" || return 1
+  fi
   grep -qx -- "$1" <<< "$running"
+}
+
+# service_health SERVICE: its container's healthcheck status, else its state
+# (running, exited...), or nothing when compose has no container for it.
+service_health() {
+  local cid
+  cid="$(docker compose ps -q "$1" 2>/dev/null || true)"
+  [[ -n "$cid" ]] || return 0
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true
+}
+
+# wait_service_healthy SERVICE TIMEOUT: polls service_health every 5 seconds
+# until it says healthy (returns 0) or TIMEOUT seconds have passed (returns 1).
+# A container with no healthcheck never reports healthy; use svc_running.
+wait_service_healthy() {
+  local tries=$(((${2} + 4) / 5)) i
+  for ((i = 0; i <= tries; i++)); do
+    [[ "$(service_health "$1")" == healthy ]] && return 0
+    ((i < tries)) && sleep 5
+  done
+  return 1
 }
 
 # hermes_bootstraps_forced: both Hermes profile bootstraps with
