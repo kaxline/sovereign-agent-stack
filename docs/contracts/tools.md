@@ -41,7 +41,7 @@ for.
 | `backup` | `{secrets, recommended}`: lists of env var names that `addon.sh list --json` passes to callers that offer a backup |
 | `host` | A part that runs on the host instead of in Docker (`email-local` and `messages` use it); `addon.sh list --json` reports its `platform` |
 | `gateway` | `{platform, sync}`: the Hermes chat platform the add-on switches and the `scripts/<name>.sh` that seeds or clears it. A gateway add-on may have no `services` |
-| `share` | `{levels, forward, memberKeys, handout}`: whether and how one instance may be shared, with `levels` naming keys of `mcp.instances.auth.secret` |
+| `share` | `{levels, forward, memberKeys, handout, auth, listen}`: whether and how one instance may be shared. `levels` names keys of `mcp.instances.auth.secret`, or of `share.auth.tokens` for an add-on without `mcp.instances.auth`: `auth` is `{header, scheme, tokens}`, one token file per level relative to the add-on's data folder, shared by every instance. `listen` maps a level to the `services` key whose published port serves it |
 | `store` | Display facts for a store front; only `dataLeaves`, required when `permissions.egress` includes `internet` |
 | `web` | `{service, path}`: the page a person opens, on a service that has a `port` |
 | `generate` | `{env, encoding, bytes}` entries: `.env` secrets `addon.sh enable` writes when `.env` has none (`hex` or `base64`, 16 to 64 bytes) |
