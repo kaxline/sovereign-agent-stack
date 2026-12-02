@@ -128,5 +128,11 @@ flowchart TD
     pin --> write
 ```
 
+After working out what is fenced by address and name, the fence applies each
+entry's `cron_fence`: `fenced` adds the entry to the fenced set, `allowed`
+takes it out if its add-on sets `permissions.cronClientAllow` and logs a
+refusal otherwise, and any other value fences it
+([extending.md](extending.md#servers-you-add-and-cron-jobs)).
+
 A job that needs a fenced tool, like `make mail-triage-cron`, names it in its own
 `enabled_toolsets` and gets it.

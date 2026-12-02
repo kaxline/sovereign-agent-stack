@@ -29,6 +29,17 @@ the stack under another app.
   `create a new list in vikunja` find `projects_create`. Takes effect on the
   next bootstrap and `hermes` recreate.
 
+- An `mcp_servers` entry a client writes may carry `cron_fence`. `fenced`
+  keeps the server out of cron jobs without their own `enabled_toolsets`,
+  whatever its address, while chats keep it. `allowed` puts an entry at a
+  fenced add-on's address into those jobs when the add-on sets the new
+  `permissions.cronClientAllow`; CalDAV does, so a client can let one
+  calendar into one agent's scheduled jobs. `allowed` is refused, with a log
+  line, at mail and Messages addresses, on entries the stack registers and
+  at other add-ons; any other value fences the server. It applies at the next
+  bootstrap run or `scripts/cron-fence.sh`. Entries without the key behave as
+  before. See "Servers you add and cron jobs" in docs/extending.md.
+
 - `browser_vault` `create_login` and `capture_secret` now reach a client
   that sends `prompt.submit` on the dashboard socket (`/api/ws`), such as
   Boundary: the client gets the `vault.create_login` and
@@ -50,6 +61,11 @@ the stack under another app.
   `LIGHTRAG_KV_STORAGE`, `LIGHTRAG_VECTOR_STORAGE` and
   `LIGHTRAG_DOC_STATUS_STORAGE` lines. Nothing read them, so setting them had
   no effect; an existing `.env` that has them keeps working.
+
+- `.env.example` no longer lists `RETRIEVER` or `SEARX_URL`. Compose has
+  always set both for GPT Researcher (`SEARX_URL` from `WEB_SEARCH_URL`), so
+  setting them in `.env` had no effect; set `WEB_SEARCH_URL` instead. An
+  existing `.env` that has them keeps working.
 
 - `make doctor` and `credentials.sh` treat every placeholder `setup.sh`
   replaces (`change-me*`, `change_me*`, `n8n-local-*`) as unset. Before, a

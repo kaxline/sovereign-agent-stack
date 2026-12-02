@@ -477,6 +477,44 @@ check("an invalid vault manifest is fenced by its toolset", got == [("bwbroker",
 got = toolsets_of({"gptr": am.canonical(variant(permissions__cron=False))})
 check("an MCP-only add-on has no plugin toolset to fence", got == [], str(got))
 
+# permissions.cronClientAllow: a client may mark an entry at the add-on's
+# address cron_fence: allowed.
+ALLOW = {"permissions__cron": False, "permissions__cronClientAllow": True}
+check("cronClientAllow with cron false is accepted",
+      am.validate(variant(**ALLOW)) == [], str(am.validate(variant(**ALLOW))))
+refused("cronClientAllow not a bool",
+        variant(**{**ALLOW, "permissions__cronClientAllow": "yes"}), "cronClientAllow")
+refused("cronClientAllow with cron true", variant(**{**ALLOW, "permissions__cron": True}),
+        "cronClientAllow")
+refused("cronClientAllow with cron ro", variant(**{**ALLOW, "permissions__cron": "ro"}),
+        "cronClientAllow")
+refused("cronClientAllow on an add-on that sends", variant(**ALLOW, permissions__sends=True),
+        "cronClientAllow")
+for cls in ("mail", "messages", "credentials"):
+    refused(f"cronClientAllow on an add-on that reads {cls}",
+            variant(**ALLOW, permissions__reads=[cls]), "cronClientAllow")
+check("cronClientAllow on an add-on that reads calendar is accepted",
+      am.validate(variant(**ALLOW, permissions__reads=["calendar"])) == [],
+      str(am.validate(variant(**ALLOW, permissions__reads=["calendar"]))))
+
+
+def allow_of(manifests: dict[str, str], environ) -> list[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in manifests.items():
+            (Path(tmp) / name).mkdir()
+            (Path(tmp) / name / "addon.json").write_text(text)
+        return am.cron_client_allow(Path(tmp), environ)
+
+
+got = allow_of({"gptr": am.canonical(variant(**ALLOW))}, env)
+check("cronClientAllow lists the add-on's URL", got == ["http://gptr-mcp:8000/sse"], str(got))
+got = allow_of({"gptr": am.canonical(variant(permissions__cron=False))}, env)
+check("without cronClientAllow no URL is listed", got == [], str(got))
+got = allow_of({"gptr": am.canonical(variant(**ALLOW, permissions__sends=True))}, env)
+check("an invalid manifest with cronClientAllow lists nothing", got == [], str(got))
+got = am.cron_client_allow(ROOT / "addons", env)
+check("only CalDAV lets clients allow entries in cron", got == ["http://caldav-mcp:8080/mcp"], str(got))
+
 # --- gates and several MCP entries ---------------------------------------------
 def two_entry(**changes):
     m = variant(**changes)
