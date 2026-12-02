@@ -167,6 +167,26 @@ done
 inline="$(grep -nE '^[A-Za-z_][A-Za-z0-9_]*=[^"'"'"'#]*[[:space:]]#' "${ROOT}/.env.example" || true)"
 [ -z "$inline" ] || fail ".env.example has inline comments: ${inline}"
 
+# Every .env.example key needs a reader: a ${KEY} or $KEY in compose YAML, or
+# the word in tracked scripts, compose, upgrades, Makefile, n8n, imessage or
+# addons (Markdown and YAML aside). A comment or docstring mention there
+# counts as a read. Keys nothing reads look configurable but do nothing
+# (AS-0092, AS-0118, AS-0150, AS-0160). env_unread_baseline lists keys still
+# waiting for removal; keep it empty.
+env_unread_baseline=""
+# shellcheck disable=SC2016  # regexes: $ and {} match those characters
+env_unread="$(cd "$ROOT" && grep -oE '^#? ?[A-Z][A-Z0-9_]+=' .env.example | tr -d '# =' | sort -u \
+  | while read -r k; do
+      git grep -qE "\\\$\{${k}[:}?-]|\\\$${k}([^A-Z0-9_]|\$)" -- '*.yml' '*.yaml' \
+        || git grep -qw "$k" -- scripts compose upgrades Makefile n8n imessage addons \
+          ':!*.md' ':!*.yml' ':!*.yaml' \
+        || echo "$k"
+    done)"
+for k in $env_unread; do
+  case " ${env_unread_baseline} " in *" ${k} "*) continue ;; esac
+  fail "${k} in .env.example is not read: compose never interpolates it and no script reads it; delete it or pass it through docker-compose.yml (a comment or docstring mention in a script also counts as a read)"
+done
+
 # These read .env through lib/env.sh alone (AS-0006, AS-0014). install.sh
 # keeps its own reader because it runs before the checkout exists.
 for s in scripts/doctor.sh scripts/coding-root.sh scripts/context-root.sh \
