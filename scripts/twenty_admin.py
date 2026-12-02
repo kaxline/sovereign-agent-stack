@@ -497,13 +497,32 @@ def cmd_login_link(args: argparse.Namespace) -> int:
     raise TwentyError(f"the owner account can't enter workspace {ws_id}")
 
 
-def owner_session(env, slug: str) -> tuple[Twenty, str]:
+def read_owner_login(stream) -> tuple[str, str]:
+    """The owner login from STREAM: one JSON object {"email", "password"}, both
+    non-empty strings, and nothing else. Raises UsageError otherwise, without
+    echoing what was read."""
+    text = stream.read()
+    if not text.strip():
+        raise UsageError("--owner-stdin needs {\"email\", \"password\"} on stdin; stdin is empty")
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = None
+    if not (isinstance(value, dict) and set(value) == {"email", "password"}
+            and all(isinstance(value[k], str) and value[k] for k in ("email", "password"))):
+        raise UsageError("--owner-stdin needs one JSON object on stdin with a non-empty \"email\" "
+                         "and \"password\" and no other fields")
+    return value["email"], value["password"]
+
+
+def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple[Twenty, str]:
     """Sign in as the owner of workspace SLUG. Returns (client, workspace access token).
 
     main is the local instance: owner login and base URL as crm init uses them
     (TWENTY_USERNAME, TWENTY_PASSWORD or TWENTY_PASSWORD_FILE, TWENTY_BASE_URL).
-    Any other slug uses the instance's stored url, with the owner login from
-    TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD, which are only read.
+    Any other slug uses the instance's stored url, with the owner login OWNER
+    (email, password) when given, else from TWENTY_OWNER_EMAIL and
+    TWENTY_OWNER_PASSWORD, which are only read.
     Raises UsageError for a bad slug or missing settings, KeyFailure for a
     sign-in Twenty refuses or can't be reached for.
     """
@@ -513,6 +532,8 @@ def owner_session(env, slug: str) -> tuple[Twenty, str]:
     if values is None:
         raise UsageError(f"no workspace '{slug}'")
     if slug == "main":
+        if owner is not None:
+            raise UsageError("--owner-stdin is for a workspace other than main; main signs in with the owner in .env")
         try:
             email, password, _ = owner_credentials(env)
         except TwentyError as exc:
@@ -523,8 +544,11 @@ def owner_session(env, slug: str) -> tuple[Twenty, str]:
         if not ws_id or not origin:
             raise UsageError(f"workspace '{slug}' has no workspace_id or workspace_url; run make crm-init")
     else:
-        email = env.get("TWENTY_OWNER_EMAIL", "")
-        password = env.get("TWENTY_OWNER_PASSWORD", "")
+        if owner is not None:
+            email, password = owner
+        else:
+            email = env.get("TWENTY_OWNER_EMAIL", "")
+            password = env.get("TWENTY_OWNER_PASSWORD", "")
         if not email or not password:
             raise UsageError(f"TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD must be set for workspace '{slug}'")
         base = values.get("url", "")
@@ -600,9 +624,12 @@ def cmd_key(args: argparse.Namespace) -> int:
     (Twenty does not list revoked keys). A failure
     prints {"error", "message"} on stdout and exits 4 (login_refused,
     ambiguous_workspace, no_permission, unreachable, no_role, not_found, failed); progress goes to stderr.
+    With --owner-stdin the owner login for a slug other than main comes from
+    stdin (read_owner_login) instead of the environment.
     """
     try:
-        tw, access = owner_session(os.environ, args.slug)
+        owner = read_owner_login(sys.stdin) if args.owner_stdin else None
+        tw, access = owner_session(os.environ, args.slug, owner)
         if args.action == "create":
             kind = "ro" if args.access == "read" else "rw"
             role_id = _role_id(tw, access, kind)
@@ -696,6 +723,8 @@ def main(argv: list[str] | None = None) -> int:
     p_kl.add_argument("--json", action="store_true")
     for p in (p_kc, p_kr, p_kl):
         p.add_argument("--slug", default="main")
+        p.add_argument("--owner-stdin", action="store_true",
+                       help="read the owner login as {\"email\", \"password\"} from stdin")
     sub.add_parser("list", help="the stored workspaces, one tab-separated line each")
     args = parser.parse_args(argv)
     run = {"login-link": cmd_login_link, "list": cmd_list, "key": cmd_key}.get(args.cmd, cmd_init)
