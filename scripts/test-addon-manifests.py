@@ -585,6 +585,24 @@ refused("auth.header is a header name", vk_variant(header="Bad Header"), "mcp.au
 refused("auth takes no unknown fields", vk_variant(secret={"ro": "a", "rw": "b"}), "mcp.auth has unknown fields")
 refused("auth must be an object", {**copy.deepcopy(VK), "mcp": {**VK["mcp"], "auth": "Bearer"}}, "mcp.auth must be")
 
+
+# --- mcp.keywords ---------------------------------------------------------------
+def vk_keywords(value):
+    m = copy.deepcopy(VK)
+    m["mcp"]["keywords"] = value
+    return m
+
+
+refused("keywords must be an object", vk_keywords(["vikunja"]), "mcp.keywords must map")
+refused("keywords may not be empty", vk_keywords({}), "mcp.keywords must map")
+refused("a keywords glob must match a tool", vk_keywords({"boards_*": ["list"]}), "matches none of mcp.tools")
+refused("a keywords glob holds tool-name characters", vk_keywords({"projects create": ["x"]}), "tool-name characters")
+refused("keywords are lowercase words", vk_keywords({"*": ["Vikunja"]}), "lowercase words")
+refused("keywords list at least one word", vk_keywords({"*": []}), "lowercase words")
+check("mcp-keywords prints Vikunja's keywords",
+      am.mcp_keywords(ROOT / "addons", "todos") == VK["mcp"]["keywords"], str(am.mcp_keywords(ROOT / "addons", "todos")))
+check("mcp-keywords gives None for a server without keywords", am.mcp_keywords(ROOT / "addons", "sql") is None)
+
 # web: the page a person opens (Boundary CR 0032 R3).
 check("web naming a service with a port is accepted",
       am.validate(variant(web={"service": "server", "path": "/login-local"})) == [],

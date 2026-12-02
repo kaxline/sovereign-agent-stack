@@ -13,6 +13,7 @@
 04 patch-ensure-send-message-tools.py   # force-import and ensure the send_message tools
 04 patch-tool-search-visible.py         # tool_search sees the visible core tools
 04 patch-tool-search-always-include.py  # tool_search always includes the core tools
+04 patch-tool-search-keywords.py        # tool_search indexes mcp_servers.<name>.search_keywords
 04 patch-cron-scheduler-delivery.py     # cron delivers to Signal with the adapter disabled
 05 patch-text-tool-call-recovery.py     # recover tool calls a weak model wrote as text
 05 patch-fabricated-result.py           # stop turns that claim a write without a tool call, or ask for a password in chat

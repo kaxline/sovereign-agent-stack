@@ -10,6 +10,25 @@ the stack under another app.
 
 ### Changes
 
+- Todo lists (Vikunja): `projects_create` is pinned on the read/write
+  profiles (`default`, `browser`), so an agent asked for a new project has the
+  tool without a `tool_search`. `api-server`'s pins are unchanged.
+
+- Todo lists (Vikunja): the `vikunja` service caps its database pool at 8
+  open and 4 idle connections (`VIKUNJA_DATABASE_MAXOPENCONNECTIONS`,
+  `VIKUNJA_DATABASE_MAXIDLECONNECTIONS`), below the `svc_vikunja` role's
+  `CONNECTION LIMIT 10`. With the default pool of 100, Vikunja's hourly cron
+  jobs went past the limit and the process exited with SQLSTATE 53300 at the
+  top of every hour. Takes effect when `vikunja` is recreated.
+
+- `tool_search` reads `mcp_servers.<name>.search_keywords`, a new overlay
+  (`patch-tool-search-keywords.py`). The bootstrap writes it from an add-on
+  manifest's new `mcp.keywords` field, a map from a tool-name glob to words.
+  Vikunja's adds "vikunja" to every `todos` tool, "list" to the project tools
+  and "add" and "new" to the create tools, so `vikunja create project` and
+  `create a new list in vikunja` find `projects_create`. Takes effect on the
+  next bootstrap and `hermes` recreate.
+
 - `hermes-browser-bootstrap` now `extends` `hermes-api-bootstrap` in
   `docker-compose.yml` and sets only the keys that differ, so an add-on flag
   or mount is written once. Both bootstraps read their API key file at

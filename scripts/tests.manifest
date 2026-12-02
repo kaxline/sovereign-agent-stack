@@ -155,6 +155,7 @@ scripts/test-text-tool-call-recovery.py         ci image
 scripts/test-todo-doctor.sh                     ci
 scripts/test-tool-eval-cases.py                 ci
 scripts/test-tool-eval-trace.py                 ci image
+scripts/test-tool-search-keywords.py            ci image
 scripts/test-tool-loop-notes.py                 image
 scripts/test-tool-loop-replay.py                ci image
 scripts/test-guardrail-halt-stream.py           ci image

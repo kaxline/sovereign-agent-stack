@@ -38,6 +38,7 @@ register_mcp_server() {
 hermes_config_set() {
   case "$2" in mcp_servers.messages.*) printf 'set:%s:%s=%s;' "${1:-default}" "$2" "$3" >> "$record" ;; esac
 }
+write_mcp_search_keywords() { :; }  # tool_search keywords: test-tool-search-keywords.py
 pin_mcp_tools() {
   [ "$2" = messages ] || return 0
   printf 'pin:%s:%s;' "${1:-default}" "$(shift 2; echo "$*")" >> "$record"
