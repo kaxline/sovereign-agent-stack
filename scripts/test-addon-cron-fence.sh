@@ -30,6 +30,8 @@ grep -q 'addon_manifest.cron_fence(Path(sys.argv\[3\]), data_dir=Path(sys.argv\[
 # scheme, host and port.
 grep -q 'origin(str(servers\[n\].get("url", ""))) in addon_origins' "$BOOTSTRAP" \
   || fail "the fence matches add-on URLs by scheme, host and port"
+grep -q 'allow_urls = addon_manifest.cron_client_allow(Path(sys.argv\[3\]))' "$BOOTSTRAP" \
+  || fail "the fence reads which add-ons let a client allow an entry in cron"
 # What cron_fence returns for each manifest is checked in test-addon-manifests.py.
 echo "ok: host wiring"
 
@@ -62,6 +64,9 @@ PY
 # Actual (cron "ro", {access} in its instance URL): one connected budget.
 mkdir -p "$work/addon-data/actual/instances"
 printf '{"server": "local", "sync_id": "s1", "bind": {"default": "rw"}}\n' > "$work/addon-data/actual/instances/main.json"
+# CalDAV: one account, registered by the stack as caldav-work.
+mkdir -p "$work/addon-data/caldav/instances"
+printf '{"url": "https://cal.example.com/dav", "username": "someone"}\n' > "$work/addon-data/caldav/instances/work.json"
 fn_source "$BOOTSTRAP" fence_mail_from_cron > "$work/fence.sh"
 for fn in is_true config_path_for for_each_profile fence_mail_from_cron_all_profiles; do
   fn_source "$BOOTSTRAP" "$fn" >> "$work/sweep.sh"
@@ -160,6 +165,71 @@ printf 'mcp_servers:\n  calendar-personal:\n    url: http://caldav-mcp:8080/mcp\
 fence_mail_from_cron ""
 echo "client-caldav:$(cron_list)"
 
+# cron_fence on a client's entry. seed_marked NAME=URL[=MARK] ... writes those
+# servers plus searxng and clears the pinned list.
+seed_marked() {
+  rm -f /h/.mail-cron-toolsets.json
+  python3 - "$@" <<'PY'
+import sys
+sys.path.insert(0, "/bootstrap")
+from pathlib import Path
+from profile_config import save
+servers = {}
+for arg in sys.argv[1:]:
+    name, url, *mark = arg.split("=", 2)
+    servers[name] = {"url": url}
+    if mark:
+        servers[name]["cron_fence"] = True if mark[0] == "true" else mark[0]
+servers["searxng"] = {"url": "http://searxng-mcp:8000/mcp"}
+save(Path("/h/config.yaml"), {"mcp_servers": servers})
+PY
+}
+MAC=calendar-mac=http://host.docker.internal:7790/mcp
+BRIDGE=boundary=http://host.docker.internal:7791/mcp
+CALDAV=http://caldav-mcp:8080/mcp
+ADDONS_DIR=/bootstrap/addons
+seed_marked "$MAC=fenced" "$BRIDGE"; fence_mail_from_cron ""
+echo "fenced:$(cron_list)"
+# A job naming calendar-mac in its own enabled_toolsets still gets it.
+echo "fenced-job:$(python3 -c 'import sys; sys.path.insert(0, "/opt/hermes"); import hermes_yaml as y
+from hermes_cli.tools_config import _get_platform_tools
+c = y.safe_load(open("/h/config.yaml")); c["platform_toolsets"]["cron"] = ["calendar-mac"]
+print(",".join(sorted(_get_platform_tools(c, "cron", include_default_mcp_servers=False))))')"
+seed_marked "$MAC" "$BRIDGE"
+fence_mail_from_cron "" >/dev/null
+echo "fenced-removed:$(cron_list)"
+seed_marked "calendar-personal=$CALDAV=allowed" "caldav-work=$CALDAV=allowed"
+fence_mail_from_cron ""
+echo "allowed:$(cron_list)"
+seed_marked "calendar-personal=$CALDAV" "caldav-work=$CALDAV"; fence_mail_from_cron "" >/dev/null
+echo "allowed-removed:$(cron_list)"
+seed_marked "inbox=http://mail-mcp:8000/mcp=allowed"; fence_mail_from_cron ""
+echo "allowed-mail:$(cron_list)"
+ADDONS_DIR=/w/addons-off; seed_marked "research=http://gptr-mcp:8000/sse=allowed"; fence_mail_from_cron ""
+echo "allowed-other:$(cron_list)"
+ADDONS_DIR=/bootstrap/addons
+seed_marked "$BRIDGE=yes"; fence_mail_from_cron ""
+echo "bad-value:$(cron_list)"
+seed_marked "$BRIDGE=true"; fence_mail_from_cron ""
+echo "bool-value:$(cron_list)"
+# A hand-written list: fenced takes the server out, allowed adds nothing.
+seed_marked "calendar-personal=$CALDAV=allowed" "$MAC=fenced"
+python3 - <<'PY'
+import sys
+sys.path.insert(0, "/bootstrap")
+from pathlib import Path
+from profile_config import load, save
+c = load(Path("/h/config.yaml"))
+c["platform_toolsets"] = {"cron": ["terminal", "calendar-mac", "searxng"]}
+save(Path("/h/config.yaml"), c)
+PY
+fence_mail_from_cron "" >/dev/null
+echo "hand:$(cron_list)"
+# Hermes loads a marked entry as it is.
+echo "hermes-loads:$(HERMES_HOME=/h python3 -c 'import sys; sys.path.insert(0, "/opt/hermes")
+from tools.mcp_tool_config import _load_mcp_config
+print(_load_mcp_config()["calendar-mac"].get("cron_fence"))' 2>/dev/null)"
+
 # The sweep: every profile under profiles/ is fenced, not only the default and
 # this bootstrap's own.
 . /w/sweep.sh
@@ -210,6 +280,25 @@ printf '%s\n' "$out" | grep -q '^client-before:.*example' \
   && fail "a server added after the pin reached cron before the fence ran again (output: $out)"
 expect "client-after:$core,example,gptr,searxng" "a server added after the pin is on the list once the fence runs again"
 expect "client-caldav:$core,searxng" "a client's entry at caldav-mcp under its own name is fenced"
+expect "fenced:$core,boundary,searxng" "calendar-mac marked fenced is off the list; the unmarked bridge stays"
+expect "fenced-job:calendar-mac" "a job naming a fenced calendar-mac still gets it"
+expect "fenced-removed:$core,boundary,calendar-mac,searxng" "removing the mark puts calendar-mac back"
+expect "allowed:$core,calendar-personal,searxng" "a client's CalDAV entry marked allowed is in cron; caldav-<slug> is not"
+expect "allowed-removed:$core,searxng" "removing the mark takes the CalDAV entry out again"
+expect "allowed-mail:$core,searxng" "allowed is refused at a mail address"
+expect "allowed-other:$core,searxng" "allowed is refused at an add-on without cronClientAllow"
+expect "bad-value:$core,searxng" "an unknown cron_fence value fences the server"
+expect "bool-value:$core,searxng" "a YAML boolean cron_fence fences the server"
+expect "hand:terminal,searxng" "a hand-written list loses a fenced server and gains no allowed one"
+expect "hermes-loads:fenced" "Hermes loads an entry carrying cron_fence"
+expect "WARNING: cron_fence: allowed refused for caldav-work on default: the stack manages this entry; it stays out of cron" \
+  "the log names the stack's own entry"
+expect "WARNING: cron_fence: allowed refused for inbox on default: it is at a mail or Messages address; it stays out of cron" \
+  "the log names a mail address"
+expect "WARNING: cron_fence: allowed refused for research on default: its add-on doesn't let clients allow it in cron; it stays out of cron" \
+  "the log names an add-on without cronClientAllow"
+expect "WARNING: cron_fence on boundary (default) is not fenced or allowed; it stays out of cron" \
+  "the log names an unknown value"
 expect "old-pin:$core,searxng" "a list an earlier bootstrap pinned is rewritten without browser"
 expect "own-bundle:$core,searxng" "a hand-written hermes-cron is replaced by its toolsets without browser"
 expect "own-browser:terminal,searxng" "browser is taken out of a hand-written list"
