@@ -193,6 +193,57 @@ seed "$ASSISTANT_DATA_ROOT" sales http://twenty-server:3000 write '' rw-SECRET
 TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun key list --name Ada --slug sales
 if [ "$rc" != 4 ] || ! grep -q '"local_off"' "$out"; then fail "a local slug other than main says local_off when the instance is stopped ($rc $(cat "$out"))"; fi
 rm -f "$(inst sales)" "$store/secrets/sales.key_"*
+
+# --owner-stdin: the login comes on stdin and reaches twenty_admin.py through a
+# pipe. The image path runs with a docker stub that logs every docker argv and
+# environment, then runs the entrypoint on the host with the same stdin, so the
+# log holds what a process list or docker inspect could show.
+owner='{"email": "stdin-boss@example.com", "password": "stdin-pw-SECRET"}'
+krun_stdin() { # krun_stdin INPUT ARGS...
+  local input="$1"; shift
+  printf '%s' "$input" | PATH="$tmp/abin:$PATH" "$crm" "$@" > "$out" 2> "$tmp/err" && rc=0 || rc=$?
+}
+krun_stdin "$owner" key list --name Ada --slug dead --owner-stdin --json
+if [ "$rc" != 4 ] || ! grep -q '"unreachable"' "$out"; then fail "--owner-stdin with a dead URL says unreachable ($rc $(cat "$out") $(cat "$tmp/err"))"; fi
+mkdir -p "$tmp/ibin"
+cat > "$tmp/ibin/docker" <<'SH'
+#!/bin/sh
+{ printf 'argv: %s\n' "$*"; env | sed 's/^/env: /'; } >> "$PS_LOG"
+[ "$1" = run ] || exit 1
+while [ $# -gt 0 ] && [ "$1" != --entrypoint ]; do shift; done
+cmd="$2"; shift 3
+exec "$cmd" "$@"
+SH
+chmod +x "$tmp/ibin/docker"
+export PS_LOG="$tmp/ps.log"
+: > "$PS_LOG"
+for action in "create --name Ada --access read" "revoke --id k1" "list --name Ada --json"; do
+  # shellcheck disable=SC2086
+  printf '%s' "$owner" | STACK_PYTHON=image HERMES_AGENT_IMAGE_TAG=stub PATH="$tmp/ibin:$PATH" \
+    "$crm" key $action --slug dead --owner-stdin > "$out" 2> "$tmp/err" && rc=0 || rc=$?
+  if [ "$rc" != 4 ] || ! grep -q '"unreachable"' "$out"; then
+    fail "key $action --owner-stdin in the image reaches Twenty ($rc $(cat "$out") $(cat "$tmp/err"))"
+  fi
+  if grep -q 'stdin-pw-SECRET' "$out" "$tmp/err"; then fail "key $action --owner-stdin prints the password"; fi
+done
+grep -q 'argv: run .*twenty_admin.py key list --slug dead --name Ada --owner-stdin' "$PS_LOG" \
+  || fail "twenty_admin.py runs in a container with --owner-stdin ($(grep argv "$PS_LOG"))"
+if grep -q 'stdin-pw-SECRET\|stdin-boss@example.com' "$PS_LOG"; then
+  fail "the owner login reached a docker argv or environment ($(grep 'stdin-' "$PS_LOG"))"
+fi
+if grep -q 'TWENTY_OWNER' "$PS_LOG"; then fail "--owner-stdin still forwards the owner variables to the container"; fi
+for bad in "" "  " '{"email": "a@example.com"}' "not json"; do
+  krun_stdin "$bad" key list --name Ada --slug dead --owner-stdin --json
+  if [ "$rc" != 1 ] || [ -s "$out" ] || ! grep -q '^\[crm\] ERROR: --owner-stdin' "$tmp/err"; then
+    fail "--owner-stdin with stdin '$bad' is a usage error ($rc $(cat "$out") $(cat "$tmp/err"))"
+  fi
+done
+krun_stdin "$owner" key list --name Ada --owner-stdin --json
+if [ "$rc" != 1 ] || [ -s "$out" ] || ! grep -q 'other than main' "$tmp/err"; then
+  fail "--owner-stdin with main is a usage error ($rc $(cat "$tmp/err"))"
+fi
+TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun_stdin "" key list --name Ada --slug dead --owner-stdin --json
+[ "$rc" = 1 ] || fail "--owner-stdin ignores the owner variables: empty stdin is still a usage error ($rc)"
 rm -f "$(inst main)" "$(inst dead)" "$store/secrets/main.key_"* "$store/secrets/dead.key_"*
 
 # mode: flips both flags; refuses single mode with two local workspaces.

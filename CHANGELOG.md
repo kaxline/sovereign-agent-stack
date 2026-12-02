@@ -8,7 +8,64 @@ the stack under another app.
 
 ## Unreleased
 
+### Upgrade steps
+
+- Rebuild the Actual MCP image so the launcher knows the `share` field and
+  the loopback fronts exist: `docker compose up -d --build actual-mcp-rw
+  actual-mcp-ro`. Only installs with the Actual add-on enabled need it.
+
 ### Changes
+
+- Actual budgets can be shared from the host. `addon.sh configure actual
+  '{"host_ports": true}'` then `enable` starts `actual-mcp-ro-share` and
+  `actual-mcp-rw-share` on `127.0.0.1:ACTUAL_MCP_RO_PORT` and
+  `ACTUAL_MCP_RW_PORT`; each answers 401 without its server's bearer token and
+  forwards the rest to that server. The new `prepare` hook writes the tokens
+  (`<data root>/addons/actual/share/{ro,rw}.token`, 0600) and picks free ports
+  when `.env` sets none, never changing existing ones. `addon.sh list --json`
+  reports `hostPorts` (port and token file per level), and `addon.sh secret
+  actual --instance S --level ro|rw` prints a token. The fronts mount the
+  `share/` folder read-only, so a missing token stops the front with an error
+  line instead of Docker creating a folder; `make up` and `make ensure-local`
+  (`budget.sh ensure`) create `share/` and, with the gate on, write missing
+  tokens, which covers `configure` on an already enabled add-on. On Linux that
+  needs the uid 1000 user, like the connected budgets' secrets. Setting
+  `host_ports` to `false` takes effect at the next `enable`: until then the
+  fronts keep running, `enable` or `disable` stops them, and `list --json`
+  and `instances --json` already report them as off. The `Bearer` scheme name
+  is case-insensitive. See [docs/budget.md](docs/budget.md#sharing-a-budget).
+
+- An Actual instance can carry `share: "rw"` (`addon.sh configure actual
+  --instance S '{"share": "rw"}'`, cleared with `null`): the read-write server
+  serves that budget without any profile getting write access. `share` is a
+  stack-owned instance field like `bind`, so a manifest may not declare a
+  setting with that name, and it's refused on add-ons whose URL doesn't
+  depend on the level (Twenty). `share: "rw"` makes the budget reachable
+  read-write at `http://actual-mcp-rw:3000/<slug>/mcp` from inside `hermes`, so
+  with `HERMES_TERMINAL_BACKEND=local` a profile with a shell tool can write to
+  it with curl even though no profile is registered rw.
+
+- `addon.sh instances --json` lines end with `urls`, `{"ro": ..., "rw": ...}`.
+  For Twenty and endpoint instances both equal `url`, and nothing else in the
+  line changes. For Actual each is that server's loopback front, `null` when
+  not published, while `ACTUAL_HOST_PORTS_ENABLED` is off or, for `rw`, when
+  the budget isn't served read-write; `url`
+  is the entry for the instance's own level, so it is no longer always
+  `null`.
+
+- Manifests: `share.auth` (`{header, scheme, tokens}`, a token file per level
+  for add-ons without `mcp.instances.auth`) and `share.listen` (the service
+  whose published port serves each level). Actual now has a `share` block.
+
+- `crm.sh key create|revoke|list --slug S --owner-stdin` reads the hosted
+  workspace owner's login as one JSON object, `{"email": "...", "password":
+  "..."}`, from stdin and ignores `TWENTY_OWNER_EMAIL` and
+  `TWENTY_OWNER_PASSWORD`. The login reaches `twenty_admin.py` through a pipe,
+  so it is never in a command line, a process environment or the helper
+  container's environment. `--owner-stdin` with `--slug main`, an empty stdin,
+  or anything other than that object is a `[crm] ERROR:` usage error, exit 1.
+  Output and exit codes are otherwise those of the environment form, which
+  still works.
 
 - `scripts/status.sh --json` reports the container engine as
   `host.engine_kind`: `docker-desktop`, `docker-engine`, `podman-machine`,

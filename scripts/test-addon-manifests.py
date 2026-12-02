@@ -1841,13 +1841,13 @@ check("memberKeys naming crm.sh is valid",
                                        "revoke": ["scripts/crm.sh", "key", "revoke"],
                                        "list": ["scripts/crm.sh", "key", "list"]})) == [])
 refused("handout not bool", tw_share(handout="yes"), "share.handout must be true or false")
-for reserved_name in ("bind", "trust", "endpoint"):
+for reserved_name in ("bind", "trust", "endpoint", "share"):
     m = copy.deepcopy(TW_SHARE)
     m["instances"]["settings"][reserved_name] = {"type": "string", "optional": True}
     refused(f"instances setting named {reserved_name}", m,
             f"instances.settings.{reserved_name}: {reserved_name!r} is reserved")
-check("the stack-owned instance fields are bind, trust and endpoint",
-      am.STACK_INSTANCE_FIELDS == {"bind", "trust", "endpoint"})
+check("the stack-owned instance fields are bind, trust, endpoint and share",
+      am.STACK_INSTANCE_FIELDS == {"bind", "trust", "endpoint", "share"})
 
 with tempfile.TemporaryDirectory() as tmp:
     tw_listing = addon_store.listing(TW_SHARE, Path(tmp), {})
@@ -1855,6 +1855,52 @@ with tempfile.TemporaryDirectory() as tmp:
           str(tw_listing.get("share")))
     check("listing has no share key for an add-on without one",
           "share" not in addon_store.listing(BASE, Path(tmp), {}))
+
+# share.auth and share.listen (Actual's block): the manifest's own, then variants.
+check("actual: share block is valid", am.validate(ACTUAL_M) == [], str(am.validate(ACTUAL_M)))
+check("actual: share_block gives the block", am.share_block(ACTUAL_M) == ACTUAL_M["share"])
+
+
+def ac_share(**changes):
+    """Actual's manifest with share's fields changed (None drops one; a__b reaches into a)."""
+    m = copy.deepcopy(ACTUAL_M)
+    for dotted, value in changes.items():
+        n = m["share"]
+        keys = dotted.split("__")
+        for k in keys[:-1]:
+            n = n[k]
+        if value is None:
+            n.pop(keys[-1], None)
+        else:
+            n[keys[-1]] = value
+    return m
+
+
+refused("share without auth on an add-on with no instances.auth", ac_share(auth=None),
+        "share needs an mcp entry with instances.auth or a share.auth")
+refused("share.auth on an add-on whose instances have auth", tw_share(auth=ACTUAL_M["share"]["auth"]),
+        "share.auth is refused when mcp.instances has auth")
+refused("share.auth not an object", ac_share(auth="x"), "share.auth must be an object")
+refused("share.auth with an unknown field", ac_share(auth__x=1), "share.auth has unknown fields: x")
+refused("share.auth header not a header name", ac_share(auth__header="A B"), "share.auth.header")
+refused("share.auth without a scheme", ac_share(auth__scheme=""), "share.auth.scheme")
+refused("share.auth tokens missing a level", ac_share(auth__tokens={"ro": "share/ro.token"}),
+        "share.auth.tokens must have exactly the share.levels values")
+refused("share.auth tokens with a key that is not a level",
+        ac_share(auth__tokens={"ro": "a", "rw": "b", "x": "c"}),
+        "share.auth.tokens must have exactly the share.levels values")
+refused("share.auth token path with ..", ac_share(auth__tokens={"ro": "../ro.token", "rw": "share/rw.token"}),
+        "share.auth.tokens.ro")
+refused("share.auth token path from /", ac_share(auth__tokens={"ro": "share/ro.token", "rw": "/etc/x"}),
+        "share.auth.tokens.rw")
+check("share.auth with a read-only share is valid",
+      am.validate(ac_share(levels={"read": "ro"}, auth__tokens={"ro": "share/ro.token"})) == [])
+refused("share.listen not an object", ac_share(listen=["ro-share"]), "share.listen must map")
+refused("share.listen with an unknown level", ac_share(listen={"ro": "ro-share", "x": "rw-share"}),
+        "share.listen may name ro and rw only")
+refused("share.listen naming a service that is not there", ac_share(listen={"ro": "ro-share", "rw": "nope"}),
+        "share.listen.rw must be a key of services")
+check("share.listen is optional", am.validate(ac_share(listen=None)) == [])
 
 # --- mcp.instances.headers ------------------------------------------------------
 HDR_SETTINGS ={"url": {"type": "url"}, "username": {"type": "string"},
@@ -1987,8 +2033,9 @@ ac_path = ROOT / "addons" / "actual" / "addon.json"
 ac = json.loads(ac_path.read_text())
 check("actual manifest is canonical JSON", ac_path.read_text() == am.canonical(ac))
 check("actual manifest is valid as built-in", am.validate(ac) == [], str(am.validate(ac)))
-check("actual: gate ACTUAL_LOCAL_ENABLED on budget-local, not seeded",
-      ac.get("gates") == [{"flag": "ACTUAL_LOCAL_ENABLED", "profile": "budget-local", "seed": False}],
+check("actual: gates ACTUAL_LOCAL_ENABLED on budget-local and ACTUAL_HOST_PORTS_ENABLED on budget-share, not seeded",
+      ac.get("gates") == [{"flag": "ACTUAL_LOCAL_ENABLED", "profile": "budget-local", "seed": False},
+                          {"flag": "ACTUAL_HOST_PORTS_ENABLED", "profile": "budget-share", "seed": False}],
       str(ac.get("gates")))
 check("actual: services.server is actual-server on 5006, gated",
       ac["services"].get("server") == {"compose": "actual-server", "port": 5006,
@@ -2032,7 +2079,7 @@ check("actual: data.volumes are the two MCP caches",
 check("actual: no services.<k>.volumes left", not any("volumes" in v for v in ac["services"].values()))
 ac_listing = addon_store.listing(ac, Path("/nonexistent"), {})
 check("actual: listing shows hooks and errors",
-      ac_listing["hooks"] == ["connect", "disconnect", "init"]
+      ac_listing["hooks"] == ["connect", "disconnect", "init", "prepare"]
       and ac_listing["errors"] == ["encryption_password"],
       f"{ac_listing['hooks']} {ac_listing['errors']}")
 
@@ -2268,6 +2315,87 @@ with tempfile.TemporaryDirectory() as tmp:
           {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "twenty", {"twenty-server": {}}, env)}["main"]["url"] is None)
     check("an add-on without instances has no instance view",
           am.instances_view(ROOT / "addons", data, "gptr", {}, env) == [])
+
+# instances_view with {access} and share.listen (Actual).
+with tempfile.TemporaryDirectory() as tmp:
+    data = Path(tmp) / "addons"
+    st = data / "actual"
+    (st / "instances").mkdir(parents=True)
+    (st / "share").mkdir()
+
+    def ac_inst(slug, **fields):
+        (st / "instances" / f"{slug}.json").write_text(json.dumps(
+            {"server": "https://actual.example.com", "sync_id": "sync-" + slug, **fields}))
+
+    ac_inst("plain")
+    ac_inst("shared", share="rw")
+    ac_inst("bound", bind={"default": "rw", "browser": "rw"})
+    ac_inst("bound-ro", bind={"default": "ro"})
+    (st / "share" / "ro.token").write_text("fake-ro-token")
+    env = {"ACTUAL_MCP_ENABLED": "1", "ACTUAL_HOST_PORTS_ENABLED": "1"}
+    pub = {"actual-mcp-ro-share": {3000: 5007}, "actual-mcp-ro": {}, "actual-mcp-rw": {}}
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    check("actual: every instance is listed", sorted(av) == ["bound", "bound-ro", "plain", "shared"], str(sorted(av)))
+    check("actual: ro URL is the published ro listener with the instance path",
+          av["plain"]["urls"]["ro"] == "http://127.0.0.1:5007/plain/mcp", str(av["plain"]))
+    check("actual: rw URL is null when its listener publishes nothing",
+          all(av[s]["urls"]["rw"] is None for s in av), str({s: av[s]["urls"] for s in av}))
+    check("actual: url is the instance's own level URL",
+          av["plain"]["url"] == av["plain"]["urls"]["ro"], str(av["plain"]))
+    check("actual: an rw-bound instance's url is its null rw URL", av["bound"]["url"] is None, str(av["bound"]))
+    check("actual: header and scheme come from share.auth",
+          av["plain"]["header"] == "Authorization" and av["plain"]["scheme"] == "Bearer", str(av["plain"]))
+    check("actual: levels follow the token files and rw service",
+          av["plain"]["levels"] == {"ro": True, "rw": False}, str(av["plain"]["levels"]))
+    pub["actual-mcp-rw-share"] = {3000: 5008}
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    check("actual: rw URL is null for an instance not served on rw",
+          av["plain"]["urls"]["rw"] is None and av["bound-ro"]["urls"]["rw"] is None, str(av))
+    check("actual: share rw serves the rw listener without a bind",
+          av["shared"]["urls"]["rw"] == "http://127.0.0.1:5008/shared/mcp", str(av["shared"]))
+    check("actual: a bind giving a profile rw serves the rw listener",
+          av["bound"]["urls"]["rw"] == "http://127.0.0.1:5008/bound/mcp"
+          and av["bound"]["url"] == av["bound"]["urls"]["rw"], str(av["bound"]))
+    check("actual: a share rw instance stays ro for its own url",
+          av["shared"]["url"] == "http://127.0.0.1:5007/shared/mcp", str(av["shared"]))
+    (st / "share" / "rw.token").write_text("fake-rw-token")
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    check("actual: rw level is true only where the budget is served on rw",
+          av["shared"]["levels"] == {"ro": True, "rw": True} and av["plain"]["levels"] == {"ro": True, "rw": False},
+          str({s: av[s]["levels"] for s in av}))
+    check("actual: instances_view never holds a token value", "fake-" not in json.dumps(av))
+    # `docker compose --profile '*' config` publishes the fronts whatever the
+    # gate says, so the gate flag decides whether a level is reachable.
+    off_env = {"ACTUAL_MCP_ENABLED": "1", "ACTUAL_HOST_PORTS_ENABLED": "0"}
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, off_env)}
+    check("actual: gate 0 nulls both URLs although the fronts are published",
+          all(v["urls"] == {"ro": None, "rw": None} and v["url"] is None for v in av.values()),
+          str({s: av[s]["urls"] for s in av}))
+    check("actual: gate 0 turns every level off although token files exist",
+          all(v["levels"] == {"ro": False, "rw": False} for v in av.values()),
+          str({s: av[s]["levels"] for s in av}))
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, {"ACTUAL_MCP_ENABLED": "1"})}
+    check("actual: an unset gate counts as off", av["plain"]["urls"]["ro"] is None, str(av["plain"]))
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    check("actual: gate 1 gives the URLs and levels back",
+          av["shared"]["urls"]["rw"] == "http://127.0.0.1:5008/shared/mcp" and av["shared"]["levels"]["rw"] is True,
+          str(av["shared"]))
+    nolisten = copy.deepcopy(ACTUAL_M)
+    nolisten["share"].pop("listen")
+    addons2 = Path(tmp) / "addons-src"
+    (addons2 / "actual").mkdir(parents=True)
+    (addons2 / "actual" / "addon.json").write_text(am.canonical(nolisten))
+    nl = {v["slug"]: v for v in am.instances_view(addons2, data, "actual",
+                                                 {"actual-mcp-ro": {3000: 6000}, "actual-mcp-rw": {}}, env)}
+    check("actual: without share.listen the URL goes through client_url",
+          nl["plain"]["urls"]["ro"] == "http://127.0.0.1:6000/plain/mcp" and nl["plain"]["urls"]["rw"] is None,
+          str(nl["plain"]))
+    # Twenty: both levels equal url.
+    tdata = tw_store(Path(tmp), {"remote": {"url": "https://crm.example.com/", "access": "write", "local": False}})
+    tv = am.instances_view(ROOT / "addons", tdata, "twenty", {"twenty-server": {}}, {"TWENTY_MCP_ENABLED": "1"})
+    check("twenty: urls are url at both levels",
+          len(tv) == 1 and tv[0]["urls"] == {"ro": tv[0]["url"], "rw": tv[0]["url"]}
+          and tv[0]["url"] == "https://crm.example.com/mcp?mode=meta", str(tv))
 
 if failures:
     print(f"{failures} failed")

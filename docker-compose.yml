@@ -939,13 +939,24 @@ services:
           memory: 128m
 
   # ----------------------------------------------------------------------
-  # Actual Budget — budgeting (actual-server, actual-mcp-rw, actual-mcp-ro)
+  # Actual Budget — budgeting (actual-server, actual-mcp-rw, actual-mcp-ro,
+  #   actual-mcp-ro-share, actual-mcp-rw-share)
   # Profiles: budget-local (ACTUAL_LOCAL_ENABLED=1) for actual-server;
-  #           budget (ACTUAL_MCP_ENABLED=1) for the two MCP servers
+  #           budget (ACTUAL_MCP_ENABLED=1) for the two MCP servers;
+  #           budget-share (ACTUAL_HOST_PORTS_ENABLED=1) for the two fronts
   # Web UI:  http://localhost:5006   (localhost-bound; ACTUAL_PORT)
   # MCP:     http://actual-mcp-rw:3000/mcp, http://actual-mcp-ro:3000/mcp
   #          (Streamable HTTP, no auth; only hermes and actual-server share
   #          their network); each connected budget at /<slug>/mcp on both
+  # Host:    with ACTUAL_HOST_PORTS_ENABLED=1, actual-mcp-ro-share and
+  #          actual-mcp-rw-share publish 127.0.0.1:ACTUAL_MCP_RO_PORT (default
+  #          5007) and ACTUAL_MCP_RW_PORT (default 5008). Each answers 401
+  #          unless the request has Authorization: Bearer <token>, the content
+  #          of <data root>/addons/actual/share/ro.token or rw.token (written
+  #          by the add-on's prepare hook and by budget.sh ensure; the folder
+  #          is mounted whole, read-only, so a missing token is an error line
+  #          from the front and not a directory Docker makes), and forwards
+  #          the rest to its server. The servers themselves stay without auth.
   # Data:    ACTUAL_DATA_DIR (default ./data/actual/server) on the server; each
   #          MCP container keeps a full copy of the budget in its cache volume
   # Credentials: each connected budget's session token and encryption
@@ -1018,6 +1029,58 @@ services:
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual:/budgets:ro
     networks: [budget]
     healthcheck: *actual-mcp-healthcheck
+
+  # Host-facing fronts (compose/actual-mcp/src/launcher/front.ts). Same image
+  # as the servers behind them; one token per front.
+  actual-mcp-ro-share:
+    profiles: ["budget-share"]
+    container_name: ${CONTAINER_PREFIX:-}actual-mcp-ro-share
+    image: ${IMAGE_PREFIX:-assistant}-actual-mcp:local
+    build:
+      context: ./compose/actual-mcp
+    restart: unless-stopped
+    entrypoint: ["node", "build/launcher/front.js"]
+    command: ["--upstream", "http://actual-mcp-ro:3000", "--token-file", "/run/share/ro.token"]
+    ports:
+      - "127.0.0.1:${ACTUAL_MCP_RO_PORT:-5007}:3000"
+    volumes:
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/share:/run/share:ro
+    networks: [budget]
+    # required: false so the file loads with budget-share active alone; the
+    # add-on turns on budget as well.
+    depends_on:
+      actual-mcp-ro:
+        condition: service_started
+        required: false
+    # Any HTTP answer (401 without a token) means the front is listening.
+    healthcheck: &actual-mcp-share-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/',{signal:AbortSignal.timeout(4000)}).then(()=>process.exit(0),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  actual-mcp-rw-share:
+    profiles: ["budget-share"]
+    container_name: ${CONTAINER_PREFIX:-}actual-mcp-rw-share
+    image: ${IMAGE_PREFIX:-assistant}-actual-mcp:local
+    build:
+      context: ./compose/actual-mcp
+    restart: unless-stopped
+    entrypoint: ["node", "build/launcher/front.js"]
+    command: ["--upstream", "http://actual-mcp-rw:3000", "--token-file", "/run/share/rw.token"]
+    ports:
+      - "127.0.0.1:${ACTUAL_MCP_RW_PORT:-5008}:3000"
+    volumes:
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/share:/run/share:ro
+    networks: [budget]
+    # required: false so the file loads with budget-share active alone; the
+    # add-on turns on budget as well.
+    depends_on:
+      actual-mcp-rw:
+        condition: service_started
+        required: false
+    healthcheck: *actual-mcp-share-healthcheck
 
   # ----------------------------------------------------------------------
   # GPT Researcher — deep web research API (n8n/Hermes REST)
