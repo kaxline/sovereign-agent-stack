@@ -5,11 +5,13 @@ Each action module (vault_create_login.py, vault_capture_secret.py) holds a
 gateway's ``ask(method, params, timeout)``. gateway/session_vault_prompt.py's
 prompt scope, patched once by whichever vault overlay runs first
 (``PROMPT_SCOPE_EDITS`` below), calls ``install(ask)`` beside upstream's code
-prompt and ``reset(tokens)`` when it restores it. A slot is a ContextVar, so
-tool workers started with ``propagate_context_to_thread`` inherit it.
+prompt and ``reset(tokens)`` when it restores it. A turn on the dashboard socket without
+a session authority (tui_gateway's own turn loop) gets them from
+agent_callbacks._wire_callbacks instead (``SIDECAR_EDITS``). A slot is a
+ContextVar, so tool workers started with ``propagate_context_to_thread`` inherit it.
 
-A new action adds its module to ``ACTION_MODULES``. ``action_error`` and
-``can_prompt`` are the helpers every action shares.
+A new action adds its module to ``ACTION_MODULES``. ``action_error``,
+``prompt_refusal`` and ``log_refusal`` are the helpers every action shares.
 """
 from __future__ import annotations
 
@@ -59,6 +61,35 @@ def can_prompt(can_prompt_here: Callable[..., bool], prompt: Callable[..., Any])
     return can_prompt_here()
 
 
+def prompt_refusal(can_prompt_here: Callable[..., bool], prompt: Optional[Callable[..., Any]],
+                   no_user_can_answer: Optional[Callable[[], bool]] = None) -> str:
+    """The check that stops this action asking the user, or "" when it may ask: ``no_slot`` (this
+    turn installed no prompt), ``no_user_can_answer`` (single-query, cron or an unattended
+    platform), ``no_callback`` (Hermes reports no prompt callback)."""
+    if prompt is None:
+        return "no_slot"
+    if no_user_can_answer is None:
+        from tools.approval_context import _no_user_can_answer as no_user_can_answer
+    if no_user_can_answer():
+        return "no_user_can_answer"
+    return "" if can_prompt(can_prompt_here, prompt) else "no_callback"
+
+
+def log_refusal(action: str, check: str) -> None:
+    """One line per ``prompt_unavailable``: the action, the check, the session and its platform.
+    Never the identifier, origin or value."""
+    session = platform = ""
+    try:
+        from gateway.session_context import get_session_env
+        session = (get_session_env("HERMES_SESSION_ID") or get_session_env("HERMES_UI_SESSION_ID")
+                   or get_session_env("HERMES_SESSION_KEY"))
+        platform = get_session_env("HERMES_SESSION_PLATFORM") or get_session_env("HERMES_SESSION_SOURCE")
+    except Exception:  # health: allow BLE001 -- the line still names the check
+        pass
+    logger.info("browser_vault %s: prompt_unavailable check=%s session=%s platform=%s",
+                action, check, session or "-", platform or "-")
+
+
 def install(ask: Callable[[str, dict, float], Any]) -> list:
     """Set every installed action's prompt for this turn; returns the tokens for ``reset``."""
     tokens = []
@@ -98,4 +129,23 @@ PROMPT_SCOPE_EDITS = [
      "        if _stack_reset_slots is not None:\n"
      "            _stack_reset_slots(_stack_slot_tokens)\n"
      "        unlock.set_code_prompt_callback(previous[2])\n"),
+]
+
+# The same prompts for a turn the dashboard socket runs without a session authority
+# (tui_gateway/prompt_turn.py -> agent_callbacks._wire_callbacks): Boundary's chats, which
+# vault_prompt_scope above never sees. _wire_callbacks sets upstream's vault callbacks
+# per thread at the start of each turn and never clears them; the slots follow it.
+SIDECAR_MARKER = "# assistant-stack: vault prompt slots (sidecar)"
+SIDECAR_EDITS = [
+    ("    set_code_prompt_callback(lambda site, hint: _ask(\n"
+     "        \"vault.code\", sid, {\"site\": site, \"hint\": hint}, timeout=180))\n",
+     "    set_code_prompt_callback(lambda site, hint: _ask(\n"
+     "        \"vault.code\", sid, {\"site\": site, \"hint\": hint}, timeout=180))\n"
+     f"    {SIDECAR_MARKER}\n"
+     "    try:\n"
+     "        from tools.vault_prompt_slot import install as _stack_install_slots\n"
+     "        _stack_install_slots(lambda method, params, timeout: _ask(method, sid, params, timeout=timeout))\n"
+     "    except Exception:  # health: allow BLE001 -- stack vault actions then report prompt_unavailable\n"
+     "        import logging as _stack_logging\n"
+     "        _stack_logging.getLogger(__name__).warning(\"vault prompt slots unavailable\", exc_info=True)\n"),
 ]
