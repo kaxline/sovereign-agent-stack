@@ -318,15 +318,13 @@ def _positive_or_none(value: Any) -> Optional[int]:
 # ── gateway install ───────────────────────────────────────────────────────────
 
 BUDGET_METHODS = ("session.create", "session.resume")
-REPORT_FIELDS = tuple(empty_report())
 
 
 def declare_contracts() -> None:
     """Add ``history_budget`` to the create/resume params and the report fields to the
     ``session.context_breakdown`` result and ``message.complete`` payload. Each extends
     whatever is registered now, because other overlays extend the same contracts."""
-    from pydantic import create_model
-    from tui_gateway.contracts import registry
+    from agent import gateway_overlay_kit as kit
 
     report = {
         "history_budget": (int | None, None),
@@ -335,23 +333,9 @@ def declare_contracts() -> None:
         "history_summarised": (bool | None, None),
     }
     for name in BUDGET_METHODS:
-        contract = registry.METHODS[name]
-        if "history_budget" not in contract.params.model_fields:
-            params = create_model(
-                contract.params.__name__, __base__=contract.params, __module__=__name__,
-                history_budget=(int | None, None))
-            registry.METHODS[name] = registry.MethodContract(name, params, contract.result, contract.doc)
-    breakdown = registry.METHODS["session.context_breakdown"]
-    if not set(REPORT_FIELDS) <= set(breakdown.result.model_fields):
-        result = create_model(
-            breakdown.result.__name__, __base__=breakdown.result, __module__=__name__, **report)
-        registry.METHODS[breakdown.name] = registry.MethodContract(
-            breakdown.name, breakdown.params, result, breakdown.doc)
-    complete = registry.EVENTS["message.complete"]
-    if not set(REPORT_FIELDS) <= set(complete.payload.model_fields):
-        payload = create_model(
-            complete.payload.__name__, __base__=complete.payload, __module__=__name__, **report)
-        registry.EVENTS[complete.name] = registry.EventContract(complete.name, payload, complete.doc)
+        kit.extend_params(name, {"history_budget": (int | None, None)}, __name__)
+    kit.extend_result("session.context_breakdown", report, __name__)
+    kit.extend_payload("message.complete", report, __name__)
 
 
 def _breakdown_report(session: Any) -> dict:

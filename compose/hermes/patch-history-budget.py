@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Per-session history budget on the pinned Hermes gateway.
 
-Compatibility overlay (not upstream). Copies history_budget.py and
-history_budget_hook.py into the agent package and patches the request
+Compatibility overlay (not upstream). Copies history_budget.py,
+history_budget_hook.py and the shared gateway_overlay_kit.py into the agent package and patches the request
 path so a session budget windows the prompt without archiving older rows.
 
 The wire contract fields (v2026.9+ params models refuse unknown keys with
@@ -43,6 +43,7 @@ INSTALL = install_tail(INSTALL_TAG, "history_budget_hook", "history budget",
 def main() -> None:
     install(BOOTSTRAP / "history_budget.py", AGENT / "history_budget.py", TAG)
     install(BOOTSTRAP / "history_budget_hook.py", AGENT / "history_budget_hook.py", TAG)
+    install(BOOTSTRAP / "gateway_overlay_kit.py", AGENT / "gateway_overlay_kit.py", TAG)
     if not (GATEWAY / "contracts" / "registry.py").is_file():
         fail(TAG, "pre-v2026.9 gateway (no contracts/registry.py): not supported")
     # _make_agent lives in tui_gateway/agent_factory.py; bind_module rebinds it

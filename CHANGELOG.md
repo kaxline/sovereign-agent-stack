@@ -10,6 +10,12 @@ the stack under another app.
 
 ### Changes
 
+- `patch-history-budget.py` now installs `gateway_overlay_kit.py` beside
+  `history_budget_hook.py`, as the client context, turn speaker and gateway
+  liveness patches already do. An app with its own compose file that runs the
+  history budget overlay without mounting `/bootstrap/gateway_overlay_kit.py`
+  gets `source missing` from it. The wire contracts are unchanged.
+
 - `hermes-browser-bootstrap` now `extends` `hermes-api-bootstrap` in
   `docker-compose.yml` and sets only the keys that differ, so an add-on flag
   or mount is written once. Both bootstraps read their API key file at
