@@ -27,16 +27,8 @@ warn() { printf ' WARN %s\n' "$1"; WARN=$((WARN + 1)); }
 # sections use.
 has_profile() { has_compose_profile "$1"; }
 
-# service_health SERVICE: its container's healthcheck status, else its state
-# (running, exited...), or nothing when compose has no container for it.
-service_health() {
-  local cid
-  cid="$(docker compose ps -q "$1" 2>/dev/null || true)"
-  [[ -n "$cid" ]] || return 0
-  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true
-}
-
-# check_service_health SERVICE [NOTE]: one doctor line for SERVICE's health.
+# check_service_health SERVICE [NOTE]: one doctor line for SERVICE's health
+# (service_health in env.sh).
 # NOTE, when given, explains a "starting" state in parentheses.
 check_service_health() {
   local state
