@@ -76,8 +76,11 @@ mcp_servers:
 ```
 
 Pinned (always visible) tools: `tasks_list`, `tasks_read`, `projects_list`,
-plus `tasks_create` and `tasks_update` on the read/write profiles. The rest
-are found through tool search.
+plus `tasks_create`, `tasks_update` and `projects_create` on the read/write
+profiles. The rest are found through tool search. The manifest's
+`mcp.keywords` add "vikunja" to every tool's search text, "list" to the
+project tools, and "add" and "new" to the create tools, so a search for
+"add a label in vikunja" finds `labels_create`.
 
 ### Signing in without a password
 

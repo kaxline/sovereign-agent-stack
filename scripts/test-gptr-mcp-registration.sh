@@ -31,6 +31,7 @@ run() {
 }
 register_mcp_server() { printf 'register:%s:%s:%s:%s;' "${1:-default}" "$2" "$5" "$(shift 6; echo "$*")" >> "$record"; }
 hermes_config_set() { printf 'set:%s:%s=%s;' "${1:-default}" "$2" "$3" >> "$record"; }
+write_mcp_search_keywords() { :; }  # tool_search keywords: test-tool-search-keywords.py
 pin_mcp_tools() { printf 'pin:%s:%s;' "${1:-default}" "$(shift 2; echo "$*")" >> "$record"; }
 drop_mcp_entries_for_url() { printf 'drop:%s:%s;' "${1:-default}" "$3" >> "$record"; }
 got() { calls="$(cat "$record")"; : > "$record"; }
