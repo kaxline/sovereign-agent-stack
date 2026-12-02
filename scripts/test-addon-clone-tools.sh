@@ -39,7 +39,7 @@ mkdir -p "$work/home" "$work/addon-data/actual/instances"
 printf '{"server": "local", "sync_id": "s1", "bind": {"default": "rw", "browser": "ro", "api-server": "ro"}}\n' \
   > "$work/addon-data/actual/instances/home.json"
 for fn in addon_mcp_plan register_addon_mcp_servers register_mcp_server set_yaml_list \
-    drop_mcp_entries_for_url write_bearer_mcp_entry write_headers_mcp_entry config_path_for \
+    drop_mcp_entries_for_url write_bearer_mcp_entry write_headers_mcp_entry write_mcp_search_keywords config_path_for \
     addon_instances_plan register_addon_instance_servers addon_instances_warn_none \
     reconcile_addon_instance_servers addon_instance_key_env; do
   fn_source "$BOOTSTRAP" "$fn"
@@ -56,7 +56,8 @@ for p in sorted(Path("addons").glob("*/addon.json")):
         print(f"{flag}=1")
 PY
 )"
-printf '%s\n' "$flags" > "$work/flags.env"
+# Vikunja's tokens, so todos (mcp.auth) registers and its search_keywords land.
+printf '%s\nVIKUNJA_MCP_TOKEN_RO=ro\nVIKUNJA_MCP_TOKEN_RW=rw\n' "$flags" > "$work/flags.env"
 
 cat > "$work/run.sh" <<'EOF'
 set -eu
@@ -125,6 +126,20 @@ for p in browser api-server; do
 done
 register ""
 [ "$(cat /h/config.yaml)" = "$default_before" ] && echo "default-rerun"
+# search_keywords from addons/vikunja mcp.keywords on todos, and on no server without keywords.
+kw() {
+  python3 - "$(config_path_for "$1")" <<'PY'
+import json, sys
+sys.path.insert(0, "/opt/hermes")
+import hermes_yaml as y
+servers = (y.safe_load(open(sys.argv[1])) or {}).get("mcp_servers") or {}
+print(json.dumps({k: v["search_keywords"] for k, v in servers.items() if "search_keywords" in v}, sort_keys=True))
+PY
+}
+want_kw="{\"todos\": $(python3 /bootstrap/addon_manifest.py mcp-keywords /bootstrap/addons todos)}"
+for p in "" browser api-server; do
+  [ "$(kw "$p")" = "$want_kw" ] && echo "${p:-default}-keywords"
+done
 # messages on browser: the read tools, never the triage batch.
 have browser "messages=" | grep -q messages_triage_batch || echo "browser-no-triage"
 # The budget: every tool on default, the read tools on browser.
@@ -146,6 +161,9 @@ expect browser-rerun "a second bootstrap leaves browser's lists exact"
 expect api-server-clone "api-server ends up with exactly its manifest tools after the clone"
 expect api-server-rerun "a second bootstrap leaves api-server's lists exact"
 expect default-rerun "a second bootstrap leaves default's config unchanged"
+for p in default browser api-server; do
+  expect "${p}-keywords" "${p} gets todos search_keywords from the manifest and no others"
+done
 expect browser-no-triage "browser must not hold messages_triage_batch"
 expect default-budget-rw "a budget bound rw on default gets the write tools there"
 expect browser-budget-present "a budget bound ro on browser registers there"

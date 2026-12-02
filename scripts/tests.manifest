@@ -157,6 +157,7 @@ scripts/test-text-tool-call-recovery.py         ci image
 scripts/test-todo-doctor.sh                     ci
 scripts/test-tool-eval-cases.py                 ci
 scripts/test-tool-eval-trace.py                 ci image
+scripts/test-tool-search-keywords.py            ci image
 scripts/test-tool-loop-notes.py                 image
 scripts/test-tool-loop-replay.py                ci image
 scripts/test-guardrail-halt-stream.py           ci image
@@ -173,6 +174,7 @@ scripts/test-vault-capture-secret.py            ci image
 scripts/test-vault-create-login.py              ci image
 scripts/test-vault-prompt-gateway.py            ci image
 scripts/test-vault-sh.sh                        ci
+scripts/test-vikunja-db-pool.py                 ci
 scripts/test-vikunja-token-scope.sh             ci
 scripts/test-vikunja-tokens.py                  ci
 scripts/test-vw-register.py                     docker
