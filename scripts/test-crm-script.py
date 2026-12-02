@@ -534,12 +534,12 @@ class CrmKey(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
-    def key(self, *args: str, base: str | None = None, **extra: str) -> subprocess.CompletedProcess:
+    def key(self, *args: str, base: str | None = None, stdin: str = "", **extra: str) -> subprocess.CompletedProcess:
         env = {"PATH": os.environ["PATH"], "TWENTY_BASE_URL": base or self.base,
                "ASSISTANT_DATA_ROOT": str(self.droot), "TWENTY_USERNAME": "owner@crm.localhost",
                "TWENTY_PASSWORD": PASSWORD, **extra}
         proc = subprocess.run([sys.executable, "-I", str(ADMIN), "key", *args],
-                              env=env, capture_output=True, text=True)
+                              env=env, input=stdin, capture_output=True, text=True)
         # The token belongs on create's stdout line only; the password and the
         # session token belong nowhere.
         for secret in (PASSWORD, "access-SECRET", "agnostic-SECRET"):
@@ -711,6 +711,57 @@ class CrmKey(unittest.TestCase):
         proc = self.key("create", "--name", "Ada", "--access", "read", "--slug", "hosted", **self.HOSTED_ENV)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.stub.login_tokens, ["login-SECRET-2"])
+
+    OWNER_JSON = json.dumps({"email": "boss@example.com", "password": PASSWORD})
+
+    def test_owner_stdin_signs_in_with_the_login_on_stdin_and_ignores_the_variables(self):
+        self.hosted()
+        proc = self.key("create", "--name", "Ada", "--access", "read", "--slug", "hosted", "--owner-stdin",
+                        stdin=self.OWNER_JSON, TWENTY_OWNER_EMAIL="other@example.com",
+                        TWENTY_OWNER_PASSWORD="env-pw-SECRET")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.lines(proc)[0]["id"], "key-3")
+        self.assertEqual(self.stub.passwords[-1], PASSWORD)
+        self.assertNotIn("env-pw-SECRET", proc.stdout + proc.stderr)
+
+    def test_owner_stdin_works_for_list_and_revoke(self):
+        self.hosted()
+        self.key("create", "--name", "Ada", "--access", "read", "--slug", "hosted", "--owner-stdin",
+                 stdin=self.OWNER_JSON)
+        proc = self.key("list", "--name", "Ada", "--json", "--slug", "hosted", "--owner-stdin", stdin=self.OWNER_JSON)
+        self.assertEqual((proc.returncode, self.lines(proc)), (0, [{"id": "key-3", "name": "Ada", "revoked": False}]))
+        proc = self.key("revoke", "--id", "key-3", "--slug", "hosted", "--owner-stdin", stdin=self.OWNER_JSON)
+        self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+
+    def test_owner_stdin_wrong_password_is_login_refused(self):
+        self.hosted()
+        self.stub.sign_in_error = "Wrong password"
+        proc = self.key("create", "--name", "Ada", "--access", "read", "--slug", "hosted", "--owner-stdin",
+                        stdin=self.OWNER_JSON)
+        self.assertEqual(proc.returncode, 4)
+        self.assertEqual(self.lines(proc)[0]["error"], "login_refused")
+        self.assertNotIn("createApiKey", self.stub.ops)
+
+    def test_owner_stdin_bad_input_is_a_usage_error_that_echoes_nothing(self):
+        self.hosted()
+        bad = ["", "  \n", "not json " + PASSWORD, json.dumps([PASSWORD]),
+               json.dumps({"email": "boss@example.com"}),
+               json.dumps({"email": "boss@example.com", "password": ""}),
+               json.dumps({"email": "boss@example.com", "password": 7}),
+               json.dumps({"email": "boss@example.com", "password": PASSWORD, "extra": 1}),
+               self.OWNER_JSON + "\n" + self.OWNER_JSON]
+        for text in bad:
+            proc = self.key("list", "--name", "Ada", "--slug", "hosted", "--owner-stdin", stdin=text, **self.HOSTED_ENV)
+            self.assertEqual(proc.returncode, 1, text)
+            self.assertEqual(proc.stdout, "")
+            self.assertTrue(proc.stderr.startswith("[crm] ERROR: --owner-stdin"), proc.stderr)
+        self.assertEqual(self.stub.ops, [])
+
+    def test_owner_stdin_with_main_is_a_usage_error(self):
+        proc = self.key("list", "--name", "Ada", "--owner-stdin", stdin=self.OWNER_JSON)
+        self.assertEqual((proc.returncode, proc.stdout), (1, ""))
+        self.assertIn("other than main", proc.stderr)
+        self.assertEqual(self.stub.ops, [])
 
     def test_revoke_of_an_already_revoked_key_succeeds_silently(self):
         self.key("create", "--name", "Ada", "--access", "read")

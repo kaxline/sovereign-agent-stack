@@ -10,6 +10,16 @@ the stack under another app.
 
 ### Changes
 
+- `crm.sh key create|revoke|list --slug S --owner-stdin` reads the hosted
+  workspace owner's login as one JSON object, `{"email": "...", "password":
+  "..."}`, from stdin and ignores `TWENTY_OWNER_EMAIL` and
+  `TWENTY_OWNER_PASSWORD`. The login reaches `twenty_admin.py` through a pipe,
+  so it is never in a command line, a process environment or the helper
+  container's environment. `--owner-stdin` with `--slug main`, an empty stdin,
+  or anything other than that object is a `[crm] ERROR:` usage error, exit 1.
+  Output and exit codes are otherwise those of the environment form, which
+  still works.
+
 - `hermes-browser-bootstrap` now `extends` `hermes-api-bootstrap` in
   `docker-compose.yml` and sets only the keys that differ, so an add-on flag
   or mount is written once. Both bootstraps read their API key file at
