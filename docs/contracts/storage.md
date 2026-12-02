@@ -55,8 +55,9 @@ last dot-separated part of the manifest's `id`. `scripts/lib/addon_store.py` own
 | Path | Mode | Contents |
 |---|---|---|
 | `config/settings.env` | 0644 | `ADDON_<SHORT>_<NAME>=value` lines, secrets excluded |
-| `instances/<slug>.json` | 0644 | one instance's non-secret values, plus the stack's own `bind`, `trust` and `endpoint` fields when set |
+| `instances/<slug>.json` | 0644 | one instance's non-secret values, plus the stack's own `bind`, `trust`, `endpoint` and `share` fields when set |
 | `secrets/<name>`, `secrets/<slug>.<name>` | 0600 | one secret value per file |
+| `share/<level>.token` | 0600 | a server token named in the manifest's `share.auth.tokens` (Actual), in a 0700 `share/`, written by the add-on's `prepare` hook and by `budget.sh ensure`; the fronts mount the folder whole |
 | `state.json` | 0600 | what the lifecycle recorded, such as `{"init": {"version", "at"}}` |
 
 The add-on directory and `config/`, `instances/` and `secrets/` are 0700. Files are written to
