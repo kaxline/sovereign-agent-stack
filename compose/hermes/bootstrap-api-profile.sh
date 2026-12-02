@@ -1782,7 +1782,7 @@ for n in sorted(enabled):
             why = "its add-on doesn't let clients allow it in cron"
         else:
             mail.discard(n)
-            notes.append(f"cron jobs on {profile} get {n}: cron_fence: allowed")
+            notes.append(f"{n} on {profile} is not fenced from cron: cron_fence: allowed")
             continue
         notes.append(f"WARNING: cron_fence: allowed refused for {n} on {profile}: {why}; it stays out of cron")
 platform = config.get("platform_toolsets")

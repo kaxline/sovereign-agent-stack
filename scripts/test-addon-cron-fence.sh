@@ -184,24 +184,35 @@ servers["searxng"] = {"url": "http://searxng-mcp:8000/mcp"}
 save(Path("/h/config.yaml"), {"mcp_servers": servers})
 PY
 }
+# unmark NAME takes cron_fence off an entry, keeping the pinned list.
+unmark() {
+  python3 - "$1" <<'PY'
+import sys
+sys.path.insert(0, "/bootstrap")
+from pathlib import Path
+from profile_config import load, save
+c = load(Path("/h/config.yaml"))
+c["mcp_servers"][sys.argv[1]].pop("cron_fence")
+save(Path("/h/config.yaml"), c)
+PY
+}
 MAC=calendar-mac=http://host.docker.internal:7790/mcp
 BRIDGE=boundary=http://host.docker.internal:7791/mcp
 CALDAV=http://caldav-mcp:8080/mcp
 ADDONS_DIR=/bootstrap/addons
 seed_marked "$MAC=fenced" "$BRIDGE"; fence_mail_from_cron ""
 echo "fenced:$(cron_list)"
-# A job naming calendar-mac in its own enabled_toolsets still gets it.
+# A cron list naming calendar-mac resolves to it, as a job's own list would.
 echo "fenced-job:$(python3 -c 'import sys; sys.path.insert(0, "/opt/hermes"); import hermes_yaml as y
 from hermes_cli.tools_config import _get_platform_tools
 c = y.safe_load(open("/h/config.yaml")); c["platform_toolsets"]["cron"] = ["calendar-mac"]
 print(",".join(sorted(_get_platform_tools(c, "cron", include_default_mcp_servers=False))))')"
-seed_marked "$MAC" "$BRIDGE"
-fence_mail_from_cron "" >/dev/null
+unmark calendar-mac; fence_mail_from_cron "" >/dev/null
 echo "fenced-removed:$(cron_list)"
 seed_marked "calendar-personal=$CALDAV=allowed" "caldav-work=$CALDAV=allowed"
 fence_mail_from_cron ""
 echo "allowed:$(cron_list)"
-seed_marked "calendar-personal=$CALDAV" "caldav-work=$CALDAV"; fence_mail_from_cron "" >/dev/null
+unmark calendar-personal; unmark caldav-work; fence_mail_from_cron "" >/dev/null
 echo "allowed-removed:$(cron_list)"
 seed_marked "inbox=http://mail-mcp:8000/mcp=allowed"; fence_mail_from_cron ""
 echo "allowed-mail:$(cron_list)"
@@ -281,7 +292,7 @@ printf '%s\n' "$out" | grep -q '^client-before:.*example' \
 expect "client-after:$core,example,gptr,searxng" "a server added after the pin is on the list once the fence runs again"
 expect "client-caldav:$core,searxng" "a client's entry at caldav-mcp under its own name is fenced"
 expect "fenced:$core,boundary,searxng" "calendar-mac marked fenced is off the list; the unmarked bridge stays"
-expect "fenced-job:calendar-mac" "a job naming a fenced calendar-mac still gets it"
+expect "fenced-job:calendar-mac" "a cron list naming a fenced calendar-mac resolves to it"
 expect "fenced-removed:$core,boundary,calendar-mac,searxng" "removing the mark puts calendar-mac back"
 expect "allowed:$core,calendar-personal,searxng" "a client's CalDAV entry marked allowed is in cron; caldav-<slug> is not"
 expect "allowed-removed:$core,searxng" "removing the mark takes the CalDAV entry out again"
