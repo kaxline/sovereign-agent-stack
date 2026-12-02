@@ -13,6 +13,11 @@ image's python3, mounted at /bootstrap/addon_manifest.py.
         For tuning entries that already exist; registers nothing. An
         mcp.instances entry is listed only when its url has no placeholder
         (CalDAV); instances-plan gives each instance's.
+    addon_manifest.py mcp-keywords <addons-dir> <name>
+        Print the mcp.keywords of the valid entry named <name> as one line of
+        JSON, or nothing when it has none. The bootstrap writes it to
+        mcp_servers.<name>.search_keywords for tool_search
+        (compose/hermes/patch-tool-search-keywords.py).
     addon_manifest.py mcp-plan <addons-dir> <profile>
         For each entry of each add-on's `mcp` block (one object, or a list of
         objects), print one line, in list order, that the bootstrap's
@@ -100,6 +105,7 @@ it with condition service_completed_successfully (compose_oneshots()).
 from __future__ import annotations
 
 import datetime
+import fnmatch
 import json
 import os
 import re
@@ -151,6 +157,8 @@ SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 VAULT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 TOOL_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+KEYWORD_GLOB_RE = re.compile(r"^[A-Za-z0-9_.*?-]+$")
+KEYWORD_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 PATH_RE = re.compile(r"^/[A-Za-z0-9._~/-]*$")
 COMPOSE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
@@ -1045,6 +1053,23 @@ def _validate_when(when, gate_flags: set[str], where: str) -> list[str]:
     return []
 
 
+def _validate_mcp_keywords(keywords, tools: list[str], per_instance: bool) -> list[str]:
+    """mcp.keywords: {tool-name glob: [word, ...]}, indexed by tool_search."""
+    if per_instance:
+        return ["mcp.keywords is for an entry without instances"]
+    if not (isinstance(keywords, dict) and keywords):
+        return ["mcp.keywords must map a tool-name glob to a list of words"]
+    errors = []
+    for glob, words in keywords.items():
+        if not KEYWORD_GLOB_RE.match(glob):
+            errors.append(f"mcp.keywords glob {glob!r} may hold only tool-name characters, * and ?")
+        elif not any(fnmatch.fnmatchcase(t, glob) for t in tools):
+            errors.append(f"mcp.keywords glob {glob!r} matches none of mcp.tools")
+        if not (_is_str_list(words) and words and all(KEYWORD_RE.match(w) for w in words)):
+            errors.append(f"mcp.keywords.{glob} must list lowercase words (letters, digits, -)")
+    return errors
+
+
 def _validate_mcp(mcp, services: dict, reads: bool,
                   gate_flags: set[str] = frozenset(), instances=None,
                   builtin_flag: str | None = None) -> list[str]:
@@ -1105,6 +1130,8 @@ def _validate_mcp(mcp, services: dict, reads: bool,
         stray = [t for t in value if t not in tools]
         if stray:
             err(f"mcp.{key} names tools not in mcp.tools: {', '.join(stray)}")
+    if "keywords" in mcp:
+        errors.extend(_validate_mcp_keywords(mcp["keywords"], tools or [], per_instance))
     profiles = mcp.get("profiles")
     if not (isinstance(profiles, dict) and profiles):
         err("mcp.profiles must map at least one Hermes profile to ro or rw")
@@ -1641,6 +1668,17 @@ def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
     return [l for l in lines if l is not None]
 
 
+def mcp_keywords(addons_dir: Path, name: str) -> dict | None:
+    """mcp.keywords of the valid entry named *name*, or None."""
+    for _path, manifest, errors in checked_dir(addons_dir):
+        if errors:
+            continue
+        for mcp in mcp_entries(manifest):
+            if mcp.get("name") == name and mcp.get("keywords"):
+                return mcp["keywords"]
+    return None
+
+
 def mcp_urls(addons_dir: Path, environ=os.environ) -> list[str]:
     urls = []
     for _path, manifest, errors in checked_dir(addons_dir):
@@ -2101,6 +2139,11 @@ def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "mcp-plan":
         for line in mcp_plan(Path(argv[1]), argv[2]):
             print(line)
+        return 0
+    if len(argv) == 3 and argv[0] == "mcp-keywords":
+        keywords = mcp_keywords(Path(argv[1]), argv[2])
+        if keywords:
+            print(json.dumps(keywords, sort_keys=True))
         return 0
     if len(argv) == 4 and argv[0] == "instances-plan":
         for line in instances_plan(Path(argv[1]), Path(argv[2]), argv[3]):

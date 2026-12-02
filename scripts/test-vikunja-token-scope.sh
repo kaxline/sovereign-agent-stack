@@ -34,12 +34,14 @@ write_bearer_mcp_entry() { printf 'bearer:%s:%s:%s:%s:%s:%s:%s %s;' "${1:-defaul
 upsert_env() { printf 'env:%s:%s=%s;' "$(basename "$1" .env)" "$2" "$3" >> "$record"; }
 remove_env_key() { printf 'unenv:%s:%s;' "$(basename "$1" .env)" "$2" >> "$record"; }
 hermes_config_set() { printf 'set:%s:%s=%s;' "${1:-default}" "$2" "$3" >> "$record"; }
+write_mcp_search_keywords() { printf 'kw:%s:%s:%s;' "${1:-default}" "$2" "$3" >> "$record"; }
 pin_mcp_tools() { printf 'pin:%s:%s;' "${1:-default}" "$(shift 2; echo "$*")" >> "$record"; }
 drop_mcp_entries_for_url() { printf 'drop:%s:%s:%s;' "${1:-default}" "$2" "$3" >> "$record"; }
 got() { calls="$(cat "$record")"; : > "$record"; }
 
 unset VIKUNJA_MCP_URL VIKUNJA_MCP_TIMEOUT VIKUNJA_MCP_CONNECT_TIMEOUT
 URL="http://vikunja:3456/api/v2/mcp"
+KW='{"*": ["vikunja"], "*_create": ["add", "new"], "projects_*": ["list"]}'
 PIN_RO="tasks_list tasks_read projects_list"
 PIN_RW="tasks_list tasks_read tasks_create tasks_update projects_list projects_create"
 export VIKUNJA_MCP_TOKEN_RO=ro-token VIKUNJA_MCP_TOKEN_RW=rw-token
@@ -57,12 +59,12 @@ done
 
 export VIKUNJA_MCP_ENABLED=1
 run api-server; got
-[ "$calls" = "env:api-server:TODOS_KEY=ro-token;bearer:api-server:todos:${URL}:TODOS_KEY:60:30:Authorization Bearer;drop:api-server:todos:${URL};pin:api-server:${PIN_RO};" ] \
+[ "$calls" = "env:api-server:TODOS_KEY=ro-token;bearer:api-server:todos:${URL}:TODOS_KEY:60:30:Authorization Bearer;drop:api-server:todos:${URL};kw:api-server:todos:${KW};pin:api-server:${PIN_RO};" ] \
   || fail "api-server must get the read-only token and read pins ($calls)"
 for profile in browser ""; do
   run "$profile"; got
   p="${profile:-default}"
-  [ "$calls" = "env:${p}:TODOS_KEY=rw-token;bearer:${p}:todos:${URL}:TODOS_KEY:60:30:Authorization Bearer;drop:${p}:todos:${URL};pin:${p}:${PIN_RW};" ] \
+  [ "$calls" = "env:${p}:TODOS_KEY=rw-token;bearer:${p}:todos:${URL}:TODOS_KEY:60:30:Authorization Bearer;drop:${p}:todos:${URL};kw:${p}:todos:${KW};pin:${p}:${PIN_RW};" ] \
     || fail "${p} must get the read/write token and pins ($calls)"
 done
 

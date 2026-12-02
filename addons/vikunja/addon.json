@@ -85,6 +85,18 @@
       "projects_list",
       "projects_create"
     ],
+    "keywords": {
+      "*": [
+        "vikunja"
+      ],
+      "*_create": [
+        "add",
+        "new"
+      ],
+      "projects_*": [
+        "list"
+      ]
+    },
     "writeTools": [
       "labels_create",
       "labels_delete",

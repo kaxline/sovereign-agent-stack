@@ -82,6 +82,13 @@ except where noted:
   level `mcp.profiles` uses, and `ro` and `rw` must name different variables.
   The bootstrap writes no `tools.include` for the entry; `tools` and
   `writeTools` still decide the pins. Vikunja uses it.
+- `mcp.keywords`: on an entry without `instances`, a map from a tool-name
+  glob (`*`, `projects_*`) to a list of lowercase words. The bootstrap writes
+  it to `mcp_servers.<name>.search_keywords`, and `tool_search` adds the words
+  to each matching tool's search text (`patch-tool-search-keywords.py`), so a
+  query naming the product or a word people use for it finds tools whose
+  descriptions don't say it. Each glob must match one of `tools`. Vikunja uses
+  it.
 - `mcp.instances`: an `mcp` entry that registers one
   server per instance in the add-on's store, instead of one fixed server. It
   has no `service`, `path` or `name`. Its fields, besides the usual
