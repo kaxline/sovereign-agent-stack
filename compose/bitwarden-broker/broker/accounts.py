@@ -45,7 +45,6 @@ DEFAULT_REGION = "us"
 LOCAL_FILE = "local-account.json"
 # How a refusal names the local account's file: apart from an instance file of the same name.
 LOCAL_LABEL = f"broker/{LOCAL_FILE}"
-CAUSES = ("bad_file", "bad_slug", "missing_client_id")
 
 
 @dataclass(frozen=True)
@@ -61,7 +60,7 @@ class Account:
 
 
 class AccountError(ValueError):
-    """An account that is refused. ``cause`` is one of CAUSES; ``file`` the file name."""
+    """An account that is refused. ``cause`` is bad_file, bad_slug or missing_client_id; ``file`` the file name."""
 
     def __init__(self, file: str, cause: str, message: str):
         super().__init__(f"{file}: {message}")

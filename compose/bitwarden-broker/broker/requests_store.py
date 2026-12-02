@@ -30,7 +30,6 @@ MAX_PENDING = 10
 MAX_AGE_SECONDS = 7 * 86400
 MAX_REASON = 200
 RECENT_LIMIT = 20
-ERRORS = ("invalid_site", "too_many", "unknown_account", "invalid_reason")
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _FIELDS = {"request_id": str, "account": (str, type(None)), "site": str, "reason": str,
            "created": int, "status": str, "done_at": (int, type(None))}
