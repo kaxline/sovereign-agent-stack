@@ -946,9 +946,10 @@ services:
   #          5007) and ACTUAL_MCP_RW_PORT (default 5008). Each answers 401
   #          unless the request has Authorization: Bearer <token>, the content
   #          of <data root>/addons/actual/share/ro.token or rw.token (written
-  #          by the add-on's prepare hook; a missing file mounts as a
-  #          directory and the front fails to start), and forwards the rest to
-  #          its server. The servers themselves stay without auth.
+  #          by the add-on's prepare hook and by budget.sh ensure; the folder
+  #          is mounted whole, read-only, so a missing token is an error line
+  #          from the front and not a directory Docker makes), and forwards
+  #          the rest to its server. The servers themselves stay without auth.
   # Data:    ACTUAL_DATA_DIR (default ./data/actual/server) on the server; each
   #          MCP container keeps a full copy of the budget in its cache volume
   # Credentials: each connected budget's session token and encryption
@@ -1032,11 +1033,11 @@ services:
       context: ./compose/actual-mcp
     restart: unless-stopped
     entrypoint: ["node", "build/launcher/front.js"]
-    command: ["--upstream", "http://actual-mcp-ro:3000", "--token-file", "/run/share/token"]
+    command: ["--upstream", "http://actual-mcp-ro:3000", "--token-file", "/run/share/ro.token"]
     ports:
       - "127.0.0.1:${ACTUAL_MCP_RO_PORT:-5007}:3000"
     volumes:
-      - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/share/ro.token:/run/share/token:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/share:/run/share:ro
     networks: [budget]
     # required: false so the file loads with budget-share active alone; the
     # add-on turns on budget as well.
@@ -1060,11 +1061,11 @@ services:
       context: ./compose/actual-mcp
     restart: unless-stopped
     entrypoint: ["node", "build/launcher/front.js"]
-    command: ["--upstream", "http://actual-mcp-rw:3000", "--token-file", "/run/share/token"]
+    command: ["--upstream", "http://actual-mcp-rw:3000", "--token-file", "/run/share/rw.token"]
     ports:
       - "127.0.0.1:${ACTUAL_MCP_RW_PORT:-5008}:3000"
     volumes:
-      - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/share/rw.token:/run/share/token:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/share:/run/share:ro
     networks: [budget]
     # required: false so the file loads with budget-share active alone; the
     # add-on turns on budget as well.

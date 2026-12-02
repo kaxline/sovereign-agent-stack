@@ -46,7 +46,7 @@ twice: `actual-mcp-rw` with `--sse --enable-write` and `actual-mcp-ro` with `--s
   unknown-session 400 from a child goes out as 404. Tests in `src/launcher/*.test.ts`.
 - `src/launcher/front.ts` (local addition): `build/launcher/front.js`, the entry point of the
   `actual-mcp-ro-share` and `actual-mcp-rw-share` services. It answers 401 unless the request
-  carries `Authorization: Bearer <token>` (token read from `--token-file`, compared in constant
+  carries `Authorization: Bearer <token>` (scheme name case-insensitive, token read from `--token-file`, compared in constant
   time) and forwards everything else to `--upstream` through `proxy.ts`, without the
   Authorization header. `proxy.ts` exports `forward` and `sendText` for it.
 - `src/launcher/rows.ts`: with `--enable-write`, a row is also served when its stack field

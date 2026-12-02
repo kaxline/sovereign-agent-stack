@@ -2269,7 +2269,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ac_inst("bound", bind={"default": "rw", "browser": "rw"})
     ac_inst("bound-ro", bind={"default": "ro"})
     (st / "share" / "ro.token").write_text("fake-ro-token")
-    env = {"ACTUAL_MCP_ENABLED": "1"}
+    env = {"ACTUAL_MCP_ENABLED": "1", "ACTUAL_HOST_PORTS_ENABLED": "1"}
     pub = {"actual-mcp-ro-share": {3000: 5007}, "actual-mcp-ro": {}, "actual-mcp-rw": {}}
     av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
     check("actual: every instance is listed", sorted(av) == ["bound", "bound-ro", "plain", "shared"], str(sorted(av)))
@@ -2301,6 +2301,22 @@ with tempfile.TemporaryDirectory() as tmp:
           av["shared"]["levels"] == {"ro": True, "rw": True} and av["plain"]["levels"] == {"ro": True, "rw": False},
           str({s: av[s]["levels"] for s in av}))
     check("actual: instances_view never holds a token value", "fake-" not in json.dumps(av))
+    # `docker compose --profile '*' config` publishes the fronts whatever the
+    # gate says, so the gate flag decides whether a level is reachable.
+    off_env = {"ACTUAL_MCP_ENABLED": "1", "ACTUAL_HOST_PORTS_ENABLED": "0"}
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, off_env)}
+    check("actual: gate 0 nulls both URLs although the fronts are published",
+          all(v["urls"] == {"ro": None, "rw": None} and v["url"] is None for v in av.values()),
+          str({s: av[s]["urls"] for s in av}))
+    check("actual: gate 0 turns every level off although token files exist",
+          all(v["levels"] == {"ro": False, "rw": False} for v in av.values()),
+          str({s: av[s]["levels"] for s in av}))
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, {"ACTUAL_MCP_ENABLED": "1"})}
+    check("actual: an unset gate counts as off", av["plain"]["urls"]["ro"] is None, str(av["plain"]))
+    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    check("actual: gate 1 gives the URLs and levels back",
+          av["shared"]["urls"]["rw"] == "http://127.0.0.1:5008/shared/mcp" and av["shared"]["levels"]["rw"] is True,
+          str(av["shared"]))
     nolisten = copy.deepcopy(ACTUAL_M)
     nolisten["share"].pop("listen")
     addons2 = Path(tmp) / "addons-src"

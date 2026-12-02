@@ -186,4 +186,34 @@ for err in errors:
 raise SystemExit(1 if errors else 0)
 EOF
 
+# The host-facing fronts (budget-share) mount the share folder read-only, not
+# the token files: a missing file bind-mounted by Docker becomes a directory.
+compose_config core,budget,budget-share > "${tmp}/share.json" \
+  || fail "docker compose config with core,budget,budget-share"
+python3 - "${tmp}/share.json" <<'EOF2'
+import json, sys
+
+services = json.load(open(sys.argv[1])).get("services") or {}
+errors = []
+for name, level in (("actual-mcp-ro-share", "ro"), ("actual-mcp-rw-share", "rw")):
+    svc = services.get(name)
+    if svc is None:
+        errors.append(f"{name} is not defined with budget-share")
+        continue
+    vols = svc.get("volumes") or []
+    if len(vols) != 1 or vols[0].get("type") != "bind" or vols[0].get("target") != "/run/share" \
+            or not vols[0].get("read_only") \
+            or not str(vols[0].get("source", "")).endswith("/data/addons/actual/share"):
+        errors.append(f"{name} must mount <data root>/addons/actual/share read-only at /run/share ({vols})")
+    cmd = svc.get("command") or []
+    if cmd[-2:] != ["--token-file", f"/run/share/{level}.token"]:
+        errors.append(f"{name} command is {cmd}, want --token-file /run/share/{level}.token")
+    ports = svc.get("ports") or []
+    if len(ports) != 1 or ports[0].get("host_ip") != "127.0.0.1":
+        errors.append(f"{name} must publish one port on 127.0.0.1 ({ports})")
+for err in errors:
+    print(f"FAIL {err}", file=sys.stderr)
+raise SystemExit(1 if errors else 0)
+EOF2
+
 printf 'OK Actual Budget compose profiles\n'

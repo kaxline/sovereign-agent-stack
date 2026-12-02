@@ -1869,6 +1869,12 @@ cat > "${tmp}/compose-actual.json" << 'JSON'
   "actual-mcp-ro": {"image": "x"}, "actual-mcp-rw": {"image": "x"}}}
 JSON
 export COMPOSE_CONFIG_FILE="${tmp}/compose-actual.json"
+# The copied .env may already have ACTUAL_* lines and the first line for a
+# name wins, so the lines are rewritten rather than appended to.
+set_actual_env() { # ACTUAL_HOST_PORTS_ENABLED value
+  sed -i.bak -e "s/^ACTUAL_HOST_PORTS_ENABLED=.*/ACTUAL_HOST_PORTS_ENABLED=$1/" -e 's/^ACTUAL_MCP_ENABLED=.*/ACTUAL_MCP_ENABLED=1/' "${root}/.env" && rm -f "${root}/.env.bak"
+}
+set_actual_env 1
 addon_json instances actual --json
 expect_rc "instances actual --json" 0
 r=0; python3 -c 'import json,sys
@@ -1892,9 +1898,6 @@ for l in open(sys.argv[1]).read().splitlines():
 # for an add-on without share.listen; token files are named, never read. The
 # copied .env already has ACTUAL_* lines, and the first line for a name wins,
 # so the lines are rewritten rather than appended to.
-set_actual_env() { # ACTUAL_HOST_PORTS_ENABLED value
-  sed -i.bak -e "s/^ACTUAL_HOST_PORTS_ENABLED=.*/ACTUAL_HOST_PORTS_ENABLED=$1/" -e 's/^ACTUAL_MCP_ENABLED=.*/ACTUAL_MCP_ENABLED=1/' "${root}/.env" && rm -f "${root}/.env.bak"
-}
 set_actual_env 1
 addon_json list --json
 expect_rc "list --json with Actual's host ports on" 0
@@ -1913,6 +1916,14 @@ r=0; python3 -c 'import json,sys
 a = {x["shortId"]: x for x in json.load(open(sys.argv[1]))}
 sys.exit(0 if "hostPorts" in a["actual"] and a["actual"]["hostPorts"] is None else 1)' "$out" || r=1
 check "list --json gives hostPorts null while ACTUAL_HOST_PORTS_ENABLED is 0" "$r"
+# The compose config still publishes the fronts (--profile '*'), but with the
+# gate at 0 nothing serves those ports.
+addon_json instances actual --json
+r=0; python3 -c 'import json,sys
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()]
+sys.exit(0 if rows and all(d["url"] is None and d["urls"] == {"ro": None, "rw": None}
+                           and d["levels"] == {"ro": False, "rw": False} for d in rows) else 1)' "$out" || r=1
+check "instances actual --json gives null URLs and no levels while the gate is 0" "$r"
 set_actual_env 1
 
 sec_run() {

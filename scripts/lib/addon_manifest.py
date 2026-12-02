@@ -2129,7 +2129,8 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
             bound = (values["bind"].get("default") if isinstance(values.get("bind"), dict)
                      else mcp["profiles"].get("default"))
             own = "rw" if bound == "rw" and access != "read" else "ro"
-            urls = {lv: _level_url(inst["url"], values, schema, lv, slug, published, manifest, listen)
+            urls = {lv: (_level_url(inst["url"], values, schema, lv, slug, published, manifest, listen)
+                         if _listener_on(manifest, listen, lv, environ) else None)
                     for lv in ("ro", "rw")}
             if listen and not served_rw:
                 urls["rw"] = None
@@ -2139,6 +2140,7 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
         if share_auth:
             header, scheme = share_auth["header"], share_auth["scheme"]
             levels = {lv: (store / share_auth["tokens"][lv]).is_file() and (lv == "ro" or served_rw)
+                      and _listener_on(manifest, listen, lv, environ)
                       for lv in ("ro", "rw")}
         else:
             header, scheme = fields[10], fields[11]
@@ -2162,6 +2164,18 @@ def rw_served(values: dict, profiles: dict) -> bool:
         return True
     bind = values.get("bind") if isinstance(values.get("bind"), dict) else profiles
     return "rw" in bind.values()
+
+
+def _listener_on(manifest, listen, level, environ) -> bool:
+    """False when LEVEL's `share.listen` service is gated and its gate flag is
+    off in ENVIRON (the real environment, as host_ports_view reads it: the
+    add-on's own flag doesn't matter). A level with no listener is on."""
+    key = (listen or {}).get(level)
+    if key is None:
+        return True
+    when = manifest["services"][key].get("when")
+    gate = when.get("gate") if isinstance(when, dict) else None
+    return not gate or truthy(environ.get(gate))
 
 
 def _level_url(template, values, schema, level, slug, published, manifest, listen) -> str | None:

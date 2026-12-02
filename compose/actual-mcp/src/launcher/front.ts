@@ -30,10 +30,13 @@ export function readToken(file: string): string {
   return token;
 }
 
-/** True when the header is exactly `Bearer <token>`. Compares in constant time. */
+/**
+ * True when the header is `Bearer <token>`. The scheme name is case-insensitive
+ * (RFC 6750); the token must match exactly. Compares in constant time.
+ */
 export function bearerMatches(header: string | undefined, token: string): boolean {
   const prefix = 'Bearer ';
-  if (header === undefined || !header.startsWith(prefix)) return false;
+  if (header === undefined || header.slice(0, prefix.length).toLowerCase() !== 'bearer ') return false;
   const given = Buffer.from(header.slice(prefix.length));
   const expected = Buffer.from(token);
   // Reason: timingSafeEqual throws on unequal lengths, so a length mismatch is a plain reject.
