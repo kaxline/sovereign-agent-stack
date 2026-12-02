@@ -98,7 +98,11 @@ toolset is kept out by listing it in `known_plugin_toolsets.cron`. The list the
 bootstrap wrote is recorded in `.mail-cron-toolsets.json` beside `config.yaml`.
 An add-on whose MCP entries come from instances is matched by each instance's
 name and URL, and a URL without placeholders (CalDAV's `caldav-mcp`) is fenced
-for any entry at it.
+for any entry at it. A client's entry may carry `cron_fence`: `fenced` keeps it
+out whatever its address, and `allowed` keeps it in at the address of an
+add-on with `permissions.cronClientAllow`. `allowed` is refused, with a log
+line, at mail and Messages addresses, on entries the stack registers and at
+other add-ons; any other value fences the entry.
 
 The list names the servers present when the fence ran. A client that adds or
 removes servers in a profile's `mcp_servers` runs `scripts/cron-fence.sh

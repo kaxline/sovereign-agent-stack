@@ -132,6 +132,7 @@ scripts/test-profile-ownership.sh               ci
 scripts/test-project-brief-prefill.py           ci
 scripts/test-project-index-refresh.sh           ci
 scripts/test-project-sources.py                 ci
+scripts/test-python-names.sh                    ci
 scripts/test-reasoning-promotion-gate.py        image
 scripts/test-reset-neo4j-password.sh            ci
 scripts/test-root-add.py                        ci
@@ -170,6 +171,7 @@ scripts/test-twenty-secrets.sh                  ci
 scripts/test-upgrade-sh.sh                      ci
 scripts/test-vault-capture-secret.py            ci image
 scripts/test-vault-create-login.py              ci image
+scripts/test-vault-prompt-gateway.py            ci image
 scripts/test-vault-sh.sh                        ci
 scripts/test-vikunja-token-scope.sh             ci
 scripts/test-vikunja-tokens.py                  ci

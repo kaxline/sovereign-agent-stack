@@ -10,6 +10,26 @@ the stack under another app.
 
 ### Changes
 
+- An `mcp_servers` entry a client writes may carry `cron_fence`. `fenced`
+  keeps the server out of cron jobs without their own `enabled_toolsets`,
+  whatever its address, while chats keep it. `allowed` puts an entry at a
+  fenced add-on's address into those jobs when the add-on sets the new
+  `permissions.cronClientAllow`; CalDAV does, so a client can let one
+  calendar into one agent's scheduled jobs. `allowed` is refused, with a log
+  line, at mail and Messages addresses, on entries the stack registers and
+  at other add-ons; any other value fences the server. It applies at the next
+  bootstrap run or `scripts/cron-fence.sh`. Entries without the key behave as
+  before. See "Servers you add and cron jobs" in docs/extending.md.
+
+- `browser_vault` `create_login` and `capture_secret` now reach a client
+  that sends `prompt.submit` on the dashboard socket (`/api/ws`), such as
+  Boundary: the client gets the `vault.create_login` and
+  `vault.capture_secret` server requests. Before, both returned
+  `prompt_unavailable` in those chats, because the stack installed its
+  prompts only on the session authority's turns. A `prompt_unavailable` now
+  logs one line naming the check that refused (`no_slot`,
+  `no_user_can_answer` or `no_callback`) with the session id and platform.
+
 - `patch-history-budget.py` now installs `gateway_overlay_kit.py` beside
   `history_budget_hook.py`, as the client context, turn speaker and gateway
   liveness patches already do. An app with its own compose file that runs the
