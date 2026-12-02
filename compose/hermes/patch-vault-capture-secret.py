@@ -7,6 +7,8 @@
 - gateway/session_vault_prompt.py: a local viewer's turn also installs the stack's vault prompts
   (vault_prompt_slot.py, an edit shared with patch-vault-create-login.py); capture_secret's sends the
   ``vault.capture_secret`` server request.
+- tui_gateway/agent_callbacks.py: so does a turn the dashboard socket runs itself (Boundary's chats),
+  where ``_wire_callbacks`` sets upstream's vault prompts (shared edit too).
 - tui_gateway/methods_vault.py: ``vault.take {id}`` returns a capture made for the viewer once and
   deletes it.
 - tui_gateway/contracts: the request's and the method's contracts.
@@ -20,13 +22,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from overlay_patch import ROOT as HERMES, FileEdit, edit_files, install
-from vault_prompt_slot import PROMPT_SCOPE_EDITS, PROMPT_SCOPE_MARKER
+from vault_prompt_slot import PROMPT_SCOPE_EDITS, PROMPT_SCOPE_MARKER, SIDECAR_EDITS, SIDECAR_MARKER
 
 TAG = "[patch-vault-capture-secret]"
 HELPER_SRC = Path("/bootstrap/vault_capture_secret.py")
 HELPER_DST = HERMES / "tools" / "vault_capture_secret.py"
 VAULT_TOOL = HERMES / "tools" / "browser_vault_tool.py"
 PROMPT_SCOPE = HERMES / "gateway" / "session_vault_prompt.py"
+AGENT_CALLBACKS = HERMES / "tui_gateway" / "agent_callbacks.py"
 SLOT_SRC = Path("/bootstrap/vault_prompt_slot.py")
 SLOT_DST = HERMES / "tools" / "vault_prompt_slot.py"
 METHODS = HERMES / "tui_gateway" / "methods_vault.py"
@@ -129,6 +132,8 @@ def main() -> None:
         FileEdit(VAULT_TOOL, [(OLD_REGISTER, NEW_REGISTER), (OLD_DISPATCH, NEW_DISPATCH)],
                  label="capture_secret schema and dispatch"),
         FileEdit(PROMPT_SCOPE, PROMPT_SCOPE_EDITS, label="vault prompt slots", marker=PROMPT_SCOPE_MARKER),
+        FileEdit(AGENT_CALLBACKS, SIDECAR_EDITS, label="vault prompt slots (sidecar)",
+                 marker=SIDECAR_MARKER),
         FileEdit(METHODS, [], label="vault.take method", append=TAKE_METHOD,
                  requires=["@method(\"vault.remove\")", "_profile_scoped"]),
         FileEdit(REQUEST_CONTRACTS, [], label="capture_secret request contract", append=REQUEST_CONTRACT,
