@@ -303,7 +303,7 @@ update_opencode
 if [[ "$RESTART" -eq 1 ]]; then
   log "Recreating services (docker compose up -d)…"
   docker compose up -d
-  if docker compose ps hermes -q 2>/dev/null | grep -q .; then
+  if svc_running hermes; then
     log "Restarting Hermes…"
     docker compose restart hermes
   fi

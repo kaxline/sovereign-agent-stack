@@ -191,15 +191,8 @@ done
 # wait_service_healthy (AS-0039, AS-0110, AS-0157). The pattern catches a
 # container-id test, a ps piped to grep -q and a State.Health.Status read;
 # a container-id lookup for exec does not match. svc_check_baseline holds
-# "FILE COUNT" for copies still waiting for the sweep; a file may not go over
-# its count, and the list should only shrink.
-svc_check_baseline="Makefile 2
-scripts/crm.sh 1
-scripts/doctor.sh 1
-scripts/lib/doctor-actual.sh 2
-scripts/model-use.sh 1
-scripts/reset-neo4j-password.sh 1
-scripts/vault.sh 1"
+# "FILE COUNT" lines for copies waiting for a sweep; keep it empty.
+svc_check_baseline=""
 # shellcheck disable=SC2016  # a regex: $ and {} match those characters
 svc_check_re='-[nz] "\$\$?\((docker compose|compose_with_profile [a-z-]+) ps |ps (--status running )?(-q )?[a-z$"{}-]+ [^|]*\| *grep -q|ps -q --status running [a-z]|State\.Health\.Status'
 svc_checks="$(cd "$ROOT" && git ls-files 'scripts/*.sh' 'scripts/lib/*.sh' Makefile \

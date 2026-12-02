@@ -248,7 +248,7 @@ for k in sys.argv[1:]:
 
 broker_running() {
   command -v docker >/dev/null 2>&1 || return 1
-  compose_with_profile bitwarden ps --status running -q bitwarden-broker 2>/dev/null | grep -q .
+  svc_running bitwarden-broker bitwarden
 }
 
 require_broker() {

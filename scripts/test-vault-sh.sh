@@ -37,6 +37,10 @@ case " $* " in
   *" --entrypoint "* | *" exec -T bitwarden-broker sh "*) echo "stub: container file access" >> "$STUB/log"; exit 1 ;;
   *" info "*) exit 0 ;;
   *" ps "*bitwarden-broker*) [ -f "$STUB/broker-running" ] && echo cid-broker; exit 0 ;;
+  *" --profile bitwarden ps --status running --services "*)
+    [ -f "$STUB/broker-running" ] && echo bitwarden-broker
+    [ -f "$STUB/hermes-running" ] && echo hermes
+    exit 0 ;;
   *" ps --status running --services "*) [ -f "$STUB/hermes-running" ] && echo hermes; exit 0 ;;
   *" ps "*" hermes "*) [ -f "$STUB/hermes-running" ] && echo cid-hermes; exit 0 ;;
   *" exec -T hermes "*) cat > /dev/null; cat "$STUB/reload-out" 2>/dev/null; exit "$(rc_of reload)" ;;
