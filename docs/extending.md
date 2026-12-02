@@ -775,7 +775,7 @@ upgrades.
   "version": "v0.3.17",
   "images": {"hermes_agent": "v0.23.2", "hermes_webui": "0.52.702"},
   "project": "boundary-assistant",
-  "host": {"os": "linux", "arch": "x86_64"},
+  "host": {"os": "linux", "arch": "x86_64", "engine_kind": "docker-engine"},
   "engine": true,
   "services": [
     {"name": "hermes", "state": "running", "health": "healthy",
@@ -791,6 +791,16 @@ services `COMPOSE_PROFILES` enables. `state` is `running`, `stopped`,
 engine doesn't answer, which also sets `engine` to false. A running service's
 ports are the ones the engine published; a stopped one's come from the compose
 config. `health` appears when the service has a healthcheck and is running.
+
+`host.engine_kind` names the container engine: `docker-desktop` (its
+`docker info` OperatingSystem is Docker Desktop), `docker-engine` (any other
+Docker server), `podman-machine`, `podman-rootful` or `podman-rootless`, or
+`unknown` when the engine is down or can't be identified. Podman counts when
+`docker` is Podman's shim or the Docker CLI talks to a Podman socket; then
+`podman info` decides. A remote Podman service (`host.serviceIsRemote`), or
+Podman on macOS, is `podman-machine`; otherwise `host.security.rootless`
+picks between the other two. The Docker CLI on a Podman socket with no
+`podman` command on Linux reports `unknown`.
 
 The script reads no secrets and changes nothing. It needs the compose CLI but
 not a running stack, the Hermes image or a host `python3`. It builds the JSON

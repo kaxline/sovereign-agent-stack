@@ -10,6 +10,12 @@ the stack under another app.
 
 ### Changes
 
+- `scripts/status.sh --json` reports the container engine as
+  `host.engine_kind`: `docker-desktop`, `docker-engine`, `podman-machine`,
+  `podman-rootful`, `podman-rootless`, or `unknown` when the engine is down
+  or can't be identified. See "Stack status" in
+  [docs/extending.md](docs/extending.md).
+
 - `browser_vault` `create_login` and `capture_secret` now reach a client
   that sends `prompt.submit` on the dashboard socket (`/api/ws`), such as
   Boundary: the client gets the `vault.create_login` and
