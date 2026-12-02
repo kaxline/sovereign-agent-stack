@@ -82,7 +82,8 @@
       "tasks_read",
       "tasks_create",
       "tasks_update",
-      "projects_list"
+      "projects_list",
+      "projects_create"
     ],
     "writeTools": [
       "labels_create",
