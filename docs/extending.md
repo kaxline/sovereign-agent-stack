@@ -699,8 +699,42 @@ bad arguments and 3 when the profile has no `config.yaml`. Hermes rereads
 A server at the address of a fenced add-on is fenced under any name: an entry
 at `http://caldav-mcp:8080/mcp` stays out of cron like the stack's own
 `caldav-<slug>` entries. Your own servers are not fenced, since the stack can't
-tell what they reach. Leave them off a profile whose cron jobs shouldn't have
-them.
+tell what they reach.
+
+To change that for one entry, set `cron_fence` on it:
+
+```yaml
+mcp_servers:
+  calendar-mac:
+    url: http://host.docker.internal:7790/mcp
+    cron_fence: fenced      # out of cron jobs, kept in chats
+  calendar-personal:
+    url: http://caldav-mcp:8080/mcp
+    cron_fence: allowed     # in cron jobs, although CalDAV is fenced
+```
+
+| `cron_fence` | Cron jobs without their own `enabled_toolsets` |
+|---|---|
+| absent | follow the fence |
+| `fenced` | don't get the server, whatever its address |
+| `allowed` | get the server at the address of an add-on that sets `permissions.cronClientAllow` (only CalDAV does) |
+| anything else | don't get the server |
+
+The stack refuses `allowed`, and the server stays out of cron, for an entry at
+a mail, drafts or Messages address, an entry the stack registers itself (such
+as `caldav-<slug>`), and an entry at the address of an add-on without
+`permissions.cronClientAllow`. The bootstrap's log, and the output of
+`scripts/cron-fence.sh`, has a line for each refusal and each unknown value:
+
+```text
+WARNING: cron_fence: allowed refused for inbox on research: it is at a mail or Messages address; it stays out of cron
+```
+
+The setting takes effect when the fence runs, so run `scripts/cron-fence.sh`
+after setting or removing it. On a `platform_toolsets.cron` list you wrote by
+hand, `fenced` takes the server off it and `allowed` adds nothing. Hermes
+accepts the key; editing the entry through Hermes's dashboard or `hermes mcp`
+replaces the whole entry, and the setting with it.
 
 A job can name servers in its own `enabled_toolsets` instead. It then gets
 only the servers it names, fenced ones included, and the fence doesn't apply to
@@ -775,7 +809,7 @@ upgrades.
   "version": "v0.3.17",
   "images": {"hermes_agent": "v0.23.2", "hermes_webui": "0.52.702"},
   "project": "boundary-assistant",
-  "host": {"os": "linux", "arch": "x86_64"},
+  "host": {"os": "linux", "arch": "x86_64", "engine_kind": "docker-engine"},
   "engine": true,
   "services": [
     {"name": "hermes", "state": "running", "health": "healthy",
@@ -791,6 +825,16 @@ services `COMPOSE_PROFILES` enables. `state` is `running`, `stopped`,
 engine doesn't answer, which also sets `engine` to false. A running service's
 ports are the ones the engine published; a stopped one's come from the compose
 config. `health` appears when the service has a healthcheck and is running.
+
+`host.engine_kind` names the container engine: `docker-desktop` (its
+`docker info` OperatingSystem is Docker Desktop), `docker-engine` (any other
+Docker server), `podman-machine`, `podman-rootful` or `podman-rootless`, or
+`unknown` when the engine is down or can't be identified. Podman counts when
+`docker` is Podman's shim or the Docker CLI talks to a Podman socket; then
+`podman info` decides. A remote Podman service (`host.serviceIsRemote`), or
+Podman on macOS, is `podman-machine`; otherwise `host.security.rootless`
+picks between the other two. The Docker CLI on a Podman socket with no
+`podman` command on Linux reports `unknown`.
 
 The script reads no secrets and changes nothing. It needs the compose CLI but
 not a running stack, the Hermes image or a host `python3`. It builds the JSON

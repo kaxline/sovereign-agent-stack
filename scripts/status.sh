@@ -6,6 +6,8 @@
 # Read-only, and it works with the stack stopped. It needs the compose CLI;
 # with the container engine down, every service's state is "unknown" and
 # "engine" is false. Services are the ones COMPOSE_PROFILES enables.
+# host.engine_kind names the engine (scripts/lib/engine.sh), or "unknown" when
+# it is down.
 #
 # A running service's ports are what the engine published; a stopped one's come
 # from the compose config.
@@ -27,6 +29,8 @@ cd "$ROOT"
 source "${ROOT}/scripts/lib/env.sh"
 # shellcheck source=lib/python.sh
 source "${ROOT}/scripts/lib/python.sh"
+# shellcheck source=lib/engine.sh
+source "${ROOT}/scripts/lib/engine.sh"
 
 JSON=0
 while [[ $# -gt 0 ]]; do
@@ -56,6 +60,8 @@ fi
 
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"
 arch="$(uname -m)"
+kind=unknown
+[[ "$engine" == false ]] || kind="$(engine_kind)"
 agent="$(env_get HERMES_AGENT_IMAGE_TAG "$(compose_image_default HERMES_AGENT_IMAGE_TAG)")"
 webui="$(env_get HERMES_WEBUI_IMAGE_TAG "$(compose_image_default HERMES_WEBUI_IMAGE_TAG)")"
 version="$(stack_version)"
@@ -73,7 +79,7 @@ fi
 if [[ "$runner" == awk ]]; then
   printf '%s\n' "$config" \
     | STATUS_VERSION="$version" STATUS_HERMES_AGENT="$agent" STATUS_HERMES_WEBUI="$webui" \
-      STATUS_OS="$os" STATUS_ARCH="$arch" STATUS_ENGINE="$engine" \
+      STATUS_OS="$os" STATUS_ARCH="$arch" STATUS_ENGINE_KIND="$kind" STATUS_ENGINE="$engine" \
       LC_ALL=C awk -f scripts/lib/stack_status.awk
   exit
 fi
@@ -83,5 +89,5 @@ engine_args=()
 if [[ "$runner" == host ]]; then STACK_PYTHON=host; else STACK_PYTHON=''; fi
 printf '%s\n%s\n%s\n' "$config" "---compose-ps---" "$ps_out" \
   | stack_python scripts/lib/stack_status.py --version "$version" \
-    --hermes-agent "$agent" --hermes-webui "$webui" --os "$os" --arch "$arch" \
+    --hermes-agent "$agent" --hermes-webui "$webui" --os "$os" --arch "$arch" --engine-kind "$kind" \
     ${engine_args[@]+"${engine_args[@]}"}

@@ -1,0 +1,297 @@
+[
+ {
+  "name": "do_action",
+  "description": "Invoke an action discovered via find_action. Arguments must match its input_schema.",
+  "params": [
+   "action",
+   "arguments"
+  ]
+ },
+ {
+  "name": "filter_syntax",
+  "description": "Reference for the filter query syntax used by task list, project view and saved filter tools: fields, operators, date math and examples.",
+  "params": []
+ },
+ {
+  "name": "find_action",
+  "description": "Discover additional Vikunja actions for: project_views, projects, tasks. Returns only actions your token authorizes; pass action or resource for full input schemas. Call with no arguments to list all action names. Invoke them with do_action.",
+  "params": [
+   "action",
+   "resource"
+  ]
+ },
+ {
+  "name": "labels_create",
+  "description": "Create a label. Creates a label; the authenticated user becomes its owner. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "description",
+   "format",
+   "hex_color",
+   "title"
+  ]
+ },
+ {
+  "name": "labels_delete",
+  "description": "Delete a label. Deletes a label. Only the owner may delete it.",
+  "params": [
+   "id"
+  ]
+ },
+ {
+  "name": "labels_list",
+  "description": "List labels. Returns the labels visible to the authenticated user \u2014 their own plus any used on tasks they can access. Not a global list. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "fields",
+   "format",
+   "page",
+   "per_page",
+   "q"
+  ]
+ },
+ {
+  "name": "labels_read",
+  "description": "Get a label. Returns a single label. Sends an ETag; pass it as If-None-Match on a later read to get a 304 Not Modified. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "fields",
+   "format",
+   "id"
+  ]
+ },
+ {
+  "name": "labels_update",
+  "description": "Update a label. Replaces all of a label's fields \u2014 only the owner may update it. Use PATCH for a partial update. Only fields present in the arguments are changed. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "description",
+   "format",
+   "hex_color",
+   "id",
+   "title"
+  ]
+ },
+ {
+  "name": "projects_create",
+  "description": "Create a project. Creates a project; the authenticated user becomes its owner. When parent_project_id is set, the caller needs write access to that parent. Default views and a backlog bucket are created automatically. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "description",
+   "format",
+   "hex_color",
+   "identifier",
+   "is_archived",
+   "is_favorite",
+   "parent_project_id",
+   "position",
+   "title"
+  ]
+ },
+ {
+  "name": "projects_delete",
+  "description": "Delete a project. Moves a project and all its sub-projects to the trash. Only project admins may delete it. It can be restored for 30 days before it is deleted permanently with its tasks, views and buckets.",
+  "params": [
+   "id"
+  ]
+ },
+ {
+  "name": "projects_list",
+  "description": "List projects. Returns the projects the authenticated user has access to (owned plus shared, with child projects of accessible parents), paginated. Archived projects are excluded unless is_archived=true. Pass expand=permissions to include each project's max_permission for the caller. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "expand",
+   "fields",
+   "format",
+   "is_archived",
+   "page",
+   "per_page",
+   "q"
+  ]
+ },
+ {
+  "name": "projects_read",
+  "description": "Get a project. Returns a single project the caller can read, including its views, the caller's favorite/subscription state and the caller's max_permission. Resolves the Favorites pseudo-project and saved-filter-backed projects. Served fresh on every call (no conditional/ETag) because the response carries user-scoped state that changes without bumping the project's updated timestamp. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "fields",
+   "format",
+   "id"
+  ]
+ },
+ {
+  "name": "projects_update",
+  "description": "Update a project. Replaces a project's fields. Requires write access (admin to reparent or delete). Use PATCH for a partial update. Only fields present in the arguments are changed. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "description",
+   "format",
+   "hex_color",
+   "id",
+   "identifier",
+   "is_archived",
+   "is_favorite",
+   "parent_project_id",
+   "position",
+   "title"
+  ]
+ },
+ {
+  "name": "task_assignees_create",
+  "description": "Assign a user to a task. Assigns a user to the given task. The parent task is taken from the URL; the assignee is named by user_id in the body. The assignee must have access to the task's project, and the caller needs write access to the task.",
+  "params": [
+   "task",
+   "user_id"
+  ]
+ },
+ {
+  "name": "task_assignees_delete",
+  "description": "Remove an assignee from a task. Un-assigns a user from the given task, identified by their user id in the path. Requires write access to the task.",
+  "params": [
+   "task",
+   "user"
+  ]
+ },
+ {
+  "name": "task_assignees_list",
+  "description": "List the assignees of a task. Returns the users assigned to the given task, paginated. Requires read access to the task. Pass q to filter assignees by username.",
+  "params": [
+   "fields",
+   "page",
+   "per_page",
+   "q",
+   "task"
+  ]
+ },
+ {
+  "name": "task_comments_create",
+  "description": "Create a comment on a task. Adds a comment to the given task. The parent task is taken from the URL, not the body, and the author is the authenticated user. Requires write access to the task. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "comment",
+   "format",
+   "task"
+  ]
+ },
+ {
+  "name": "task_comments_delete",
+  "description": "Delete a comment of a task. Deletes a comment of a task. The comment must belong to the task in the path, and only its author may delete it.",
+  "params": [
+   "commentid",
+   "task"
+  ]
+ },
+ {
+  "name": "task_comments_list",
+  "description": "List the comments of a task. Returns the comments of the given task, paginated. Requires read access to the task. Pass order_by=desc to sort newest-first (default is oldest-first). Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "fields",
+   "format",
+   "order_by",
+   "page",
+   "per_page",
+   "q",
+   "task"
+  ]
+ },
+ {
+  "name": "task_comments_read",
+  "description": "Get a single comment of a task. Returns one comment of a task. The comment must belong to the task in the path. Sends an ETag; pass it as If-None-Match on a later read to get a 304 Not Modified. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "commentid",
+   "fields",
+   "format",
+   "task"
+  ]
+ },
+ {
+  "name": "task_comments_update",
+  "description": "Update a comment of a task. Replaces a comment's text. The comment must belong to the task in the path, and only its author may update it. Use PATCH for a partial update. Only fields present in the arguments are changed. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "comment",
+   "commentid",
+   "format",
+   "task"
+  ]
+ },
+ {
+  "name": "tasks_create",
+  "description": "Create a task. Creates a task in the project from the URL. The authenticated user needs write access to that project and becomes the task's creator. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "bucket_id",
+   "cover_image_attachment_id",
+   "description",
+   "done",
+   "due_date",
+   "end_date",
+   "format",
+   "hex_color",
+   "is_favorite",
+   "percent_done",
+   "priority",
+   "project",
+   "reminders",
+   "repeat_after",
+   "repeat_mode",
+   "start_date",
+   "title"
+  ]
+ },
+ {
+  "name": "tasks_delete",
+  "description": "Delete a task. Moves a task to the trash. Requires write access to its project. Trashed tasks can be restored for 30 days before they are deleted permanently.",
+  "params": [
+   "task"
+  ]
+ },
+ {
+  "name": "tasks_list",
+  "description": "List tasks across all projects. Returns the tasks the authenticated user can see across every project they have access to, paginated and flat. Filtering, sorting and search apply to every variant. See https://vikunja.io/docs/filters for the filter language. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "expand",
+   "fields",
+   "filter",
+   "filter_include_nulls",
+   "filter_timezone",
+   "format",
+   "order_by",
+   "page",
+   "per_page",
+   "q",
+   "sort_by"
+  ]
+ },
+ {
+  "name": "tasks_read",
+  "description": "Get a task. Returns a single task by its numeric id. Sends an ETag; pass it as If-None-Match on a later read to get a 304 Not Modified. Embed extra, more expensive data in each task. Repeatable. One of: subtasks, buckets, reactions, comments, comment_count, time_entries_count, is_unread. Expanding can return more tasks than the page limit (subtasks) and inflate the response. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "expand",
+   "fields",
+   "format",
+   "task"
+  ]
+ },
+ {
+  "name": "tasks_update",
+  "description": "Update a task. Replaces all of a task's fields; requires write access. Setting project_id to a different project moves the task and also requires write access to the target project. Use PATCH for a partial update. Only fields present in the arguments are changed. Pass format=markdown to exchange rich-text fields as Markdown.",
+  "params": [
+   "bucket_id",
+   "cover_image_attachment_id",
+   "description",
+   "done",
+   "due_date",
+   "end_date",
+   "format",
+   "hex_color",
+   "is_favorite",
+   "percent_done",
+   "priority",
+   "project_id",
+   "reminders",
+   "repeat_after",
+   "repeat_mode",
+   "start_date",
+   "task",
+   "title"
+  ]
+ },
+ {
+  "name": "users_search",
+  "description": "Search users. Searches users by username, name or full email. Matching by name or email requires the target user to have made themselves discoverable, unless both users share an external (OIDC/LDAP) team. Email addresses are never returned.",
+  "params": [
+   "fields",
+   "q"
+  ]
+ }
+]

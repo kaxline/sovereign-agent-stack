@@ -110,6 +110,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--hermes-webui", default="")
     ap.add_argument("--os", default="")
     ap.add_argument("--arch", default="")
+    ap.add_argument("--engine-kind", default="unknown")
     ap.add_argument("--engine-down", action="store_true")
     args = ap.parse_args(argv)
 
@@ -130,7 +131,7 @@ def main(argv: list[str]) -> int:
         ps,
         args.version,
         {"hermes_agent": args.hermes_agent, "hermes_webui": args.hermes_webui},
-        {"os": args.os, "arch": args.arch},
+        {"os": args.os, "arch": args.arch, "engine_kind": args.engine_kind},
     )
     json.dump(out, sys.stdout, separators=(",", ":"))
     sys.stdout.write("\n")
