@@ -184,16 +184,8 @@ def declare_contracts() -> None:
     """Add ``context`` to the three params models and the capability flags to the
     capabilities result. Each extends whatever is registered now, because other
     overlays (history budget, gateway liveness) extend the same contracts."""
-    from pydantic import create_model
-    from tui_gateway.contracts import registry
-
     for name in CONTEXT_METHODS:
-        contract = registry.METHODS[name]
-        if "context" not in contract.params.model_fields:
-            params = create_model(
-                contract.params.__name__, __base__=contract.params, __module__=__name__,
-                context=(str | None, None))
-            registry.METHODS[name] = registry.MethodContract(name, params, contract.result, contract.doc)
+        kit.extend_params(name, {"context": (str | None, None)}, __name__)
     kit.extend_capabilities(dict.fromkeys(CAPABILITIES, bool), __name__)
 
 
