@@ -14,9 +14,11 @@ that mounts it finds a directory before the first configure. Every file is writt
 renamed. No exception message, and nothing listing() returns, holds a secret
 value; messages name the setting only.
 
-Other modules call instance_schema() (the manifest's instance settings) and
-instance_values() (one instance's non-secret values, {} when its file is
-missing or unreadable).
+Other modules call instance_schema() (the manifest's instance settings),
+instance_values() (one instance's non-secret values as stored, {} when its file
+is missing or unreadable), slugs() and SLUG_RE. The slug rule, the slug lister
+and the file reader live in addon_manifest, which the bootstrap runs without
+this module; the functions here wrap them.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from urllib.parse import urlsplit
 import addon_manifest as am
 from atomic_write import write_atomic
 
-SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}\Z")
+SLUG_RE = am.SLUG_RE
 SETTING_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 SHORT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
 
@@ -280,12 +282,9 @@ def stored(manifest: dict, d: Path) -> dict:
 
 
 def instance_values(d: Path, slug: str) -> dict:
-    """instances/<slug>.json as a dict; {} when it is missing, unreadable or not an object."""
-    try:
-        v = json.loads((d / "instances" / f"{slug}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return v if isinstance(v, dict) else {}
+    """instances/<slug>.json as stored, without schema defaults; {} when it is
+    missing, unreadable or not an object (am.read_instance gives None)."""
+    return am.read_instance(d, slug) or {}
 
 
 def _secret_set(path: Path) -> bool:
@@ -296,11 +295,8 @@ def _secret_set(path: Path) -> bool:
 
 
 def slugs(d: Path) -> list[str]:
-    try:
-        names = [p.stem for p in (d / "instances").glob("*.json")]
-    except OSError:
-        return []
-    return sorted(n for n in names if SLUG_RE.match(n))
+    """The instance slugs under d, sorted; files whose names fail SLUG_RE are skipped."""
+    return am.store_slugs(d)[0]
 
 
 # --- writes ------------------------------------------------------------------
