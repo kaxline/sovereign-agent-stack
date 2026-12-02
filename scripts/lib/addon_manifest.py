@@ -60,6 +60,9 @@ is fenced by the name and URL of each instance in the store (<data_dir>/<add-on
 directory>), and a URL without placeholders by itself, except with cron "ro", where the entries stay in cron with the
 key of the profile the job runs on; only api-server is held to the ro key. cron_fence_toolsets()
 does the same for the plugin toolsets of add-ons with a vaultBackend.
+cron_client_allow() lists the URLs of add-ons with permissions.cronClientAllow
+true, where the fence lets a client's entry marked cron_fence: allowed stay in
+cron (an mcp.instances URL only without placeholders).
 
 Settings (and the schema of `instances`, {name, settings}) take the types in
 SETTING_TYPES. A setting with neither `default` nor `optional: true` is
@@ -124,6 +127,9 @@ CORE_VAULT_NAMES = {"vault", "op", "bw"}
 
 READ_CLASSES = {"mail", "messages", "contacts", "calendar", "projects", "memory", "sessions",
                 "credentials"}
+# An add-on reading these may not let a client allow its entries in cron
+# (permissions.cronClientAllow): text from them could steer an unattended job.
+CRON_CLIENT_REFUSED_READS = {"mail", "messages", "credentials"}
 EGRESS_WORDS = {"llm-proxy", "search", "postgres", "internet"}
 STACK_SERVICES = {"llm", "search", "storage", "postgres", "neo4j", "redis", "secrets", "scheduler"}
 SETTING_TYPES = {"string", "int", "bool", "choice", "port", "secret", "url", "path", "list", "date"}
@@ -357,6 +363,17 @@ def validate(manifest, repo=_AUTO) -> list[str]:
             err(f"permissions.{key} must be true or false")
     if "cron" in perms and not (isinstance(perms["cron"], bool) or perms["cron"] == "ro"):
         err('permissions.cron must be true, false or "ro"')
+    if "cronClientAllow" in perms:
+        if not isinstance(perms["cronClientAllow"], bool):
+            err("permissions.cronClientAllow must be true or false")
+        elif perms["cronClientAllow"]:
+            if perms.get("cron", False) is not False:
+                err("permissions.cronClientAllow needs permissions.cron false")
+            if perms.get("sends") is True:
+                err("permissions.cronClientAllow is refused on an add-on that sends")
+            unsafe = sorted(set(reads) & CRON_CLIENT_REFUSED_READS)
+            if unsafe:
+                err(f"permissions.cronClientAllow is refused on an add-on that reads {', '.join(unsafe)}")
     egress = perms.get("egress", [])
     if not _is_str_list(egress):
         err("permissions.egress must be a list")
@@ -1606,6 +1623,24 @@ def cron_fence_toolsets(addons_dir: Path) -> list[tuple[str, str]]:
             continue
         out.add((name, toolset))
     return sorted(out)
+
+
+def cron_client_allow(addons_dir: Path, environ=os.environ) -> list[str]:
+    """URLs at which a client's MCP entry marked cron_fence: allowed may stay
+    in cron: those of each valid add-on with permissions.cronClientAllow true.
+    An mcp.instances URL counts only without placeholders."""
+    urls = set()
+    for _path, manifest, errors in checked_dir(addons_dir):
+        perms = manifest.get("permissions", {}) if not errors else {}
+        if perms.get("cronClientAllow") is not True or perms.get("cron", False) is not False:
+            continue
+        for mcp in mcp_entries(manifest):
+            if "instances" in mcp:
+                if "{" not in mcp["instances"]["url"]:
+                    urls.add(mcp["instances"]["url"])
+            else:
+                urls.update(_mcp_urls(manifest, mcp, environ).values())
+    return sorted(urls)
 
 
 def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
