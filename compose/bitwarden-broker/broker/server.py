@@ -109,11 +109,11 @@ class Config:
     socket_path: Path
     signin_socket: Path
     bw_path: str
-    sync_min_seconds: float = 30.0
+    sync_min_seconds: float = SYNC_MIN_INTERVAL
     # GET /items syncs first when the local vault may be older than this. The agent
     # chooses what to sign in to from that listing, so an item added or changed on the
     # server should not be invisible for a whole BITWARDEN_SYNC_MINUTES.
-    items_sync_seconds: float = 60.0
+    items_sync_seconds: float = ITEMS_SYNC_INTERVAL
 
     @classmethod
     def from_env(cls, env) -> Config:

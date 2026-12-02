@@ -2,7 +2,7 @@
 
 Core raises on a value it cannot parse; this returns None instead, so a caller
 can skip an item URI that is not a URL. scripts/test-bitwarden-broker.py checks
-the cases, and Task 8's test compares the two functions inside the Hermes image.
+the cases, and scripts/test-bitwarden-fill.py compares the two functions inside the Hermes image.
 
 ``cookie_domain_allowed`` is the second copy of the signer's cookie rule
 (compose/bitwarden-signin/signer/cookies.py:select), which the broker cannot
