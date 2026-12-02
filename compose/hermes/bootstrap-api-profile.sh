@@ -940,9 +940,46 @@ register_addon_mcp_servers() {
     if [ "$_ram_transport" = sse ]; then
       hermes_config_set "$_ram_profile" "mcp_servers.${_ram_name}.transport" "sse"
     fi
+    write_mcp_search_keywords "$_ram_profile" "$_ram_name" \
+      "$(python3 "$ADDON_MANIFEST_PY" mcp-keywords "$ADDONS_DIR" "$_ram_name" 2>/dev/null || true)"
     # shellcheck disable=SC2086
     pin_mcp_tools "$_ram_profile" "$_ram_name" $_ram_pins
   done
+}
+
+# Set mcp_servers.<key>.search_keywords to the manifest's mcp.keywords (JSON),
+# or remove it when that is empty. patch-tool-search-keywords.py adds the
+# words to the server's tools in tool_search; Hermes's MCP loader ignores it.
+#
+# Usage: write_mcp_search_keywords <profile> <key> <keywords-json>
+write_mcp_search_keywords() {
+  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" <<'PY'
+import json
+import sys
+sys.path.insert(0, "/bootstrap")
+from profile_config import load, save
+
+cfg_path, key, raw = sys.argv[1:4]
+try:
+    config = load(cfg_path)
+except FileNotFoundError:
+    raise SystemExit(0)
+entry = (config.get("mcp_servers") or {}).get(key)
+if not isinstance(entry, dict):
+    raise SystemExit(0)
+keywords = json.loads(raw) if raw else None
+if entry.get("search_keywords") == keywords or (keywords is None and "search_keywords" not in entry):
+    raise SystemExit(0)
+if keywords is None:
+    entry.pop("search_keywords")
+    print(f"Removed mcp_servers.{key}.search_keywords")
+else:
+    entry["search_keywords"] = keywords
+    print(f"Wrote mcp_servers.{key}.search_keywords")
+save(cfg_path, config)
+PY
+)"
+  if [ -n "$_out" ]; then log "$_out"; fi
 }
 
 # Built-in add-ons with a vaultBackend block (addon_manifest.py vault-plan): a
