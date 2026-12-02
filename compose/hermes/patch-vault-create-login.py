@@ -6,6 +6,8 @@
 - gateway/session_vault_prompt.py: a local viewer's turn also installs the stack's vault prompts
   (vault_prompt_slot.py, an edit shared with patch-vault-capture-secret.py); create_login's sends the
   ``vault.create_login`` server request ``{origin, site, identifier, regenerate}``.
+- tui_gateway/agent_callbacks.py: so does a turn the dashboard socket runs itself (Boundary's chats),
+  where ``_wire_callbacks`` sets upstream's vault prompts (shared edit too).
 - tui_gateway/contracts/server_requests.py: the request's contract, so it is advertised in the
   ``server_requests`` list a client reads at connect time.
 
@@ -16,13 +18,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from overlay_patch import ROOT as HERMES, FileEdit, edit_files, install
-from vault_prompt_slot import PROMPT_SCOPE_EDITS, PROMPT_SCOPE_MARKER
+from vault_prompt_slot import PROMPT_SCOPE_EDITS, PROMPT_SCOPE_MARKER, SIDECAR_EDITS, SIDECAR_MARKER
 
 TAG = "[patch-vault-create-login]"
 HELPER_SRC = Path("/bootstrap/vault_create_login.py")
 HELPER_DST = HERMES / "tools" / "vault_create_login.py"
 VAULT_TOOL = HERMES / "tools" / "browser_vault_tool.py"
 PROMPT_SCOPE = HERMES / "gateway" / "session_vault_prompt.py"
+AGENT_CALLBACKS = HERMES / "tui_gateway" / "agent_callbacks.py"
 SLOT_SRC = Path("/bootstrap/vault_prompt_slot.py")
 SLOT_DST = HERMES / "tools" / "vault_prompt_slot.py"
 CONTRACTS = HERMES / "tui_gateway" / "contracts" / "server_requests.py"
@@ -79,6 +82,8 @@ def main() -> None:
         FileEdit(VAULT_TOOL, [(OLD_REGISTER, NEW_REGISTER), (OLD_DISPATCH, NEW_DISPATCH)],
                  label="create_login schema and dispatch"),
         FileEdit(PROMPT_SCOPE, PROMPT_SCOPE_EDITS, label="vault prompt slots", marker=PROMPT_SCOPE_MARKER),
+        FileEdit(AGENT_CALLBACKS, SIDECAR_EDITS, label="vault prompt slots (sidecar)",
+                 marker=SIDECAR_MARKER),
         FileEdit(CONTRACTS, [], label="create_login contract", append=CONTRACT,
                  requires=["class ServerRequestParams", "server_request("]),
     ], MARKER, TAG)
