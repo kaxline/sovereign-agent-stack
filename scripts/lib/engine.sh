@@ -18,12 +18,16 @@
 # Docker Desktop reports "Docker Desktop" as its OperatingSystem in
 # `docker info`; any other Docker server is docker-engine.
 engine_kind() {
-  local cli=docker os rootless remote
+  local cli=docker os rootless remote client server
   os="$(uname -s)"
-  if docker --version 2> /dev/null | grep -qi podman; then
+  # Captured, not piped into grep -q: under pipefail an early grep exit could
+  # fail the pipe.
+  client="$(docker --version 2> /dev/null)" || client=""
+  server="$(docker version --format '{{range .Server.Components}}{{.Name}} {{end}}' 2> /dev/null)" \
+    || server=""
+  if [[ "$client" == *[Pp]odman* ]]; then
     :
-  elif docker version --format '{{range .Server.Components}}{{.Name}} {{end}}' 2> /dev/null \
-    | grep -qi podman; then
+  elif [[ "$server" == *[Pp]odman* ]]; then
     if command -v podman > /dev/null 2>&1; then
       cli=podman
     elif [[ "$os" == Darwin ]]; then
