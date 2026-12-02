@@ -349,7 +349,7 @@ def cmd_secret(args) -> None:
     if token_path is not None:
         # A token-file add-on: the level must be served for this instance.
         entry = next(e for e in am.mcp_entries(manifest) if "instances" in e)
-        values = store._instance_values(d, slug)
+        values = store.instance_values(d, slug)
         if args.level == "rw" and not am.rw_served(values, entry["profiles"]):
             raise Fail(f"instance {slug} is not served at rw")
         try:
@@ -361,11 +361,11 @@ def cmd_secret(args) -> None:
         sys.stdout.write(token)
         sys.stdout.flush()
         return
-    name = (am._share_auth_secrets(am.mcp_entries(manifest)) or {}).get(args.level)
+    name = (am.share_auth_secrets(am.mcp_entries(manifest)) or {}).get(args.level)
     if name is None:
         raise Fail(f"{args.sid} names no key for {args.level}")
     path = d / "secrets" / f"{slug}.{name}"
-    if am._key_problem(path):
+    if am.key_problem(path):
         raise Fail(f"instance {slug} has no {args.level} key")
     sys.stdout.write(path.read_text(encoding="utf-8"))
     sys.stdout.flush()
@@ -384,7 +384,7 @@ def cmd_check_instance(args) -> None:
     d = store.addon_dir(args.data_root, manifest)
     if slug not in store.slugs(d):
         print("new")
-    elif args.kind and "endpoint" in store._instance_values(d, slug):
+    elif args.kind and "endpoint" in store.instance_values(d, slug):
         print("endpoint")
     else:
         print("exists")
@@ -824,7 +824,7 @@ def cmd_plan_remove(args) -> None:
     for k in kept:
         print(f"kept {k['reason']}\t{k['path']}")
     d = store.addon_dir(args.data_root, manifest)
-    if any("endpoint" in store._instance_values(d, slug) for slug in store.slugs(d)):
+    if any("endpoint" in store.instance_values(d, slug) for slug in store.slugs(d)):
         print("reload")
 
 
@@ -886,7 +886,7 @@ def _redactor(addons_dir: Path, sid: str, path: str):
         raise Fail("--redact: the file is not a JSON object") from None
     if not isinstance(values, dict):
         raise Fail("--redact: the file is not a JSON object")
-    schema = store._inst_schema(manifest)
+    schema = store.instance_schema(manifest)
     forms = set()
     for name, value in values.items():
         spec = schema.get(name)

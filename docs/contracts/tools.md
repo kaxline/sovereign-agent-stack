@@ -29,7 +29,7 @@ for.
 | `gates` | More `{flag, profile, seed}` rows, so a second flag can switch on part of an add-on |
 | `services` | One entry per compose service: `compose` (the service name), `port`, `when: {gate}`, and `mounts` for the instance store (below) |
 | `uses` | Stack services the add-on needs (`llm`, `search`, `storage`, `postgres`, `neo4j`, `redis`, `secrets`, `scheduler`) |
-| `permissions` | `reads` (personal-data classes), `writes`, `sends`, `exposesToAgent`, `egress`, and `cron` (`true`, `false` or `"ro"`) |
+| `permissions` | `reads` (personal-data classes), `writes`, `sends`, `exposesToAgent`, `egress`, `cron` (`true`, `false` or `"ro"`), and `cronClientAllow` (`true` lets a client's entry at the add-on's address be marked `cron_fence: allowed`; needs `cron` false, refused on an add-on that sends or reads `mail`, `messages` or `credentials`) |
 | `mcp` | One server entry or a list: `name`, `title`, `service`, `path`, `transport`, `timeout`, `connectTimeout`, `tools`, `pin`, `writeTools`, `profiles`, `env`, `when`, and `auth` (`{header, scheme, env: {ro, rw}}`, the variable holding the token for each level) |
 | `mcp.instances` | In place of `service`, `path` and `name`: one server per stored instance, with `name` (`<prefix>{slug}`), a `url` template (`{setting:...}`, `{access}`, `{slug}`), and optional `access`, `auth` or `headers` (extra request headers filled from instance settings and secrets, not with `auth`), and `gate` |
 | `vaultBackend` | A login backend for the agent's browser vault: `name`, `plugin`, `toolset`, `tools`, `profiles` |
@@ -191,7 +191,9 @@ carries. For any other `cron` value, an `mcp.instances` URL with no
 placeholders is fenced as it is, and with `data_dir` each instance in
 `<data_dir>/<short id>/` is fenced by its name and URLs. `cron_fence_toolsets(addons_dir)` returns
 `(name, toolset)` pairs for the `vaultBackend` toolsets kept out the same
-way.
+way. `cron_client_allow(addons_dir, environ=os.environ)` returns the sorted
+URLs of every valid add-on with `permissions.cronClientAllow` true: its fixed
+entries' URLs and its `mcp.instances` URLs without placeholders.
 
 ## Lifecycle CLI
 

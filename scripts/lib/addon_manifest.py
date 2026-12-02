@@ -13,6 +13,11 @@ image's python3, mounted at /bootstrap/addon_manifest.py.
         For tuning entries that already exist; registers nothing. An
         mcp.instances entry is listed only when its url has no placeholder
         (CalDAV); instances-plan gives each instance's.
+    addon_manifest.py mcp-keywords <addons-dir> <name>
+        Print the mcp.keywords of the valid entry named <name> as one line of
+        JSON, or nothing when it has none. The bootstrap writes it to
+        mcp_servers.<name>.search_keywords for tool_search
+        (compose/hermes/patch-tool-search-keywords.py).
     addon_manifest.py mcp-plan <addons-dir> <profile>
         For each entry of each add-on's `mcp` block (one object, or a list of
         objects), print one line, in list order, that the bootstrap's
@@ -55,6 +60,9 @@ is fenced by the name and URL of each instance in the store (<data_dir>/<add-on
 directory>), and a URL without placeholders by itself, except with cron "ro", where the entries stay in cron with the
 key of the profile the job runs on; only api-server is held to the ro key. cron_fence_toolsets()
 does the same for the plugin toolsets of add-ons with a vaultBackend.
+cron_client_allow() lists the URLs of add-ons with permissions.cronClientAllow
+true, where the fence lets a client's entry marked cron_fence: allowed stay in
+cron (an mcp.instances URL only without placeholders).
 
 Settings (and the schema of `instances`, {name, settings}) take the types in
 SETTING_TYPES. A setting with neither `default` nor `optional: true` is
@@ -91,6 +99,10 @@ it to a URL on the port compose publishes for that service's `port`.
 `gateway` ({platform, sync}) marks a Hermes chat platform; addon.sh runs
 its sync script when the flags change (_validate_gateway()).
 
+Other modules call share_auth_secrets() (the auth secret map of an
+mcp.instances entry), key_problem() (why a key file can't be used) and
+value_fits_type() (whether a value fits a setting type).
+
 Policy follows docs/private/addon-manifest-spec.md (draft). Only built-in
 add-ons (manifests in addons/) are accepted; packaged add-ons and feeds are
 design only. A service is a one-shot when another compose service depends on
@@ -100,6 +112,7 @@ it with condition service_completed_successfully (compose_oneshots()).
 from __future__ import annotations
 
 import datetime
+import fnmatch
 import json
 import os
 import re
@@ -118,6 +131,9 @@ CORE_VAULT_NAMES = {"vault", "op", "bw"}
 
 READ_CLASSES = {"mail", "messages", "contacts", "calendar", "projects", "memory", "sessions",
                 "credentials"}
+# An add-on reading these may not let a client allow its entries in cron
+# (permissions.cronClientAllow): text from them could steer an unattended job.
+CRON_CLIENT_REFUSED_READS = {"mail", "messages", "credentials"}
 EGRESS_WORDS = {"llm-proxy", "search", "postgres", "internet"}
 STACK_SERVICES = {"llm", "search", "storage", "postgres", "neo4j", "redis", "secrets", "scheduler"}
 SETTING_TYPES = {"string", "int", "bool", "choice", "port", "secret", "url", "path", "list", "date"}
@@ -151,6 +167,8 @@ SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 VAULT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 TOOL_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+KEYWORD_GLOB_RE = re.compile(r"^[A-Za-z0-9_.*?-]+$")
+KEYWORD_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 PATH_RE = re.compile(r"^/[A-Za-z0-9._~/-]*$")
 COMPOSE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
@@ -349,6 +367,17 @@ def validate(manifest, repo=_AUTO) -> list[str]:
             err(f"permissions.{key} must be true or false")
     if "cron" in perms and not (isinstance(perms["cron"], bool) or perms["cron"] == "ro"):
         err('permissions.cron must be true, false or "ro"')
+    if "cronClientAllow" in perms:
+        if not isinstance(perms["cronClientAllow"], bool):
+            err("permissions.cronClientAllow must be true or false")
+        elif perms["cronClientAllow"]:
+            if perms.get("cron", False) is not False:
+                err("permissions.cronClientAllow needs permissions.cron false")
+            if perms.get("sends") is True:
+                err("permissions.cronClientAllow is refused on an add-on that sends")
+            unsafe = sorted(set(reads) & CRON_CLIENT_REFUSED_READS)
+            if unsafe:
+                err(f"permissions.cronClientAllow is refused on an add-on that reads {', '.join(unsafe)}")
     egress = perms.get("egress", [])
     if not _is_str_list(egress):
         err("permissions.egress must be a list")
@@ -542,7 +571,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
 QUERY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\Z")
 
 
-def _share_auth_secrets(entries: list) -> dict | None:
+def share_auth_secrets(entries: list) -> dict | None:
     """The `mcp.instances.auth.secret` map of the first entry that has one."""
     for entry in entries:
         inst = entry.get("instances") if isinstance(entry, dict) else None
@@ -578,7 +607,7 @@ def _validate_share(share, entries: list, repo, services=None) -> list[str]:
     extra = set(share) - {"levels", "forward", "memberKeys", "handout", "auth", "listen"}
     if extra:
         err(f"share has unknown fields: {', '.join(sorted(extra))}")
-    secrets = _share_auth_secrets(entries)
+    secrets = share_auth_secrets(entries)
     if "auth" in share:
         if secrets is not None:
             err("share.auth is refused when mcp.instances has auth: the levels name its secrets")
@@ -1047,7 +1076,7 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
                     err(f"{at}.transient is for secret settings inside instances.settings only")
                 elif not has_connect:
                     err(f"{at}.transient needs instances.connect, which receives the value")
-        if "default" in s and t != "choice" and not _default_fits(t, s["default"]):
+        if "default" in s and t != "choice" and not value_fits_type(t, s["default"]):
             err(f"{at}.default does not match type {t}")
         if "flag" in s:
             if in_instance:
@@ -1061,7 +1090,8 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
     return errors
 
 
-def _default_fits(t: str, value) -> bool:
+def value_fits_type(t: str, value) -> bool:
+    """Whether value has the Python type a setting of type t holds."""
     if t in ("string", "url", "path", "secret"):
         return isinstance(value, str)
     if t in ("int", "port"):
@@ -1099,6 +1129,23 @@ def _validate_when(when, gate_flags: set[str], where: str) -> list[str]:
     if when["gate"] not in gate_flags:
         return [f"{where}.gate {when['gate']!r} is not a flag listed in gates"]
     return []
+
+
+def _validate_mcp_keywords(keywords, tools: list[str], per_instance: bool) -> list[str]:
+    """mcp.keywords: {tool-name glob: [word, ...]}, indexed by tool_search."""
+    if per_instance:
+        return ["mcp.keywords is for an entry without instances"]
+    if not (isinstance(keywords, dict) and keywords):
+        return ["mcp.keywords must map a tool-name glob to a list of words"]
+    errors = []
+    for glob, words in keywords.items():
+        if not KEYWORD_GLOB_RE.match(glob):
+            errors.append(f"mcp.keywords glob {glob!r} may hold only tool-name characters, * and ?")
+        elif not any(fnmatch.fnmatchcase(t, glob) for t in tools):
+            errors.append(f"mcp.keywords glob {glob!r} matches none of mcp.tools")
+        if not (_is_str_list(words) and words and all(KEYWORD_RE.match(w) for w in words)):
+            errors.append(f"mcp.keywords.{glob} must list lowercase words (letters, digits, -)")
+    return errors
 
 
 def _validate_mcp(mcp, services: dict, reads: bool,
@@ -1161,6 +1208,8 @@ def _validate_mcp(mcp, services: dict, reads: bool,
         stray = [t for t in value if t not in tools]
         if stray:
             err(f"mcp.{key} names tools not in mcp.tools: {', '.join(stray)}")
+    if "keywords" in mcp:
+        errors.extend(_validate_mcp_keywords(mcp["keywords"], tools or [], per_instance))
     profiles = mcp.get("profiles")
     if not (isinstance(profiles, dict) and profiles):
         err("mcp.profiles must map at least one Hermes profile to ro or rw")
@@ -1637,6 +1686,24 @@ def cron_fence_toolsets(addons_dir: Path) -> list[tuple[str, str]]:
     return sorted(out)
 
 
+def cron_client_allow(addons_dir: Path, environ=os.environ) -> list[str]:
+    """URLs at which a client's MCP entry marked cron_fence: allowed may stay
+    in cron: those of each valid add-on with permissions.cronClientAllow true.
+    An mcp.instances URL counts only without placeholders."""
+    urls = set()
+    for _path, manifest, errors in checked_dir(addons_dir):
+        perms = manifest.get("permissions", {}) if not errors else {}
+        if perms.get("cronClientAllow") is not True or perms.get("cron", False) is not False:
+            continue
+        for mcp in mcp_entries(manifest):
+            if "instances" in mcp:
+                if "{" not in mcp["instances"]["url"]:
+                    urls.add(mcp["instances"]["url"])
+            else:
+                urls.update(_mcp_urls(manifest, mcp, environ).values())
+    return sorted(urls)
+
+
 def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
     lines = []
     drops = []  # (position in lines, name, title, urls, keyenv) of fail-closed drop-only lines
@@ -1695,6 +1762,17 @@ def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
             if not any("|" in f or "\n" in f for f in fields):
                 lines[pos] = "|".join(fields)
     return [l for l in lines if l is not None]
+
+
+def mcp_keywords(addons_dir: Path, name: str) -> dict | None:
+    """mcp.keywords of the valid entry named *name*, or None."""
+    for _path, manifest, errors in checked_dir(addons_dir):
+        if errors:
+            continue
+        for mcp in mcp_entries(manifest):
+            if mcp.get("name") == name and mcp.get("keywords"):
+                return mcp["keywords"]
+    return None
 
 
 def mcp_urls(addons_dir: Path, environ=os.environ) -> list[str]:
@@ -1839,7 +1917,7 @@ def bind_problem(bind, profiles: dict, reads: bool) -> str | None:
     return None
 
 
-def _key_problem(path: Path) -> str:
+def key_problem(path: Path) -> str:
     """Why the key file can't be used, or "". Never returns the value."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -2025,14 +2103,14 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                 keyfile = ""
                 if header_secret:
                     keyfile = store / "secrets" / f"{slug}.{header_secret}"
-                    problem = _key_problem(keyfile)
+                    problem = key_problem(keyfile)
                     if problem:
                         line("0", url=url, reason=f"key {header_secret} is {problem}")
                         continue
                 if auth:
                     secret = auth["secret"][use]
                     keyfile = store / "secrets" / f"{slug}.{secret}"
-                    problem = _key_problem(keyfile)
+                    problem = key_problem(keyfile)
                     if problem:
                         why = (f"{access_setting} is {values.get(access_setting)}"
                                if level == "rw" and access_setting is not None
@@ -2228,6 +2306,11 @@ def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "mcp-plan":
         for line in mcp_plan(Path(argv[1]), argv[2]):
             print(line)
+        return 0
+    if len(argv) == 3 and argv[0] == "mcp-keywords":
+        keywords = mcp_keywords(Path(argv[1]), argv[2])
+        if keywords:
+            print(json.dumps(keywords, sort_keys=True))
         return 0
     if len(argv) == 4 and argv[0] == "instances-plan":
         for line in instances_plan(Path(argv[1]), Path(argv[2]), argv[3]):

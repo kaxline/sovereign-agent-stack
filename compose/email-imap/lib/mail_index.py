@@ -125,8 +125,8 @@ def load_config(path: Path) -> Config:
                               " Mail's files (Full Disk Access), or remove `store` to use Mail.app")
         raise ConfigError("`store` is only used with source = \"store\"; remove it")
     try:
-        store = mail_imap_conn._path(raw.get("store"), "`store` is required and", base) if uses_store else None
-        index = mail_imap_conn._path(raw.get("index"), "`index` is required and", base)
+        store = mail_imap_conn.config_path(raw.get("store"), "`store` is required and", base) if uses_store else None
+        index = mail_imap_conn.config_path(raw.get("index"), "`index` is required and", base)
     except mail_imap_conn.ConfigError as exc:
         raise ConfigError(str(exc)) from None
     if store is not None and (index == store or store in index.parents):

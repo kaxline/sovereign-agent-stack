@@ -940,9 +940,46 @@ register_addon_mcp_servers() {
     if [ "$_ram_transport" = sse ]; then
       hermes_config_set "$_ram_profile" "mcp_servers.${_ram_name}.transport" "sse"
     fi
+    write_mcp_search_keywords "$_ram_profile" "$_ram_name" \
+      "$(python3 "$ADDON_MANIFEST_PY" mcp-keywords "$ADDONS_DIR" "$_ram_name" 2>/dev/null || true)"
     # shellcheck disable=SC2086
     pin_mcp_tools "$_ram_profile" "$_ram_name" $_ram_pins
   done
+}
+
+# Set mcp_servers.<key>.search_keywords to the manifest's mcp.keywords (JSON),
+# or remove it when that is empty. patch-tool-search-keywords.py adds the
+# words to the server's tools in tool_search; Hermes's MCP loader ignores it.
+#
+# Usage: write_mcp_search_keywords <profile> <key> <keywords-json>
+write_mcp_search_keywords() {
+  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" <<'PY'
+import json
+import sys
+sys.path.insert(0, "/bootstrap")
+from profile_config import load, save
+
+cfg_path, key, raw = sys.argv[1:4]
+try:
+    config = load(cfg_path)
+except FileNotFoundError:
+    raise SystemExit(0)
+entry = (config.get("mcp_servers") or {}).get(key)
+if not isinstance(entry, dict):
+    raise SystemExit(0)
+keywords = json.loads(raw) if raw else None
+if entry.get("search_keywords") == keywords or (keywords is None and "search_keywords" not in entry):
+    raise SystemExit(0)
+if keywords is None:
+    entry.pop("search_keywords")
+    print(f"Removed mcp_servers.{key}.search_keywords")
+else:
+    entry["search_keywords"] = keywords
+    print(f"Wrote mcp_servers.{key}.search_keywords")
+save(cfg_path, config)
+PY
+)"
+  if [ -n "$_out" ]; then log "$_out"; fi
 }
 
 # Built-in add-ons with a vaultBackend block (addon_manifest.py vault-plan): a
@@ -1605,6 +1642,12 @@ PY
 # enabled_toolsets still gets the tools; the backend lists no logins in a
 # cron turn either way.
 #
+# A client marks its own mcp_servers entry with cron_fence: fenced (out of
+# cron whatever its address) or allowed (in cron at the address of an add-on
+# with permissions.cronClientAllow, addon_manifest.cron_client_allow). The log
+# says when allowed is refused: mail and Messages addresses, entries the stack
+# registers, add-ons that don't opt in. docs/extending.md has the client side.
+#
 # A list we wrote is recorded in .mail-cron-toolsets.json next to config.yaml,
 # so it can be refreshed later. A list you wrote yourself is kept; the fenced
 # servers and browser are taken out of it, and a bundle in it that includes the
@@ -1680,7 +1723,7 @@ def origin(url):
     return (parts.scheme.lower(), parts.hostname.lower(), port)
 
 
-addon_names, addon_urls, addon_toolsets = set(), set(), []
+addon_names, addon_urls, addon_toolsets, allow_urls = set(), set(), [], []
 fence_known = True
 try:
     spec = importlib.util.spec_from_file_location("addon_manifest", sys.argv[2])
@@ -1689,6 +1732,7 @@ try:
     _names, _urls = addon_manifest.cron_fence(Path(sys.argv[3]), data_dir=Path(sys.argv[4]))
     addon_names, addon_urls = set(_names), set(_urls)
     addon_toolsets = addon_manifest.cron_fence_toolsets(Path(sys.argv[3]))
+    allow_urls = addon_manifest.cron_client_allow(Path(sys.argv[3]))
 except Exception as exc:  # no add-on is registered without the module either
     print(f"warning: add-on cron fence unavailable: {exc}")
     fence_known = False
@@ -1748,6 +1792,36 @@ addon_origins = {o for o in map(origin, addon_urls) if o}
 mail = {n for n in enabled
         if any(u in str(servers[n].get("url", "")) for u in MAIL_URLS)
         or n in addon_names or origin(str(servers[n].get("url", ""))) in addon_origins}
+
+# A client's per-entry setting, cron_fence: fenced keeps the server out
+# whatever its address; allowed keeps it in although its address is a fenced
+# add-on's, if that add-on sets permissions.cronClientAllow. Any other value
+# fences it.
+allow_origins = {o for o in map(origin, allow_urls) if o}
+for n in sorted(enabled):
+    if "cron_fence" not in servers[n]:
+        continue
+    mark = servers[n]["cron_fence"]
+    url = str(servers[n].get("url", ""))
+    if mark == "fenced":
+        mail.add(n)
+    elif mark != "allowed":
+        mail.add(n)
+        notes.append(f"WARNING: cron_fence on {n} ({profile}) is not fenced or allowed; it stays out of cron")
+    elif n in mail:
+        if any(u in url for u in MAIL_URLS):
+            why = "it is at a mail or Messages address"
+        elif n in addon_names:
+            why = "the stack manages this entry"
+        elif not fence_known:
+            why = "the add-on manifests couldn't be read"
+        elif origin(url) not in allow_origins:
+            why = "its add-on doesn't let clients allow it in cron"
+        else:
+            mail.discard(n)
+            notes.append(f"{n} on {profile} is not fenced from cron: cron_fence: allowed")
+            continue
+        notes.append(f"WARNING: cron_fence: allowed refused for {n} on {profile}: {why}; it stays out of cron")
 platform = config.get("platform_toolsets")
 platform = platform if isinstance(platform, dict) else {}
 current = platform.get("cron")

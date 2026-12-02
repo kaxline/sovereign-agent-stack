@@ -295,7 +295,7 @@ class Workspaces:
     def get(self, slug: str) -> dict | None:
         if slug not in self.slugs():
             return None
-        values = addon_store._instance_values(self.dir, slug)
+        values = addon_store.instance_values(self.dir, slug)
         for name in KEYS:
             path = self.dir / "secrets" / f"{slug}.{name}"
             try:

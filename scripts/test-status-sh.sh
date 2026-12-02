@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/status.sh with a fake docker: stopped, running, engine down, the
 # Hermes image missing (host python3, or awk without it), a tarball install's
-# .stack-version, and the removed overlay flags refused.
+# .stack-version, the removed overlay flags refused, and host.engine_kind for
+# each engine (fake docker, podman and uname; no real Linux or Podman host).
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,16 +16,35 @@ mkdir -p "${stack}/scripts/lib" "${tmp}/bin"
 cp "${ROOT}/scripts/status.sh" "${stack}/scripts/"
 cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/python.sh" \
   "${ROOT}/scripts/lib/stack_status.py" "${ROOT}/scripts/lib/stack_status.awk" \
+  "${ROOT}/scripts/lib/engine.sh" \
   "${stack}/scripts/lib/"
 cp "${ROOT}/docker-compose.yml" "${stack}/"
 printf 'HERMES_AGENT_IMAGE_TAG=v9.9.9\n' > "${stack}/.env"
 
-# The fake docker answers from files under $FAKE.
+# The fake docker answers from files under $FAKE. `info --format` prints the
+# file named for the field (os, rootless, remote) and fails when it's missing.
+# podman-cli makes docker Podman's shim; components is the server's component
+# list. The fake podman answers info the same way.
 FAKE="${tmp}/fake"
 mkdir -p "$FAKE"
 cat > "${tmp}/bin/docker" << 'EOF'
 #!/bin/sh
 case "$1 $2" in
+  "--version "*)
+    if [ -f "${FAKE}/podman-cli" ]; then echo "podman version 5.3.1"; else echo "Docker version 27.3.1"; fi ;;
+  "version --format")
+    [ -f "${FAKE}/engine-down" ] && exit 1
+    if [ -f "${FAKE}/components" ]; then cat "${FAKE}/components"; else echo "Engine containerd runc "; fi ;;
+  "info --format")
+    [ -f "${FAKE}/engine-down" ] && exit 1
+    case "$3" in
+      *OperatingSystem*) f=os ;;
+      *Rootless*) f=rootless ;;
+      *ServiceIsRemote*) f=remote ;;
+      *) exit 1 ;;
+    esac
+    [ -f "${FAKE}/${f}" ] || { echo "template: can't evaluate field" >&2; exit 1; }
+    cat "${FAKE}/${f}" ;;
   "info "*) [ -f "${FAKE}/engine-down" ] && exit 1; exit 0 ;;
   "compose config") cat "${FAKE}/config.json" ;;
   "compose ps") [ -f "${FAKE}/engine-down" ] && exit 1; cat "${FAKE}/ps.json" ;;
@@ -33,6 +53,20 @@ case "$1 $2" in
 esac
 EOF
 chmod +x "${tmp}/bin/docker"
+cat > "${tmp}/podman" << 'EOF'
+#!/bin/sh
+[ "$1 $2" = "info --format" ] || exit 1
+exec docker "$@"
+EOF
+chmod +x "${tmp}/podman"
+# uname -s answers from $FAKE/uname when it exists.
+cat > "${tmp}/bin/uname" << 'EOF'
+#!/bin/sh
+if [ "$1" = -s ] && [ -f "${FAKE}/uname" ]; then cat "${FAKE}/uname"; exit 0; fi
+exec /usr/bin/uname "$@"
+EOF
+chmod +x "${tmp}/bin/uname"
+printf 'Ubuntu 24.04.1 LTS\n' > "${FAKE}/os"
 export FAKE PATH="${tmp}/bin:${PATH}" STACK_PYTHON=host
 
 cat > "${FAKE}/config.json" << 'EOF'
@@ -145,6 +179,60 @@ out="$(nopy --json)" || fail "image missing, no python3: $out"
 touch "${FAKE}/image-pulled"
 if STACK_PYTHON='' run --json > /dev/null 2>&1; then fail "image path not taken"; fi
 rm "${FAKE}/image-pulled"
+
+# host.engine_kind for each engine. Linux and Podman are fakes here.
+kind_case() { # NAME UNAME EXPECTED, with $FAKE set up first
+  printf '%s\n' "$2" > "${FAKE}/uname"
+  out="$(run --json)" || fail "$1: $out"
+  [ "$(printf '%s' "$out" | field 'd["host"]["engine_kind"]')" = "$3" ] || fail "$1 engine_kind: $out"
+  [ "$(printf '%s' "$out" | field 'd["host"]["os"]')" = "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" ] \
+    || fail "$1 os: $out"
+}
+kind_case "Docker Engine" Linux docker-engine
+printf 'Docker Desktop\n' > "${FAKE}/os"
+kind_case "Docker Desktop" Darwin docker-desktop
+out="$(nopy --json)" || fail "awk engine_kind: $out"
+[ "$(printf '%s' "$out" | field 'd["host"]["engine_kind"]')" = docker-desktop ] || fail "awk engine_kind: $out"
+rm "${FAKE}/os"
+kind_case "Docker, no OperatingSystem" Linux unknown
+
+# Podman as the docker command (podman-docker).
+touch "${FAKE}/podman-cli"
+printf 'true\n' > "${FAKE}/rootless"
+printf 'false\n' > "${FAKE}/remote"
+kind_case "Podman rootless" Linux podman-rootless
+printf 'false\n' > "${FAKE}/rootless"
+kind_case "Podman rootful" Linux podman-rootful
+printf 'true\n' > "${FAKE}/remote"
+kind_case "Podman remote service" Linux podman-machine
+rm "${FAKE}/remote"
+kind_case "Podman 3 (no serviceIsRemote) on Linux" Linux podman-rootful
+kind_case "Podman on macOS" Darwin podman-machine
+rm "${FAKE}/rootless"
+kind_case "Podman info fails" Linux unknown
+rm "${FAKE}/podman-cli"
+
+# The Docker CLI on a Podman socket: podman info when podman is installed.
+printf 'Podman Engine \n' > "${FAKE}/components"
+printf 'true\n' > "${FAKE}/rootless"
+# The host's PATH without any podman on it, for the cases with none.
+nopodman_path=""
+old_ifs="$IFS"; IFS=:
+for d in $PATH; do
+  [ -x "${d}/podman" ] || nopodman_path="${nopodman_path:+${nopodman_path}:}${d}"
+done
+IFS="$old_ifs"
+PATH="$nopodman_path" kind_case "Docker CLI on Podman, no podman" Linux unknown
+PATH="$nopodman_path" kind_case "Docker CLI on Podman, no podman, macOS" Darwin podman-machine
+cp "${tmp}/podman" "${tmp}/bin/podman"
+kind_case "Docker CLI on Podman" Linux podman-rootless
+rm "${tmp}/bin/podman" "${FAKE}/components" "${FAKE}/rootless"
+
+# Engine down: unknown, without asking it.
+touch "${FAKE}/engine-down"
+printf 'Docker Desktop\n' > "${FAKE}/os"
+kind_case "engine down" Darwin unknown
+rm "${FAKE}/engine-down" "${FAKE}/os" "${FAKE}/uname"
 
 # A tarball install's version stamp.
 printf 'v0.3.17\n' > "${stack}/.stack-version"

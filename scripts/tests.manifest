@@ -125,12 +125,14 @@ scripts/test-messages-webhook-config.py         image
 scripts/test-mirror-exclude.py                  image
 scripts/test-no-host-python.sh                  ci
 scripts/test-opencode-mcp.py                    ci
+scripts/test-overlay-kits.py                    ci
 scripts/test-overlay-patch.py                   ci
 scripts/test-profile-config.py                  ci image
 scripts/test-profile-ownership.sh               ci
 scripts/test-project-brief-prefill.py           ci
 scripts/test-project-index-refresh.sh           ci
 scripts/test-project-sources.py                 ci
+scripts/test-python-names.sh                    ci
 scripts/test-reasoning-promotion-gate.py        image
 scripts/test-reset-neo4j-password.sh            ci
 scripts/test-root-add.py                        ci
@@ -155,6 +157,7 @@ scripts/test-text-tool-call-recovery.py         ci image
 scripts/test-todo-doctor.sh                     ci
 scripts/test-tool-eval-cases.py                 ci
 scripts/test-tool-eval-trace.py                 ci image
+scripts/test-tool-search-keywords.py            ci image
 scripts/test-tool-loop-notes.py                 image
 scripts/test-tool-loop-replay.py                ci image
 scripts/test-guardrail-halt-stream.py           ci image
@@ -169,7 +172,9 @@ scripts/test-twenty-secrets.sh                  ci
 scripts/test-upgrade-sh.sh                      ci
 scripts/test-vault-capture-secret.py            ci image
 scripts/test-vault-create-login.py              ci image
+scripts/test-vault-prompt-gateway.py            ci image
 scripts/test-vault-sh.sh                        ci
+scripts/test-vikunja-db-pool.py                 ci
 scripts/test-vikunja-token-scope.sh             ci
 scripts/test-vikunja-tokens.py                  ci
 scripts/test-vw-register.py                     docker
