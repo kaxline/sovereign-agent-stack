@@ -91,6 +91,10 @@ it to a URL on the port compose publishes for that service's `port`.
 `gateway` ({platform, sync}) marks a Hermes chat platform; addon.sh runs
 its sync script when the flags change (_validate_gateway()).
 
+Other modules call share_auth_secrets() (the auth secret map of an
+mcp.instances entry), key_problem() (why a key file can't be used) and
+value_fits_type() (whether a value fits a setting type).
+
 Policy follows docs/private/addon-manifest-spec.md (draft). Only built-in
 add-ons (manifests in addons/) are accepted; packaged add-ons and feeds are
 design only. A service is a one-shot when another compose service depends on
@@ -542,7 +546,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
 QUERY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\Z")
 
 
-def _share_auth_secrets(entries: list) -> dict | None:
+def share_auth_secrets(entries: list) -> dict | None:
     """The `mcp.instances.auth.secret` map of the first entry that has one."""
     for entry in entries:
         inst = entry.get("instances") if isinstance(entry, dict) else None
@@ -572,7 +576,7 @@ def _validate_share(share, entries: list, repo) -> list[str]:
     extra = set(share) - {"levels", "forward", "memberKeys", "handout"}
     if extra:
         err(f"share has unknown fields: {', '.join(sorted(extra))}")
-    secrets = _share_auth_secrets(entries)
+    secrets = share_auth_secrets(entries)
     if secrets is None:
         err("share needs an mcp entry with instances.auth: each level names its credential there")
     levels = share.get("levels")
@@ -991,7 +995,7 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
                     err(f"{at}.transient is for secret settings inside instances.settings only")
                 elif not has_connect:
                     err(f"{at}.transient needs instances.connect, which receives the value")
-        if "default" in s and t != "choice" and not _default_fits(t, s["default"]):
+        if "default" in s and t != "choice" and not value_fits_type(t, s["default"]):
             err(f"{at}.default does not match type {t}")
         if "flag" in s:
             if in_instance:
@@ -1005,7 +1009,8 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
     return errors
 
 
-def _default_fits(t: str, value) -> bool:
+def value_fits_type(t: str, value) -> bool:
+    """Whether value has the Python type a setting of type t holds."""
     if t in ("string", "url", "path", "secret"):
         return isinstance(value, str)
     if t in ("int", "port"):
@@ -1783,7 +1788,7 @@ def bind_problem(bind, profiles: dict, reads: bool) -> str | None:
     return None
 
 
-def _key_problem(path: Path) -> str:
+def key_problem(path: Path) -> str:
     """Why the key file can't be used, or "". Never returns the value."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -1969,14 +1974,14 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                 keyfile = ""
                 if header_secret:
                     keyfile = store / "secrets" / f"{slug}.{header_secret}"
-                    problem = _key_problem(keyfile)
+                    problem = key_problem(keyfile)
                     if problem:
                         line("0", url=url, reason=f"key {header_secret} is {problem}")
                         continue
                 if auth:
                     secret = auth["secret"][use]
                     keyfile = store / "secrets" / f"{slug}.{secret}"
-                    problem = _key_problem(keyfile)
+                    problem = key_problem(keyfile)
                     if problem:
                         why = (f"{access_setting} is {values.get(access_setting)}"
                                if level == "rw" and access_setting is not None
