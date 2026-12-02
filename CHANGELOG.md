@@ -10,6 +10,17 @@ the stack under another app.
 
 ### Changes
 
+- An `mcp_servers` entry a client writes may carry `cron_fence`. `fenced`
+  keeps the server out of cron jobs without their own `enabled_toolsets`,
+  whatever its address, while chats keep it. `allowed` puts an entry at a
+  fenced add-on's address into those jobs when the add-on sets the new
+  `permissions.cronClientAllow`; CalDAV does, so a client can let one
+  calendar into one agent's scheduled jobs. `allowed` is refused, with a log
+  line, at mail and Messages addresses, on entries the stack registers and
+  at other add-ons; any other value fences the server. It applies at the next
+  bootstrap run or `scripts/cron-fence.sh`. Entries without the key behave as
+  before. See "Servers you add and cron jobs" in docs/extending.md.
+
 - `hermes-browser-bootstrap` now `extends` `hermes-api-bootstrap` in
   `docker-compose.yml` and sets only the keys that differ, so an add-on flag
   or mount is written once. Both bootstraps read their API key file at

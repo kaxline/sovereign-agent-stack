@@ -258,7 +258,12 @@ so a job never gets write tools; `false` or a missing field fences them
 all. Twenty sets
 `true`, so a cron job on the default profile gets a write workspace's
 read/write key. A manifest that fails validation is still fenced by its
-`mcp.name` and by the name of each stored instance. If
+`mcp.name` and by the name of each stored instance.
+`permissions.cronClientAllow: true` (CalDAV) lets a client mark its own entry
+at the add-on's address `cron_fence: allowed`, so cron jobs get it; it needs
+`cron` false and is refused on an add-on that sends or reads mail, messages or
+credentials (see
+[docs/extending.md](../docs/extending.md#servers-you-add-and-cron-jobs)). If
 `addon_manifest.py` can't be loaded, the list written on the last run is
 kept. `sh scripts/test-addon-cron-fence.sh` runs the fence in the Hermes
 image.
