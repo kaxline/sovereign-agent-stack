@@ -899,6 +899,40 @@ if grep -qF -- "$pp_ro_token" "$all" || grep -qF -- "$pp_rw_token" "$all"; then 
 rmdir "$pp_share/rw.token"
 run prepare --frob && fail "prepare rejects unknown options"
 reset
+# Linux as a uid other than 1000: the fronts' node user couldn't read the tokens.
+rm -rf "$pp_data"
+printf 'ACTUAL_HOST_PORTS_ENABLED=1\n' > "$ENV_FILE"
+STUB_UNAME=Linux STUB_UID=1001 pp_run --json
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] && [ ! -e "$pp_share" ] \
+  || fail "prepare on Linux as uid 1001 refuses and writes nothing ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
+STUB_UNAME=Linux STUB_UID=1000 pp_run --json
+[ "$brc" = 0 ] && [ -s "$pp_share/ro.token" ] || fail "prepare on Linux as uid 1000 writes the tokens ($brc, $(cat "$tmp/jerr"))"
+
+# --- ensure: share/ always, tokens only with the flag on, never ports ---
+pe_run() {
+  brc=0
+  STACK_PYTHON=host ASSISTANT_DATA_ROOT="$pp_data" "$budget" ensure < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
+  cat "$tmp/jout" "$tmp/jerr" >> "$all"
+}
+rm -rf "$pp_data"
+printf 'ACTUAL_HOST_PORTS_ENABLED=0\n' > "$ENV_FILE"
+pe_run
+[ "$brc" = 0 ] && [ -d "$pp_share" ] && [ "$(mode "$pp_share")" = 700 ] || fail "ensure creates share/ at 0700 ($brc, $(cat "$tmp/jerr"))"
+[ ! -e "$pp_share/ro.token" ] && [ ! -e "$pp_share/rw.token" ] || fail "ensure with the gate off writes no tokens"
+printf 'ACTUAL_HOST_PORTS_ENABLED=1\n' > "$ENV_FILE"
+pe_run
+[ "$brc" = 0 ] && [ -s "$pp_share/ro.token" ] && [ -s "$pp_share/rw.token" ] || fail "ensure with the gate on writes both tokens ($brc, $(cat "$tmp/jerr"))"
+[ "$(mode "$pp_share/ro.token")" = 600 ] || fail "ensure writes tokens at 0600"
+! grep -q 'ACTUAL_MCP_R._PORT' "$ENV_FILE" || fail "ensure picks no ports"
+pe_before="$(cat "$pp_share/ro.token" "$pp_share/rw.token")"
+pe_run
+[ "$pe_before" = "$(cat "$pp_share/ro.token" "$pp_share/rw.token")" ] || fail "a second ensure keeps the tokens"
+if grep -qF -- "$pe_before" "$tmp/jout" "$tmp/jerr"; then fail "ensure prints no token"; fi
+rm -rf "$pp_data/addons/actual/share"
+STUB_UNAME=Linux STUB_UID=1001 pe_run
+[ "$brc" = 0 ] && [ ! -e "$pp_share/ro.token" ] && grep -q 'warning: share tokens not written' "$tmp/jerr" \
+  || fail "ensure on Linux as uid 1001 warns and writes no tokens ($brc, $(cat "$tmp/jerr"))"
+reset
 
 run frobnicate && fail "unknown subcommand must fail"
 

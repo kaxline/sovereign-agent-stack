@@ -63,6 +63,17 @@ describe('createFront', () => {
     }
   });
 
+  it('accepts the Bearer scheme in any case but the token only exactly', async () => {
+    const base = await front();
+
+    for (const authorization of ['bearer tok-123', 'BEARER tok-123', 'BeArEr tok-123']) {
+      expect((await fetch(`${base}/a/mcp`, { headers: { authorization } })).status).toBe(200);
+    }
+    for (const authorization of ['bearer TOK-123', 'bearer', 'bearertok-123', 'bearer  tok-123']) {
+      expect((await fetch(`${base}/a/mcp`, { headers: { authorization } })).status).toBe(401);
+    }
+  });
+
   it('forwards method, path, query and body with the right token', async () => {
     const base = await front();
 

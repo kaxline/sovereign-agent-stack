@@ -100,9 +100,12 @@ Usage: scripts/budget.sh <command> [options]
         port. A token or port that exists is kept. A token path that is a
         folder (Docker makes one when the file is missing) is an error. With
         host_ports off it does nothing. Prints no token.
-  ensure  Create <data root>/addons/actual/instances and secrets (0700). make
-          ensure-local runs this so Docker doesn't create them root-owned on
-          Linux when it bind-mounts them.
+  ensure  Create <data root>/addons/actual/instances, secrets and share (0700).
+          With ACTUAL_HOST_PORTS_ENABLED on it also writes the share tokens
+          that don't exist (not the ports). make ensure-local and make up run
+          this so Docker doesn't create the folders root-owned on Linux when
+          it bind-mounts them, and so a configure on an enabled add-on gets
+          its tokens.
 EOF
 }
 
@@ -853,6 +856,27 @@ pick_port() {
   return 1
 }
 
+# write_share_tokens: the share/ folder (0700) and, for each level, a token
+# file that doesn't exist or is empty (0600, 32 random bytes as hex). The
+# fronts' containers run as uid 1000 and read share/ through a bind mount, so
+# on Linux this needs that uid, as the secret files do. Keeps existing tokens
+# and prints none. Errors go through emit_error.
+write_share_tokens() {
+  local store level f
+  store="${DATA_ROOT}/addons/actual"
+  require_uid "the share tokens"
+  validate_data_root_path "$DATA_ROOT" 2> "${WORK}/root.err" \
+    || emit_error not_found "$(cat "${WORK}/root.err")"
+  for level in ro rw; do
+    f="${store}/share/${level}.token"
+    [[ ! -d "$f" ]] || emit_error command_failed "${f} is a folder (Docker creates one when the token file is missing); stop the stack, remove it with rmdir and run this again"
+    if ! ensure_secret_file "$f" warn bare; then
+      emit_error command_failed "could not write the ${level} share token at ${f}"
+    fi
+    [[ "$SECRET_FILE_CREATED" == 0 ]] || log "Created the ${level} share token (${f})" >&2
+  done
+}
+
 # prepare [--json]: the add-on's hooks.prepare. addon.sh enable runs it before
 # it writes ACTUAL_HOST_PORTS_ENABLED, so the stored setting
 # (config/settings.env, written by configure) counts as well as the flag.
@@ -866,23 +890,14 @@ cmd_prepare() {
       *) die "usage: budget.sh prepare [--json]" ;;
     esac
   done
-  local root store stored envf level f ro_port rw_port
+  local root store stored envf ro_port rw_port
   root="$DATA_ROOT"
   store="${root}/addons/actual"
   stored="$(env_get_file "${store}/config/settings.env" ADDON_ACTUAL_HOST_PORTS 0)"
   if ! env_true ACTUAL_HOST_PORTS_ENABLED && ! env_truthy "$stored"; then
     return 0
   fi
-  validate_data_root_path "$root" 2> "${WORK}/root.err" \
-    || emit_error not_found "$(cat "${WORK}/root.err")"
-  for level in ro rw; do
-    f="${store}/share/${level}.token"
-    [[ ! -d "$f" ]] || emit_error command_failed "${f} is a folder (Docker creates one when the token file is missing); stop the stack, remove it with rmdir and run this again"
-    if ! ensure_secret_file "$f" warn bare; then
-      emit_error command_failed "could not write the ${level} share token at ${f}"
-    fi
-    [[ "$SECRET_FILE_CREATED" == 0 ]] || log "Created the ${level} share token (${f})" >&2
-  done
+  write_share_tokens
   envf="${ENV_FILE:-.env}"
   ro_port="$(env_get ACTUAL_MCP_RO_PORT)"
   rw_port="$(env_get ACTUAL_MCP_RW_PORT)"
@@ -915,6 +930,18 @@ cmd_ensure() {
     local fix="sudo chown -R \"\$(id -u):\$(id -g)\" '${store}'"
     printf '[budget] warning: could not create %s, its instances and its secrets at 0700 (another user, often root, owns one); run %s\n' \
       "$store" "$fix" >&2
+  fi
+  # The share fronts mount share/ whole, so it has to exist before compose
+  # starts, and with host_ports on the tokens have to be in it: configure on
+  # an enabled add-on doesn't run prepare. Port picking stays in prepare.
+  mkdir -p "${store}/share" 2> /dev/null && chmod 700 "${store}/share" 2> /dev/null \
+    || printf '[budget] warning: could not create %s at 0700; the share fronts need it\n' "${store}/share" >&2
+  if env_true ACTUAL_HOST_PORTS_ENABLED; then
+    if ! ( write_share_tokens ) > "${WORK}/share.out" 2>&1; then
+      printf '[budget] warning: share tokens not written: %s\n' "$(sed -e 's/^\[budget\] ERROR: //' "${WORK}/share.out" | head -3 | tr '\n' ' ')" >&2
+    else
+      cat "${WORK}/share.out" >&2
+    fi
   fi
 }
 
