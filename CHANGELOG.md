@@ -49,6 +49,11 @@ the stack under another app.
   `LIGHTRAG_DOC_STATUS_STORAGE` lines. Nothing read them, so setting them had
   no effect; an existing `.env` that has them keeps working.
 
+- `.env.example` no longer lists `RETRIEVER` or `SEARX_URL`. Compose has
+  always set both for GPT Researcher (`SEARX_URL` from `WEB_SEARCH_URL`), so
+  setting them in `.env` had no effect; set `WEB_SEARCH_URL` instead. An
+  existing `.env` that has them keeps working.
+
 - `make doctor` and `credentials.sh` treat every placeholder `setup.sh`
   replaces (`change-me*`, `change_me*`, `n8n-local-*`) as unset. Before, a
   dashboard, database or Vikunja secret like `change_me_x` passed doctor, and
