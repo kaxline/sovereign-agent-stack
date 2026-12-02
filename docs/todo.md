@@ -76,7 +76,8 @@ mcp_servers:
 ```
 
 Pinned (always visible) tools: `tasks_list`, `tasks_read`, `projects_list`,
-plus `tasks_create` and `tasks_update` on the read/write profiles. The rest
+plus `tasks_create`, `tasks_update` and `projects_create` on the read/write
+profiles. The rest
 are found through tool search.
 
 ### Signing in without a password

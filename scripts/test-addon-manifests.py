@@ -568,6 +568,13 @@ def vk_variant(**auth):
 
 
 check("vikunja manifest is valid", am.validate(VK) == [], str(am.validate(VK)))
+
+# projects_create is pinned on the read-write profiles. The read-only token
+# doesn't list it, so api-server's pins stay as they were.
+for prof, want in (("default", True), ("browser", True), ("api-server", False)):
+    vk_line = next(p for p in am.mcp_plan(ROOT / "addons", prof, {}) if p.startswith("todos|"))
+    check(f"vikunja pins projects_create on {prof}: {want}",
+          ("projects_create" in vk_line.split("|")[9].split()) == want, vk_line)
 refused("auth.env must cover every level in mcp.profiles",
         vk_variant(env={"rw": "VIKUNJA_MCP_TOKEN_RW"}), "names no token for ro")
 refused("auth.env ro and rw must differ",
