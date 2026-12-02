@@ -25,9 +25,9 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 try:
-    from tools.vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
+    from tools.vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
 except ImportError:  # host tests import this module from compose/hermes
-    from vault_prompt_slot import PromptSlot, action_error as _err, can_prompt as _can_prompt_here
+    from vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -465,7 +465,9 @@ def browser_vault_create_login(identifier: str = "", label: str = "", handle: st
                     "password. For a sign-in form, use action list and fill, or save_login.", "no_new_password_field")
 
     prompt = PROMPT_SLOT.get()
-    if prompt is None or not _can_prompt_here(can_prompt_here, prompt):
+    refusal = prompt_refusal(can_prompt_here, prompt)
+    if refusal:
+        log_refusal(ACTION, refusal)
         return _err(f"This session cannot ask the user to approve a new login (headless/cron/API). Tell them to create "
                     f"the account for {origin} in their own browser, then sign in with the browser-login steps.",
                     "prompt_unavailable")

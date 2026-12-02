@@ -170,6 +170,7 @@ scripts/test-twenty-secrets.sh                  ci
 scripts/test-upgrade-sh.sh                      ci
 scripts/test-vault-capture-secret.py            ci image
 scripts/test-vault-create-login.py              ci image
+scripts/test-vault-prompt-gateway.py            ci image
 scripts/test-vault-sh.sh                        ci
 scripts/test-vikunja-db-pool.py                 ci
 scripts/test-vikunja-token-scope.sh             ci
