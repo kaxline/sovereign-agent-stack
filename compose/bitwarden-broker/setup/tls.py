@@ -41,11 +41,6 @@ class TlsError(Exception):
     """A message for the user; nothing was written."""
 
 
-def _write(path: Path, data: bytes, mode: int) -> None:
-    """Write ``data`` to ``path`` through a temporary file in the same folder, with ``mode``."""
-    write_atomic(path, data, mode)
-
-
 def _pair(dir: Path, stem: str, rotate: bool) -> bool:
     """True when ``<stem>.crt`` and ``<stem>.key`` both exist and stay; raises when only one does."""
     crt, key = dir / f"{stem}.crt", dir / f"{stem}.key"
@@ -147,10 +142,10 @@ def make_local_tls(dir: Path, name: str = LOCAL_NAME, rotate: bool = False) -> N
 
     # Keys first, so a certificate on disk always has its key beside it.
     if not keep_ca:
-        _write(dir / "ca.key", key_bytes(ca_key), 0o600)
-        _write(dir / "ca.crt", ca_cert.public_bytes(pem), 0o644)
-    _write(server_dir / "server.key", key_bytes(server_key), 0o600)
-    _write(server_dir / "server.crt", server_cert.public_bytes(pem), 0o644)
+        write_atomic(dir / "ca.key", key_bytes(ca_key), 0o600)
+        write_atomic(dir / "ca.crt", ca_cert.public_bytes(pem), 0o644)
+    write_atomic(server_dir / "server.key", key_bytes(server_key), 0o600)
+    write_atomic(server_dir / "server.crt", server_cert.public_bytes(pem), 0o644)
 
 
 def _permitted_names(ca_cert) -> set[str]:
@@ -182,5 +177,5 @@ def copy_ca(dir: Path, dest: Path) -> bool:
     if dest.exists() and dest.read_bytes() == data:
         return False
     dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    _write(dest, data, 0o644)
+    write_atomic(dest, data, 0o644)
     return True
