@@ -836,6 +836,104 @@ dcli_run
 [ "$brc" != 0 ] && [ ! -e "$STUB/addon.argv" ] || fail "disconnect-cli without --slug must fail"
 reset
 
+# --- prepare (hooks.prepare) ---
+# With host_ports off: nothing. On (the flag, or the stored setting while the
+# flag isn't written yet): two 0600 bearer tokens under share/ and a loopback
+# port each in .env; nothing existing changes; no token text in any output.
+pp_data="$tmp/prep-data"
+pp_share="$pp_data/addons/actual/share"
+pp_run() { # ARGS...
+  brc=0
+  STACK_PYTHON=host ASSISTANT_DATA_ROOT="$pp_data" "$budget" prepare "$@" < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
+  cat "$tmp/jout" "$tmp/jerr" >> "$all"
+}
+reset
+rm -rf "$pp_data"
+pp_run --json
+[ "$brc" = 0 ] && [ ! -s "$tmp/jout" ] && [ ! -e "$pp_data/addons" ] || fail "prepare with host_ports off writes nothing ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
+printf 'ACTUAL_HOST_PORTS_ENABLED=0\n' >> "$ENV_FILE"
+pp_run --json
+[ "$brc" = 0 ] && [ ! -e "$pp_data/addons" ] && ! grep -q 'ACTUAL_MCP_R._PORT' "$ENV_FILE" || fail "prepare with the flag 0 writes nothing"
+# The stored setting alone (addon.sh enable runs prepare before the flag is written).
+mkdir -p "$pp_data/addons/actual/config"
+printf 'ADDON_ACTUAL_HOST_PORTS=1\n' > "$pp_data/addons/actual/config/settings.env"
+pp_run --json
+[ "$brc" = 0 ] && [ -s "$pp_share/ro.token" ] && [ -s "$pp_share/rw.token" ] || fail "prepare acts on the stored host_ports setting ($brc, $(cat "$tmp/jerr"))"
+rm -rf "$pp_data"
+# The flag on.
+printf 'COMPOSE_PROFILES=core\nACTUAL_HOST_PORTS_ENABLED=1\n' > "$ENV_FILE"
+pp_run --json
+[ "$brc" = 0 ] || fail "prepare with host_ports on exits 0 ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
+for lv in ro rw; do
+  [ -f "$pp_share/$lv.token" ] || fail "prepare writes $lv.token"
+  [ "$(mode "$pp_share/$lv.token")" = 600 ] || fail "$lv.token is mode 600 ($(mode "$pp_share/$lv.token"))"
+  [ "$(tr -d '\n' < "$pp_share/$lv.token" | wc -c | tr -d ' ')" = 64 ] || fail "$lv.token holds 32 bytes as hex"
+done
+[ "$(mode "$pp_share")" = 700 ] || fail "share/ is mode 700 ($(mode "$pp_share"))"
+[ "$(cat "$pp_share/ro.token")" != "$(cat "$pp_share/rw.token")" ] || fail "the two tokens differ"
+pp_ro="$(grep '^ACTUAL_MCP_RO_PORT=' "$ENV_FILE" | cut -d= -f2)"
+pp_rw="$(grep '^ACTUAL_MCP_RW_PORT=' "$ENV_FILE" | cut -d= -f2)"
+case "$pp_ro$pp_rw" in '' | *[!0-9]*) fail "prepare writes numeric ports to .env ($pp_ro, $pp_rw)" ;; esac
+[ -n "$pp_ro" ] && [ -n "$pp_rw" ] && [ "$pp_ro" != "$pp_rw" ] || fail "the two ports differ ($pp_ro, $pp_rw)"
+[ "$(grep -c '^ACTUAL_MCP_R._PORT=' "$ENV_FILE")" = 2 ] && grep -qx 'COMPOSE_PROFILES=core' "$ENV_FILE" || fail "prepare leaves the rest of .env alone"
+# Rerun: nothing changes.
+pp_before="$(cat "$pp_share/ro.token" "$pp_share/rw.token" "$ENV_FILE")"
+pp_run --json
+[ "$brc" = 0 ] && [ "$pp_before" = "$(cat "$pp_share/ro.token" "$pp_share/rw.token" "$ENV_FILE")" ] || fail "a second prepare changes nothing"
+# A set port stays; an empty one is filled; an empty token file is replaced.
+printf 'ACTUAL_HOST_PORTS_ENABLED=1\nACTUAL_MCP_RO_PORT=41234\nACTUAL_MCP_RW_PORT=\n' > "$ENV_FILE"
+: > "$pp_share/rw.token"
+pp_ro_token="$(cat "$pp_share/ro.token")"
+pp_run --json
+grep -qx 'ACTUAL_MCP_RO_PORT=41234' "$ENV_FILE" || fail "a set port is kept"
+grep -qE '^ACTUAL_MCP_RW_PORT=[0-9]+$' "$ENV_FILE" || fail "an empty port is filled ($(cat "$ENV_FILE"))"
+[ -s "$pp_share/rw.token" ] && [ "$(cat "$pp_share/ro.token")" = "$pp_ro_token" ] || fail "an empty token is replaced and a kept one is not"
+pp_rw_token="$(cat "$pp_share/rw.token")"
+# A token path that is a folder: refused, folder kept, nothing printed of tokens.
+rm -f "$pp_share/rw.token"
+mkdir "$pp_share/rw.token"
+pp_run --json
+[ "$brc" != 0 ] && [ -d "$pp_share/rw.token" ] || fail "a token path that is a folder fails and stays ($brc)"
+grep -q '"error":"command_failed"' "$tmp/jout" && grep -q "$pp_share/rw.token" "$tmp/jout" || fail "the folder error names the path ($(cat "$tmp/jout"))"
+if grep -qF -- "$pp_ro_token" "$all" || grep -qF -- "$pp_rw_token" "$all"; then fail "token text appears in output"; fi
+rmdir "$pp_share/rw.token"
+run prepare --frob && fail "prepare rejects unknown options"
+reset
+# Linux as a uid other than 1000: the fronts' node user couldn't read the tokens.
+rm -rf "$pp_data"
+printf 'ACTUAL_HOST_PORTS_ENABLED=1\n' > "$ENV_FILE"
+STUB_UNAME=Linux STUB_UID=1001 pp_run --json
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] && [ ! -e "$pp_share" ] \
+  || fail "prepare on Linux as uid 1001 refuses and writes nothing ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
+STUB_UNAME=Linux STUB_UID=1000 pp_run --json
+[ "$brc" = 0 ] && [ -s "$pp_share/ro.token" ] || fail "prepare on Linux as uid 1000 writes the tokens ($brc, $(cat "$tmp/jerr"))"
+
+# --- ensure: share/ always, tokens only with the flag on, never ports ---
+pe_run() {
+  brc=0
+  STACK_PYTHON=host ASSISTANT_DATA_ROOT="$pp_data" "$budget" ensure < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
+  cat "$tmp/jout" "$tmp/jerr" >> "$all"
+}
+rm -rf "$pp_data"
+printf 'ACTUAL_HOST_PORTS_ENABLED=0\n' > "$ENV_FILE"
+pe_run
+[ "$brc" = 0 ] && [ -d "$pp_share" ] && [ "$(mode "$pp_share")" = 700 ] || fail "ensure creates share/ at 0700 ($brc, $(cat "$tmp/jerr"))"
+[ ! -e "$pp_share/ro.token" ] && [ ! -e "$pp_share/rw.token" ] || fail "ensure with the gate off writes no tokens"
+printf 'ACTUAL_HOST_PORTS_ENABLED=1\n' > "$ENV_FILE"
+pe_run
+[ "$brc" = 0 ] && [ -s "$pp_share/ro.token" ] && [ -s "$pp_share/rw.token" ] || fail "ensure with the gate on writes both tokens ($brc, $(cat "$tmp/jerr"))"
+[ "$(mode "$pp_share/ro.token")" = 600 ] || fail "ensure writes tokens at 0600"
+! grep -q 'ACTUAL_MCP_R._PORT' "$ENV_FILE" || fail "ensure picks no ports"
+pe_before="$(cat "$pp_share/ro.token" "$pp_share/rw.token")"
+pe_run
+[ "$pe_before" = "$(cat "$pp_share/ro.token" "$pp_share/rw.token")" ] || fail "a second ensure keeps the tokens"
+if grep -qF -- "$pe_before" "$tmp/jout" "$tmp/jerr"; then fail "ensure prints no token"; fi
+rm -rf "$pp_data/addons/actual/share"
+STUB_UNAME=Linux STUB_UID=1001 pe_run
+[ "$brc" = 0 ] && [ ! -e "$pp_share/ro.token" ] && grep -q 'warning: share tokens not written' "$tmp/jerr" \
+  || fail "ensure on Linux as uid 1001 warns and writes no tokens ($brc, $(cat "$tmp/jerr"))"
+reset
+
 run frobnicate && fail "unknown subcommand must fail"
 
 # --- No password in any output, or in curl or docker argv ---

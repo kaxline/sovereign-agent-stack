@@ -57,7 +57,7 @@ if [ "$1 $2 $3 $4" = "compose up --no-deps --exit-code-from" ] && [ "${DOCKER_FA
 fi
 if [ "$1 $2 $3 $4 $5 $6" = "compose --profile * config --format json" ]; then
   [ "${DOCKER_FAIL_CONFIG:-0}" = 1 ] && { echo "config failed" >&2; exit 1; }
-  cat "${FIXTURES}/compose-config.json"
+  cat "${COMPOSE_CONFIG_FILE:-${FIXTURES}/compose-config.json}"
   exit 0
 fi
 if [ "$1 $2 $3" = "manifest inspect --verbose" ]; then
@@ -1851,6 +1851,124 @@ if grep -q synthetic- "$STUB_LOG"; then bad "secret never reaches the docker log
 if grep -rq synthetic- "${root}/data/addons/.log" "${root}/data/addons/"*.log 2> /dev/null; then bad "secret leaves no value in the add-on logs"; else ok "secret leaves no value in the add-on logs"; fi
 cp "${tmp}/env.before-instances" "${root}/.env"
 rm -f "${TW_STORE}/instances/hosted.json" "${TW_STORE}/instances/rdonly.json" "${TW_STORE}"/secrets/hosted.* "${TW_STORE}/secrets/rdonly.key_ro"
+
+# share, urls and token secrets (Actual), against the real Actual manifest.
+AC_STORE="${root}/data/addons/actual"
+mkdir -p "${AC_STORE}/instances" "${AC_STORE}/share"
+# Validation needs the hook script to exist; no hook runs here.
+: > "${root}/scripts/budget.sh"
+cp "${root}/.env" "${tmp}/env.before-actual"
+printf 'ACTUAL_MCP_ENABLED=1\nACTUAL_HOST_PORTS_ENABLED=1\n' >> "${root}/.env"
+printf '%s' '{"server":"https://actual.example.com","sync_id":"sync-a"}' > "${AC_STORE}/instances/bud.json"
+printf '%s' '{"server":"https://actual.example.com","sync_id":"sync-b","bind":{"default":"rw"}}' > "${AC_STORE}/instances/wr.json"
+printf '%s\n' 'synthetic-ro-token' > "${AC_STORE}/share/ro.token"
+cat > "${tmp}/compose-actual.json" << 'JSON'
+{"services": {
+  "actual-mcp-ro-share": {"image": "x", "ports": [{"target": 3000, "published": "5007", "host_ip": "127.0.0.1"}]},
+  "actual-mcp-rw-share": {"image": "x", "ports": [{"target": 3000, "published": "5008", "host_ip": "127.0.0.1"}]},
+  "actual-mcp-ro": {"image": "x"}, "actual-mcp-rw": {"image": "x"}}}
+JSON
+export COMPOSE_CONFIG_FILE="${tmp}/compose-actual.json"
+# The copied .env may already have ACTUAL_* lines and the first line for a
+# name wins, so the lines are rewritten rather than appended to.
+set_actual_env() { # ACTUAL_HOST_PORTS_ENABLED value
+  sed -i.bak -e "s/^ACTUAL_HOST_PORTS_ENABLED=.*/ACTUAL_HOST_PORTS_ENABLED=$1/" -e 's/^ACTUAL_MCP_ENABLED=.*/ACTUAL_MCP_ENABLED=1/' "${root}/.env" && rm -f "${root}/.env.bak"
+}
+set_actual_env 1
+addon_json instances actual --json
+expect_rc "instances actual --json" 0
+r=0; python3 -c 'import json,sys
+rows = {}
+for l in open(sys.argv[1]).read().splitlines():
+    d = json.loads(l); rows[d["slug"]] = d
+b, w = rows["bud"], rows["wr"]
+sys.exit(0 if (b["urls"] == {"ro": "http://127.0.0.1:5007/bud/mcp", "rw": None} and b["url"] == b["urls"]["ro"]
+  and w["urls"] == {"ro": "http://127.0.0.1:5007/wr/mcp", "rw": "http://127.0.0.1:5008/wr/mcp"} and w["url"] == w["urls"]["rw"]
+  and b["header"] == "Authorization" and b["scheme"] == "Bearer"
+  and b["levels"] == {"ro": True, "rw": False} and w["levels"] == {"ro": True, "rw": False}) else 1)' "$out" || r=1
+check "instances actual --json gives per-level host URLs, share.auth header and token levels" "$r"
+if grep -q synthetic- "$out" "$err"; then bad "instances actual --json never prints a token"; else ok "instances actual --json never prints a token"; fi
+addon_json instances twenty --json
+if python3 -c 'import json,sys
+for l in open(sys.argv[1]).read().splitlines():
+    d = json.loads(l)
+    assert d["urls"] == {"ro": d["url"], "rw": d["url"]}' "$out"; then ok "instances twenty --json: urls equal url at both levels"; else bad "instances twenty --json: urls equal url at both levels"; fi
+
+# hostPorts in list --json: on while the gate flag is 1, null while 0, absent
+# for an add-on without share.listen; token files are named, never read. The
+# copied .env already has ACTUAL_* lines, and the first line for a name wins,
+# so the lines are rewritten rather than appended to.
+set_actual_env 1
+addon_json list --json
+expect_rc "list --json with Actual's host ports on" 0
+r=0; python3 -c 'import json,sys,os
+a = {x["shortId"]: x for x in json.load(open(sys.argv[1]))}
+store = os.path.realpath(sys.argv[2])
+hp = a["actual"]["hostPorts"]
+sys.exit(0 if (hp == {"ro": {"port": 5007, "tokenFile": store + "/share/ro.token"},
+                      "rw": {"port": 5008, "tokenFile": store + "/share/rw.token"}}
+               and "hostPorts" not in a["twenty"] and "hostPorts" not in a["gptr"]) else 1)' "$out" "$AC_STORE" || r=1
+check "list --json gives Actual's hostPorts and none for add-ons without share.listen" "$r"
+if grep -q synthetic- "$out" "$err"; then bad "list --json never prints a token"; else ok "list --json never prints a token"; fi
+set_actual_env 0
+addon_json list --json
+r=0; python3 -c 'import json,sys
+a = {x["shortId"]: x for x in json.load(open(sys.argv[1]))}
+sys.exit(0 if "hostPorts" in a["actual"] and a["actual"]["hostPorts"] is None else 1)' "$out" || r=1
+check "list --json gives hostPorts null while ACTUAL_HOST_PORTS_ENABLED is 0" "$r"
+# The compose config still publishes the fronts (--profile '*'), but with the
+# gate at 0 nothing serves those ports.
+addon_json instances actual --json
+r=0; python3 -c 'import json,sys
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()]
+sys.exit(0 if rows and all(d["url"] is None and d["urls"] == {"ro": None, "rw": None}
+                           and d["levels"] == {"ro": False, "rw": False} for d in rows) else 1)' "$out" || r=1
+check "instances actual --json gives null URLs and no levels while the gate is 0" "$r"
+set_actual_env 1
+
+sec_run() {
+  rc=0
+  "$BASH_UNDER_TEST" "${root}/scripts/addon.sh" secret "$@" < /dev/null > "${tmp}/sec.out" 2> "${tmp}/sec.err" || rc=$?
+}
+sec_run actual --instance bud --level ro
+if [ "$rc" = 0 ] && [ "$(cat "${tmp}/sec.out")" = synthetic-ro-token ] && [ "$(wc -c < "${tmp}/sec.out" | tr -d ' ')" = 18 ]; then ok "secret actual prints the ro token with no newline"; else bad "secret actual prints the ro token with no newline: rc=$rc"; fi
+sec_run actual --instance bud --level rw
+if [ "$rc" = 2 ] && [ ! -s "${tmp}/sec.out" ]; then ok "secret actual refuses a level whose token file is missing or not served"; else bad "secret actual refuses a missing token: rc=$rc"; fi
+printf '%s' 'synthetic-rw-token' > "${AC_STORE}/share/rw.token"
+sec_run actual --instance bud --level rw
+if [ "$rc" = 2 ] && [ ! -s "${tmp}/sec.out" ]; then ok "secret actual refuses rw for a budget not served on rw"; else bad "secret actual refuses rw for a budget not served on rw: rc=$rc"; fi
+sec_run actual --instance wr --level rw
+if [ "$rc" = 0 ] && [ "$(cat "${tmp}/sec.out")" = synthetic-rw-token ]; then ok "secret actual prints the rw token for a budget bound rw"; else bad "secret actual prints the rw token for a budget bound rw: rc=$rc"; fi
+sec_run actual --instance nosuch --level ro
+if [ "$rc" = 2 ] && [ ! -s "${tmp}/sec.out" ]; then ok "secret actual refuses an unknown slug"; else bad "secret actual refuses an unknown slug: rc=$rc"; fi
+
+addon_in '{"share":"rw"}' configure actual --instance bud
+expect_rc "configure actual --instance share rw" 0
+if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("share") == "rw" else 1)' "${AC_STORE}/instances/bud.json"; then ok "configure stores share rw"; else bad "configure stores share rw"; fi
+addon_json instances actual --json
+if python3 -c 'import json,sys
+rows = {json.loads(l)["slug"]: json.loads(l) for l in open(sys.argv[1]).read().splitlines()}
+b = rows["bud"]
+sys.exit(0 if b["urls"]["rw"] == "http://127.0.0.1:5008/bud/mcp" and b["levels"]["rw"] is True and b["url"] == b["urls"]["ro"] else 1)' "$out"; then ok "share rw serves the budget on the rw listener"; else bad "share rw serves the budget on the rw listener"; cat "$out"; fi
+sec_run actual --instance bud --level rw
+if [ "$rc" = 0 ] && [ "$(cat "${tmp}/sec.out")" = synthetic-rw-token ]; then ok "secret actual prints the rw token once share is rw"; else bad "secret actual prints the rw token once share is rw: rc=$rc"; fi
+addon_in '{"share":null}' configure actual --instance bud
+expect_rc "configure actual --instance share null" 0
+if python3 -c 'import json,sys; sys.exit(0 if "share" not in json.load(open(sys.argv[1])) and json.load(open(sys.argv[1]))["sync_id"] == "sync-a" else 1)' "${AC_STORE}/instances/bud.json"; then ok "configure share null removes the field and keeps the rest"; else bad "configure share null removes the field and keeps the rest"; fi
+addon_in '{"share":"ro"}' configure actual --instance bud
+expect_rc "configure actual share ro is refused" 2
+printf '%s' '{"url":"https://crm.example.com","access":"write","local":false}' > "${TW_STORE}/instances/tw.json"
+addon_in '{"share":"rw"}' configure twenty --instance tw
+expect_rc "configure twenty share rw is refused" 2
+r=0; grep -q "share" "$out" || r=1
+check "the refusal names share" "$r"
+addon_in '{"share":null}' configure twenty --instance tw
+expect_rc "configure twenty share null is refused too" 2
+rm -f "${TW_STORE}/instances/tw.json"
+unset COMPOSE_CONFIG_FILE
+cp "${tmp}/env.before-actual" "${root}/.env"
+rm -rf "${AC_STORE}"
+rm -f "${root}/scripts/budget.sh"
 
 export ADDONS_DIR="$saved_addons_dir"
 cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-compose.yml"

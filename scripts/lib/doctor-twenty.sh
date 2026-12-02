@@ -25,7 +25,7 @@ twenty_json_local() {
 }
 
 # Why the bootstrap would refuse a key file, as addon_manifest.py's
-# _key_problem says it, or nothing. Never prints the value.
+# key_problem says it, or nothing. Never prints the value.
 twenty_key_problem() {
   if [[ ! -f "$1" ]]; then
     printf missing

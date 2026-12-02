@@ -57,9 +57,9 @@ Usage: scripts/crm.sh <command> [options]
   login-link [--slug S]
         Local workspace: print a URL that signs a browser in as the owner,
         good for 15 minutes. Only the URL goes to stdout.
-  key create --name NAME --access read|write [--slug S]
-  key revoke --id ID [--slug S]
-  key list --name NAME [--slug S] --json
+  key create --name NAME --access read|write [--slug S [--owner-stdin]]
+  key revoke --id ID [--slug S [--owner-stdin]]
+  key list --name NAME [--slug S [--owner-stdin]] --json
         One person's Twenty API key, for Boundary. create prints
         {"id","token"} on one line; revoke prints nothing; list prints
         {"id","name","revoked"} per active key with that name
@@ -70,7 +70,9 @@ Usage: scripts/crm.sh <command> [options]
         stderr, and the token never does. Slug main (the default) is the
         local instance, signed in as the owner from .env. Another slug uses
         its stored url, with the owner login from TWENTY_OWNER_EMAIL and
-        TWENTY_OWNER_PASSWORD in the environment.
+        TWENTY_OWNER_PASSWORD in the environment, or with --owner-stdin
+        from one JSON object {"email","password"} on stdin, which keeps
+        the login off every command line and environment.
   mode 0|1          Single- (0) or multi-workspace (1) local instance
   ensure            Create data dirs and sync flags (run by make ensure-local)
   connect --slug S [--replace] --json
@@ -749,7 +751,7 @@ key_error() { # key_error CODE MESSAGE
 }
 
 cmd_key() {
-  local action="${1:-}" name="" access="" id="" slug="main"
+  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login=""
   [[ $# -eq 0 ]] || shift
   case "$action" in
     create | revoke | list) ;;
@@ -761,6 +763,7 @@ cmd_key() {
       --access) access="${2:-}"; shift 2 ;;
       --id) id="${2:-}"; shift 2 ;;
       --slug) slug="${2:-}"; shift 2 ;;
+      --owner-stdin) owner_stdin=1; shift ;;
       --json) [[ "$action" == list ]] || die "unknown option for key ${action}: --json"; shift ;;
       *) die "unknown option for key ${action}: $1" ;;
     esac
@@ -782,6 +785,15 @@ cmd_key() {
       [[ -z "$id$access" ]] || die "key list takes only --name and --slug"
       args+=(--name "$name") ;;
   esac
+  if [[ -n "$owner_stdin" ]]; then
+    [[ "$slug" != main ]] || die "--owner-stdin is for a workspace other than main; main signs in with the owner in .env"
+    # Read with the builtin, before anything else can consume stdin. The login
+    # then travels only through this shell's memory and a pipe to
+    # twenty_admin.py: no argv, no environment, no container env.
+    IFS= read -r -d '' login || true
+    [[ -n "${login//[[:space:]]/}" ]] || die "--owner-stdin needs {\"email\", \"password\"} on stdin; stdin is empty"
+    args+=(--owner-stdin)
+  fi
   load_rows
   has_row "$slug" || die "no workspace '${slug}' — make crm-init or make crm-add"
 
@@ -794,12 +806,18 @@ cmd_key() {
     crm_admin "${args[@]}"
     return
   fi
-  [[ -n "${TWENTY_OWNER_EMAIL:-}" && -n "${TWENTY_OWNER_PASSWORD:-}" ]] \
-    || die "set TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD in the environment for workspace '${slug}'"
-  local opts=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR \
-    --env TWENTY_OWNER_EMAIL --env TWENTY_OWNER_PASSWORD)
+  local opts=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR)
   path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
   is_local_slug "$slug" && opts+=(--network-of twenty-server)
+  if [[ -n "$owner_stdin" ]]; then
+    # printf is a builtin: the pipe's writer is a subshell, not a new program.
+    printf '%s' "$login" | ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
+      stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}"
+    return
+  fi
+  [[ -n "${TWENTY_OWNER_EMAIL:-}" && -n "${TWENTY_OWNER_PASSWORD:-}" ]] \
+    || die "set TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD in the environment for workspace '${slug}'"
+  opts+=(--env TWENTY_OWNER_EMAIL --env TWENTY_OWNER_PASSWORD)
   ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
     stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}"
 }

@@ -10,6 +10,9 @@ other's.
 The password comes from the Keychain through the mail apps' launcher, or, for
 terminal runs, from the environment variable the account's `password_env`
 names (see mail_credentials.py). It never comes from the config file.
+
+mail_index also calls config_path(), which resolves a path setting against
+the config file's directory.
 """
 
 from __future__ import annotations
@@ -82,7 +85,8 @@ def _address(value, where: str) -> str:
     return addr
 
 
-def _path(value, where: str, base: Path) -> Path:
+def config_path(value, where: str, base: Path) -> Path:
+    """value with env vars and ~ expanded, resolved against base. Raises ConfigError."""
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{where} must be a path")
     p = Path(os.path.expandvars(value)).expanduser()
@@ -120,7 +124,7 @@ def account_settings(item: dict, base: Path, *, where: str) -> dict:
     password_env = item.get("password_env")
     if password_env is not None and (not isinstance(password_env, str) or not _ENV_NAME.fullmatch(password_env)):
         raise ConfigError(f"{where}: `password_env` must be an environment variable name like WORK_IMAP_PASSWORD")
-    tls_ca = _path(item["tls_ca"], f"{where}.tls_ca", base) if "tls_ca" in item else None
+    tls_ca = config_path(item["tls_ca"], f"{where}.tls_ca", base) if "tls_ca" in item else None
     timeout = item.get("timeout", 60)
     if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
         raise ConfigError(f"{where}: `timeout` must be a positive number of seconds")

@@ -76,6 +76,17 @@ describe('readRows', () => {
     expect(readRows(dir, true).map((r) => r.slug)).toEqual(['home']);
   });
 
+  it('treats share "rw" as writable and ignores any other share value', () => {
+    writeRow('shared', { server: 'local', sync_id: 's1', bind: { default: 'ro' }, share: 'rw' }, 'tok');
+    writeRow('unbound', { server: 'local', sync_id: 's2', share: 'rw' }, 'tok');
+    writeRow('odd', { server: 'local', sync_id: 's3', bind: { default: 'ro' }, share: 'ro' }, 'tok');
+    writeRow('truthy', { server: 'local', sync_id: 's4', share: true }, 'tok');
+    writeRow('bound', { server: 'local', sync_id: 's5', bind: { default: 'rw' }, share: 'other' }, 'tok');
+
+    expect(readRows(dir, true).map((r) => r.slug)).toEqual(['bound', 'shared', 'unbound']);
+    expect(readRows(dir, false).map((r) => r.slug)).toEqual(['bound', 'odd', 'shared', 'truthy', 'unbound']);
+  });
+
   it('maps server "local" to the stack Actual server', () => {
     writeRow('home', { server: 'local', sync_id: 's1' }, 'tok');
 

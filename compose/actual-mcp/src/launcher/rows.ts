@@ -71,8 +71,10 @@ function isHttpUrl(value: string): boolean {
 }
 
 /**
- * Reads every row under `dir`. With `write`, keeps only rows whose `bind` gives some profile `rw`
- * (the stack's per-instance binding, a map from profile to `ro` or `rw`).
+ * Reads every row under `dir`. With `write`, keeps only rows that are writable: `bind` (the
+ * stack's per-instance binding, a map from profile to `ro` or `rw`) gives some profile `rw`, or
+ * the stack field `share` is `"rw"` (served on the read-write server for the host listener, with
+ * no profile writing). Any other `share` value is ignored.
  * A row that can't be served is skipped with one line to `warn` (stderr by default).
  */
 export function readRows(dir: string, write: boolean, warn: (line: string) => void = stderrLine): Row[] {
@@ -122,7 +124,8 @@ function readRow(dir: string, slug: string, write: boolean, skip: (reason: strin
     skip('bind must map profiles to ro or rw');
     return undefined;
   }
-  const writable = bind !== undefined && Object.values(bind as Record<string, unknown>).includes('rw');
+  const writable =
+    (bind !== undefined && Object.values(bind as Record<string, unknown>).includes('rw')) || fields.share === 'rw';
   if (write && !writable) return undefined;
 
   const server = fields.server;

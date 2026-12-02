@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "title": "Actual Budget",
   "tagline": "Read and edit an Actual Budget file from chat",
-  "description": "Connects Hermes to Actual Budget files, one MCP entry per connected budget, served by actual-mcp-ro (read-only) and actual-mcp-rw (write). A budget is read-only on every profile until its bind gives the default and browser profiles rw (scripts/budget.sh access SLUG write); api-server and cron get only the read-only server. The budget is financial data. permissions.reads stays empty because the manifest's finance read class has not shipped. run-bank-sync is not exposed. See docs/budget.md.",
+  "description": "Connects Hermes to Actual Budget files, one MCP entry per connected budget, served by actual-mcp-ro (read-only) and actual-mcp-rw (write). A budget is read-only on every profile until its bind gives the default and browser profiles rw (scripts/budget.sh access SLUG write); api-server and cron get only the read-only server. The host_ports setting publishes each server on a loopback port behind a bearer token, and an instance's share field set to rw serves it on the read-write server for sharing without giving any profile write access. The budget is financial data. permissions.reads stays empty because the manifest's finance read class has not shipped. run-bank-sync is not exposed. See docs/budget.md.",
   "publisher": {
     "name": "sovereign-agent-stack",
     "url": "https://github.com/kaxline/sovereign-agent-stack"
@@ -29,6 +29,20 @@
       "port": 5006,
       "when": {
         "gate": "ACTUAL_LOCAL_ENABLED"
+      }
+    },
+    "ro-share": {
+      "compose": "actual-mcp-ro-share",
+      "port": 3000,
+      "when": {
+        "gate": "ACTUAL_HOST_PORTS_ENABLED"
+      }
+    },
+    "rw-share": {
+      "compose": "actual-mcp-rw-share",
+      "port": 3000,
+      "when": {
+        "gate": "ACTUAL_HOST_PORTS_ENABLED"
       }
     }
   },
@@ -157,6 +171,11 @@
       "flag": "ACTUAL_LOCAL_ENABLED",
       "profile": "budget-local",
       "seed": false
+    },
+    {
+      "flag": "ACTUAL_HOST_PORTS_ENABLED",
+      "profile": "budget-share",
+      "seed": false
     }
   ],
   "settings": {
@@ -165,6 +184,12 @@
       "default": false,
       "flag": "ACTUAL_LOCAL_ENABLED",
       "label": "Bundled local Actual server"
+    },
+    "host_ports": {
+      "type": "bool",
+      "default": false,
+      "flag": "ACTUAL_HOST_PORTS_ENABLED",
+      "label": "Publish the MCP servers on loopback ports for sharing"
     }
   },
   "web": {
@@ -172,6 +197,12 @@
     "path": "/"
   },
   "hooks": {
+    "prepare": {
+      "script": [
+        "scripts/budget.sh",
+        "prepare"
+      ]
+    },
     "init": {
       "script": [
         "scripts/budget.sh",
@@ -239,5 +270,41 @@
   },
   "store": {
     "dataLeaves": "Budget data is read from and written to the Actual server each budget connects to. The bundled local server keeps it on this Mac."
+  },
+  "share": {
+    "levels": {
+      "read": "ro",
+      "write": "rw"
+    },
+    "auth": {
+      "header": "Authorization",
+      "scheme": "Bearer",
+      "tokens": {
+        "ro": "share/ro.token",
+        "rw": "share/rw.token"
+      }
+    },
+    "listen": {
+      "ro": "ro-share",
+      "rw": "rw-share"
+    },
+    "forward": {
+      "methods": [
+        "POST",
+        "GET",
+        "DELETE"
+      ],
+      "path": "",
+      "query": [],
+      "headers": {
+        "request": [
+          "Mcp-Session-Id"
+        ],
+        "response": [
+          "Mcp-Session-Id"
+        ]
+      }
+    },
+    "handout": false
   }
 }

@@ -255,13 +255,81 @@ stops.
 
 The `budget` network holds `hermes`, `actual-server` and the two MCP
 containers, and nothing else. The MCP servers take requests without bearer
-auth, so network membership is the access control. The network isn't
+auth, so network membership is the access control. The loopback fronts in
+[Sharing a budget](#sharing-a-budget) are on `budget` too, and check a token. The network isn't
 `internal`, because the MCP containers may need to reach a remote Actual
 server.
 
 With `HERMES_TERMINAL_BACKEND=local` the agent's shell runs inside `hermes`,
 which is on `budget`, so any profile with a shell tool can reach
 `actual-mcp-rw` with curl, whatever a budget's bind says.
+
+## Sharing a budget
+
+Boundary shares a budget with someone else through a gateway on the host. The
+gateway needs each MCP server on a loopback port, so the stack can publish
+them behind a bearer token:
+
+```bash
+scripts/addon.sh configure actual <<< '{"host_ports": true}'
+scripts/addon.sh enable actual
+```
+
+`host_ports` sets `ACTUAL_HOST_PORTS_ENABLED`, which starts
+`actual-mcp-ro-share` and `actual-mcp-rw-share` (compose profile
+`budget-share`) on `127.0.0.1:ACTUAL_MCP_RO_PORT` and `ACTUAL_MCP_RW_PORT`.
+Each runs the image's `build/launcher/front.js`: a request without
+`Authorization: Bearer <that server's token>` gets 401, and anything else goes
+to `actual-mcp-ro` or `actual-mcp-rw` unchanged, without the `Authorization`
+header. `POST`, `GET` and `DELETE` on `/<slug>/mcp` and `Mcp-Session-Id` pass
+through, and an unknown session gets 404. The scheme name `Bearer` is
+case-insensitive; the token is compared exactly. The servers themselves still
+take requests without auth on the `budget` network.
+
+Changing `host_ports` applies at the next `enable`, as for `local` above.
+`configure` with `{"host_ports": false}` on an enabled add-on writes
+`ACTUAL_HOST_PORTS_ENABLED=0` but leaves the two fronts running. Running
+`scripts/addon.sh enable actual` again then stops them (it stops every service
+whose gate is off), and `addon.sh disable actual` stops them too. Until then
+the ports still answer, but `addon.sh list --json` already reports `hostPorts`
+as `null` and `instances --json` reports null URLs and no levels.
+
+Before services start, `enable` runs `budget.sh prepare`. With `host_ports`
+on, it writes a token per server to
+`<data root>/addons/actual/share/ro.token` and `rw.token` (0600) if there is
+none, and, for each port variable `.env` doesn't set, picks the first free
+loopback port from 5007 (ro) or 5008 (rw) up and writes it to `.env`. It never
+changes a token or port that exists. `make up` and `make ensure-local` run
+`budget.sh ensure`, which creates `share/` (0700) and, with
+`ACTUAL_HOST_PORTS_ENABLED=1`, writes any missing token, so setting
+`host_ports` on an already enabled add-on and running `make up` also works
+(the ports then come from the compose defaults, 5007 and 5008, unless `.env`
+sets them). The fronts mount the whole `share/` folder read-only, so a missing
+token makes the front exit with an error line instead of Docker creating a
+folder. On Linux, `prepare` and `ensure` need the uid 1000 user, because the
+front runs as `node`. A token is per server, not per budget: it reaches every
+budget that server serves, by path.
+`scripts/addon.sh list --json` reports `hostPorts` with each port and token
+file path, and `scripts/addon.sh secret actual --instance <slug> --level
+ro|rw` prints a token.
+
+The read-write server serves a budget when its `bind` gives some profile `rw`.
+To share a budget read-write while every profile keeps it read-only, set the
+instance's `share` field:
+
+```bash
+scripts/addon.sh configure actual --instance <slug> <<< '{"share": "rw"}'
+```
+
+`{"share": null}` clears it. It changes no profile's registration, so chats
+and cron see the budget as before. It does make the budget reachable
+read-write at `http://actual-mcp-rw:3000/<slug>/mcp` from inside `hermes`, so
+with `HERMES_TERMINAL_BACKEND=local` a profile with a shell tool can write to
+it with curl even though no profile is registered rw (see
+[Networks](#networks)). The launcher picks the change up within
+2 seconds. `scripts/addon.sh instances actual --json` lists `urls` with the
+loopback URL for each level, `rw` being `null` while the budget isn't served
+read-write. Both are `null` while `ACTUAL_HOST_PORTS_ENABLED` is off.
 
 ## Limits and quirks
 

@@ -207,6 +207,21 @@ Those two are read only: nothing writes them to a file or prints them. A
 local workspace under another slug also needs them, and the local Twenty
 running.
 
+With `--owner-stdin`, the login comes on stdin as one JSON object instead, and
+the two variables are ignored:
+
+```bash
+printf '%s' '{"email": "owner@example.com", "password": "..."}' \
+  | scripts/crm.sh key list --slug hosted --name Ada --owner-stdin --json
+```
+
+Use it when the environment would be visible to others, such as a command run
+on a remote stack host over SSH, where the variables end up on that host's
+command line. `crm.sh` passes the login to `twenty_admin.py` through a pipe,
+never in argv or a process or container environment. `--owner-stdin` with
+`--slug main`, an empty stdin, or anything other than an object with a
+non-empty `email` and `password` and no other fields is a usage error (exit 1).
+
 ### Workspace files from before 0.3.13
 
 Since stack 0.3.14 nothing reads `compose/twenty/workspaces/<slug>.env`, and
