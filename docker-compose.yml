@@ -718,6 +718,13 @@ services:
       # Pins search_path; the role owns this schema and can create nothing else.
       - VIKUNJA_DATABASE_SCHEMA=vikunja
       - VIKUNJA_DATABASE_SSLMODE=disable
+      # svc_vikunja has CONNECTION LIMIT 10 (compose/postgres/provision.sh).
+      # Vikunja's pool defaults to 100 open and 50 idle, and at minute 0 its
+      # eight hourly cron jobs start with the per-minute ones, each in its own
+      # transaction. Past the limit, db.NewSession exits the process. 8 leaves
+      # two connections for CLI runs such as make todo-init.
+      - VIKUNJA_DATABASE_MAXOPENCONNECTIONS=8
+      - VIKUNJA_DATABASE_MAXIDLECONNECTIONS=4
     env_file:
       # Compose parses this service with the profile off, so the file may be absent.
       - path: ./compose/postgres/services/vikunja.env
