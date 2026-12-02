@@ -367,7 +367,22 @@ def _split_stack_fields(manifest: dict, values):
         fields["bind"] = dict(values["bind"])
     if "trust" in values:
         fields["trust"] = _checked_trust(values["trust"])
+    if "share" in values:
+        fields["share"] = _checked_share(manifest, values["share"])
     return rest, fields
+
+
+def _checked_share(manifest: dict, share):
+    """`share`: "rw" serves the instance on the read-write server for sharing
+    without binding any profile rw, None removes the field. Only an add-on
+    whose instance URL has {access} and whose share block offers write has it."""
+    entries = [e for e in am.mcp_entries(manifest) if "instances" in e]
+    block = am.share_block(manifest) or {}
+    if not (entries and "{access}" in entries[0]["instances"]["url"] and "write" in block.get("levels", {})):
+        raise InputError("share: this add-on cannot serve an instance read-write for sharing", "share")
+    if share is not None and share != "rw":
+        raise InputError('share must be "rw" or null', "share")
+    return share
 
 
 def _checked_trust(trust) -> str:
@@ -393,13 +408,13 @@ def apply_instance(manifest: dict, data_root: Path, slug: str, values: dict,
     """Write VALUES into instance SLUG, merged over what it holds. With
     REPLACE (connect --force) the instance is VALUES alone: settings left out
     fall back to their defaults and this slug's stored secrets left out are
-    deleted. VALUES may carry `bind` and `trust` (_split_stack_fields), stored
+    deleted. VALUES may carry `bind`, `trust` and `share` (_split_stack_fields), stored
     beside the settings."""
     slug = _slug(slug)
     schema = _inst_schema(manifest)
     d = addon_dir(data_root, manifest)
     if not replace and isinstance(values, dict) and "endpoint" in _instance_values(d, slug) \
-            and not set(values) <= {"trust", "bind"}:
+            and not set(values) <= {"trust", "bind", "share"}:
         raise InputError("an endpoint instance takes only trust and bind; "
                          "change the rest with connect --endpoint --force", "slug")
     values, fields = _split_stack_fields(manifest, values)
@@ -410,6 +425,8 @@ def apply_instance(manifest: dict, data_root: Path, slug: str, values: dict,
     merged = {} if replace else _instance_values(d, slug)
     merged.update(plain)
     merged.update(fields)
+    for name in [k for k, v in merged.items() if k == "share" and v is None]:
+        del merged[name]
     _write(d / "instances" / f"{slug}.json", json.dumps(merged, indent=2) + "\n", 0o644)
     for name, value in clean.items():
         if schema[name]["type"] == "secret" and not schema[name].get("transient"):
@@ -741,5 +758,7 @@ def listing(manifest: dict, data_root: Path, environ, figures=None) -> dict:
                 view["trust"] = vals["trust"]
         if isinstance(vals.get("bind"), dict):
             view["bind"] = vals["bind"]
+        if vals.get("share") == "rw":
+            view["share"] = "rw"
         out["instances"][slug] = view
     return out

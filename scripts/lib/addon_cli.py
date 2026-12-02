@@ -345,6 +345,22 @@ def cmd_secret(args) -> None:
     d = store.addon_dir(args.data_root, manifest)
     if slug not in store.slugs(d):
         raise Fail(f"{args.sid} has no instance {slug}")
+    token_path = (manifest["share"].get("auth") or {}).get("tokens", {}).get(args.level)
+    if token_path is not None:
+        # A token-file add-on: the level must be served for this instance.
+        entry = next(e for e in am.mcp_entries(manifest) if "instances" in e)
+        values = store._instance_values(d, slug)
+        if args.level == "rw" and not am.rw_served(values, entry["profiles"]):
+            raise Fail(f"instance {slug} is not served at rw")
+        try:
+            token = (d / token_path).read_text(encoding="utf-8").rstrip("\r\n")
+        except (OSError, UnicodeDecodeError):
+            token = ""
+        if not token or not am.KEY_TEXT_RE.match(token):
+            raise Fail(f"{args.sid} has no {args.level} token")
+        sys.stdout.write(token)
+        sys.stdout.flush()
+        return
     name = (am._share_auth_secrets(am.mcp_entries(manifest)) or {}).get(args.level)
     if name is None:
         raise Fail(f"{args.sid} names no key for {args.level}")

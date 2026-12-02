@@ -123,7 +123,7 @@ STACK_SERVICES = {"llm", "search", "storage", "postgres", "neo4j", "redis", "sec
 SETTING_TYPES = {"string", "int", "bool", "choice", "port", "secret", "url", "path", "list", "date"}
 # Instance fields the stack owns and stores beside an instance's settings
 # (instances/<slug>.json): bind (profiles), trust and endpoint (CR 0044).
-STACK_INSTANCE_FIELDS = {"bind", "trust", "endpoint"}
+STACK_INSTANCE_FIELDS = {"bind", "trust", "endpoint", "share"}
 # Setting names the stack fills in itself; a schema may not declare them.
 RESERVED_SETTINGS = {"slug"} | STACK_INSTANCE_FIELDS
 # share (CR 0044 R1): the levels an instance may be shared at, and the HTTP
@@ -534,7 +534,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
     if "share" in manifest:
         errors.extend(_validate_share(manifest["share"],
                                       mcp_entries(manifest) if isinstance(mcp, (dict, list)) else [],
-                                      repo))
+                                      repo, manifest.get("services")))
 
     return errors
 
@@ -553,7 +553,7 @@ def _share_auth_secrets(entries: list) -> dict | None:
     return None
 
 
-def _validate_share(share, entries: list, repo) -> list[str]:
+def _validate_share(share, entries: list, repo, services=None) -> list[str]:
     """`share` (CR 0044 R1): whether and how a provider's gateway may share one
     instance with a Circle. {levels, forward, memberKeys?, handout?}.
 
@@ -564,17 +564,29 @@ def _validate_share(share, entries: list, repo) -> list[str]:
     parameters kept and the headers passed each way. memberKeys names host
     scripts Boundary runs directly to create, revoke and list one person's
     credential; they are not hooks, so a token never goes through the hook
-    pipeline."""
+    pipeline.
+
+    An add-on whose mcp.instances has no auth declares share.auth instead:
+    {header, scheme, tokens: {LEVEL: path}}, one token file per level under
+    the add-on's data folder, keyed by the values of share.levels. share.listen
+    ({LEVEL: key of services}) names the service whose published host port
+    serves each level."""
     if not isinstance(share, dict):
         return ["share must be an object {levels, forward, memberKeys, handout}"]
     errors: list[str] = []
     err = errors.append
-    extra = set(share) - {"levels", "forward", "memberKeys", "handout"}
+    extra = set(share) - {"levels", "forward", "memberKeys", "handout", "auth", "listen"}
     if extra:
         err(f"share has unknown fields: {', '.join(sorted(extra))}")
     secrets = _share_auth_secrets(entries)
-    if secrets is None:
-        err("share needs an mcp entry with instances.auth: each level names its credential there")
+    if "auth" in share:
+        if secrets is not None:
+            err("share.auth is refused when mcp.instances has auth: the levels name its secrets")
+        errors.extend(_validate_share_auth(share["auth"], share.get("levels")))
+    elif secrets is None:
+        err("share needs an mcp entry with instances.auth or a share.auth: each level names its credential")
+    if "listen" in share:
+        errors.extend(_validate_share_listen(share["listen"], services))
     levels = share.get("levels")
     if not (isinstance(levels, dict) and levels):
         err("share.levels must map read (and optionally write) to an mcp.instances.auth.secret key")
@@ -583,7 +595,7 @@ def _validate_share(share, entries: list, repo) -> list[str]:
             err("share.levels may offer read and write only")
         if "read" not in levels:
             err("share.levels must offer read")
-        if secrets is not None:
+        if secrets is not None and "auth" not in share:
             for level in sorted(set(levels) & SHARE_LEVELS):
                 if not (isinstance(levels[level], str) and levels[level] in secrets):
                     err(f"share.levels.{level} must be {' or '.join(sorted(secrets))}, "
@@ -603,6 +615,50 @@ def _validate_share(share, entries: list, repo) -> list[str]:
                 errors.extend(_validate_script(keys[name], f"share.memberKeys.{name}", repo))
     if "handout" in share and not isinstance(share["handout"], bool):
         err("share.handout must be true or false")
+    return errors
+
+
+SHARE_TOKEN_PATH_RE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\Z")
+
+
+def _validate_share_auth(auth, levels) -> list[str]:
+    if not isinstance(auth, dict):
+        return ["share.auth must be an object {header, scheme, tokens}"]
+    errors: list[str] = []
+    err = errors.append
+    extra = set(auth) - {"header", "scheme", "tokens"}
+    if extra:
+        err(f"share.auth has unknown fields: {', '.join(sorted(extra))}")
+    if not (isinstance(auth.get("header"), str) and HEADER_RE.match(auth["header"])):
+        err("share.auth.header must be an HTTP header name")
+    if not (isinstance(auth.get("scheme"), str) and auth["scheme"] and "|" not in auth["scheme"]
+            and KEY_TEXT_RE.match(auth["scheme"])):
+        err("share.auth.scheme must be a non-empty word such as Bearer")
+    tokens = auth.get("tokens")
+    if not (isinstance(tokens, dict) and tokens):
+        err("share.auth.tokens must map each level to a token file path under the add-on's data folder")
+        return errors
+    if isinstance(levels, dict):
+        want = {v for v in levels.values() if isinstance(v, str)}
+        if set(tokens) != want:
+            err(f"share.auth.tokens must have exactly the share.levels values: {', '.join(sorted(want))}")
+    for level, path in sorted(tokens.items()):
+        if not (isinstance(path, str) and SHARE_TOKEN_PATH_RE.match(path)
+                and ".." not in path.split("/")):
+            err(f"share.auth.tokens.{level} must be a relative path under the add-on's data folder, "
+                "without .. segments")
+    return errors
+
+
+def _validate_share_listen(listen, services) -> list[str]:
+    if not (isinstance(listen, dict) and listen):
+        return ["share.listen must map ro and rw to a key of services"]
+    errors: list[str] = []
+    if set(listen) - {"ro", "rw"}:
+        errors.append("share.listen may name ro and rw only")
+    for level, key in sorted(listen.items()):
+        if not (isinstance(key, str) and isinstance(services, dict) and key in services):
+            errors.append(f"share.listen.{level} must be a key of services")
     return errors
 
 
@@ -649,7 +705,7 @@ def share_block(manifest: dict) -> dict | None:
     if not isinstance(share, dict):
         return None
     if _validate_share(share, mcp_entries(manifest) if isinstance(manifest.get("mcp"), (dict, list)) else [],
-                       None):
+                       None, manifest.get("services")):
         return None
     return share
 
@@ -2022,11 +2078,21 @@ def client_url(url: str, published: dict | None) -> str | None:
 def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
                    environ=os.environ) -> list[dict]:
     """One dict per stored instance of add-on SID, from the default profile's
-    instances-plan line (an instance with no plan line is left out): slug, on, access, trust, url (client_url of the plan's
-    URL, None when it has none), header, scheme, levels ({"ro", "rw"}: whether
-    that level's key file exists) and endpoint. `on` uses ENVIRON; url uses a
-    copy with the add-on's builtin flag on, so an instance that is off only
-    because of the flag keeps its URL. Key values are never read."""
+    instances-plan line (an instance with no plan line is left out): slug, on,
+    access, trust, url (the instance's own level of urls, None when it has
+    none), header, scheme, levels ({"ro", "rw"}: whether that level's key file
+    exists) and endpoint, then urls ({"ro", "rw"}).
+
+    `on` uses ENVIRON; the URLs use a copy with the add-on's builtin flag on, so
+    an instance that is off only because of the flag keeps its URL. A URL
+    without {access} is the same at both levels: client_url of the plan's URL.
+    With {access}, each level's URL is the template rendered at that level and
+    made host-reachable. When the manifest has share.listen, that is the host
+    port published by the level's listen service with the URL's path, and None
+    when nothing is published or, for rw, when the instance is not served on the
+    read-write server (rw_served). With share.auth, header and scheme come from
+    it and a level is true when its token file exists (and, for rw, the
+    instance is served there). Key and token values are never read."""
     manifest = None
     for path, m, errors in checked_dir(addons_dir):
         if path.parent.name == sid and not errors:
@@ -2044,6 +2110,10 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
             fields = line.split("|")
             target[fields[0]] = fields
     secrets = (inst.get("auth") or {}).get("secret") or {}
+    share = share_block(manifest) or {}
+    share_auth = share.get("auth")
+    listen = share.get("listen")
+    has_access = "{access}" in inst["url"]
     access_setting = SETTING_REF_RE.fullmatch(inst["access"]).group(1) if "access" in inst else None
     out = []
     for slug in _store_slugs(store)[0]:
@@ -2053,16 +2123,59 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
         values = _instance_values(store, slug, schema) or {}
         access = values.get(access_setting) if access_setting else None
         raw_url = url_rows.get(fields[0], fields)[3]
-        url = client_url(raw_url, published) if raw_url else None
+        served_rw = rw_served(values, mcp["profiles"])
+        own = "ro"
+        if has_access and not isinstance(values.get("endpoint"), str):
+            bound = (values["bind"].get("default") if isinstance(values.get("bind"), dict)
+                     else mcp["profiles"].get("default"))
+            own = "rw" if bound == "rw" and access != "read" else "ro"
+            urls = {lv: _level_url(inst["url"], values, schema, lv, slug, published, manifest, listen)
+                    for lv in ("ro", "rw")}
+            if listen and not served_rw:
+                urls["rw"] = None
+        else:
+            one = client_url(raw_url, published) if raw_url else None
+            urls = {"ro": one, "rw": one}
+        if share_auth:
+            header, scheme = share_auth["header"], share_auth["scheme"]
+            levels = {lv: (store / share_auth["tokens"][lv]).is_file() and (lv == "ro" or served_rw)
+                      for lv in ("ro", "rw")}
+        else:
+            header, scheme = fields[10], fields[11]
+            levels = {lv: bool(secrets.get(lv)) and (store / "secrets" / f"{slug}.{secrets[lv]}").is_file()
+                      for lv in ("ro", "rw")}
         out.append({
             "slug": slug, "on": fields[2] == "1",
             "access": access if isinstance(access, str) else "",
             "trust": "untrusted" if fields[14] == "untrusted" else "trusted",
-            "url": url, "header": fields[10], "scheme": fields[11],
-            "levels": {lv: bool(secrets.get(lv)) and (store / "secrets" / f"{slug}.{secrets[lv]}").is_file()
-                       for lv in ("ro", "rw")},
-            "endpoint": isinstance(values.get("endpoint"), str)})
+            "url": urls[own] if raw_url else None, "header": header, "scheme": scheme,
+            "levels": levels,
+            "endpoint": isinstance(values.get("endpoint"), str),
+            "urls": urls})
     return out
+
+
+def rw_served(values: dict, profiles: dict) -> bool:
+    """Whether an instance is served on the read-write server: some profile
+    binds it rw (its bind, or mcp.profiles without one) or its `share` is rw."""
+    if values.get("share") == "rw":
+        return True
+    bind = values.get("bind") if isinstance(values.get("bind"), dict) else profiles
+    return "rw" in bind.values()
+
+
+def _level_url(template, values, schema, level, slug, published, manifest, listen) -> str | None:
+    """One level's host-reachable URL of an instance whose url has {access}."""
+    url = _instance_url(template, values, schema, level, slug)
+    key = (listen or {}).get(level)
+    if key is None:
+        return client_url(url, published)
+    svc = manifest["services"][key]
+    port = ((published or {}).get(svc["compose"]) or {}).get(svc["port"])
+    if port is None:
+        return None
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, f"127.0.0.1:{port}", parts.path, parts.query, parts.fragment))
 
 
 def vault_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
