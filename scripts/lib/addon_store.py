@@ -673,6 +673,36 @@ def web_view(manifest: dict, environ, figures) -> dict | None:
     return out
 
 
+def host_ports_view(manifest: dict, data_root: Path, environ, figures) -> dict | None:
+    """listing's "hostPorts" for an add-on whose share block has `listen`:
+    {level: {"port", "tokenFile"}} while every listening service's gate flag
+    is on, else None. port is the host port compose publishes for the
+    service's `port` (None when it isn't published or compose config gave no
+    figures). tokenFile is the absolute path of share.auth.tokens[level] in
+    the add-on's data folder, or None without one; the file is not read."""
+    share = am.share_block(manifest)
+    listen = share.get("listen") if isinstance(share, dict) else None
+    if not isinstance(listen, dict) or not listen:
+        return None
+    services = manifest.get("services") if isinstance(manifest.get("services"), dict) else {}
+    auth = share.get("auth") if isinstance(share.get("auth"), dict) else {}
+    tokens = auth.get("tokens") if isinstance(auth.get("tokens"), dict) else {}
+    d = addon_dir(data_root, manifest)
+    out = {}
+    for level, key in listen.items():
+        spec = services.get(key) if isinstance(services.get(key), dict) else {}
+        when = spec.get("when")
+        gate = when.get("gate") if isinstance(when, dict) else None
+        if gate and not am.truthy(environ.get(gate)):
+            return None
+        figure = ((figures or {}).get("services") or {}).get(spec.get("compose")) or {}
+        bound = (figure.get("ports") or {}).get(spec.get("port"))
+        token = tokens.get(level)
+        out[level] = {"port": bound[1] if bound else None,
+                      "tokenFile": str(d / token) if isinstance(token, str) else None}
+    return out
+
+
 def image_size(manifests, platform: str):
     """Sum of layer sizes in the `docker manifest inspect --verbose` entry for
     PLATFORM ("linux/arm64"), or None when no entry matches."""
@@ -748,6 +778,8 @@ def listing(manifest: dict, data_root: Path, environ, figures=None) -> dict:
     share = am.share_block(manifest)
     if share is not None:
         out["share"] = share
+        if isinstance(share.get("listen"), dict):
+            out["hostPorts"] = host_ports_view(manifest, data_root, environ, figures)
     for slug in slugs(d):
         vals = _instance_values(d, slug)
         if "endpoint" in vals:

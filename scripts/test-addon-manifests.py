@@ -2016,7 +2016,7 @@ check("actual: data.volumes are the two MCP caches",
 check("actual: no services.<k>.volumes left", not any("volumes" in v for v in ac["services"].values()))
 ac_listing = addon_store.listing(ac, Path("/nonexistent"), {})
 check("actual: listing shows hooks and errors",
-      ac_listing["hooks"] == ["connect", "disconnect", "init"]
+      ac_listing["hooks"] == ["connect", "disconnect", "init", "prepare"]
       and ac_listing["errors"] == ["encryption_password"],
       f"{ac_listing['hooks']} {ac_listing['errors']}")
 

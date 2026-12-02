@@ -1888,6 +1888,33 @@ for l in open(sys.argv[1]).read().splitlines():
     d = json.loads(l)
     assert d["urls"] == {"ro": d["url"], "rw": d["url"]}' "$out"; then ok "instances twenty --json: urls equal url at both levels"; else bad "instances twenty --json: urls equal url at both levels"; fi
 
+# hostPorts in list --json: on while the gate flag is 1, null while 0, absent
+# for an add-on without share.listen; token files are named, never read. The
+# copied .env already has ACTUAL_* lines, and the first line for a name wins,
+# so the lines are rewritten rather than appended to.
+set_actual_env() { # ACTUAL_HOST_PORTS_ENABLED value
+  sed -i.bak -e "s/^ACTUAL_HOST_PORTS_ENABLED=.*/ACTUAL_HOST_PORTS_ENABLED=$1/" -e 's/^ACTUAL_MCP_ENABLED=.*/ACTUAL_MCP_ENABLED=1/' "${root}/.env" && rm -f "${root}/.env.bak"
+}
+set_actual_env 1
+addon_json list --json
+expect_rc "list --json with Actual's host ports on" 0
+r=0; python3 -c 'import json,sys,os
+a = {x["shortId"]: x for x in json.load(open(sys.argv[1]))}
+store = os.path.realpath(sys.argv[2])
+hp = a["actual"]["hostPorts"]
+sys.exit(0 if (hp == {"ro": {"port": 5007, "tokenFile": store + "/share/ro.token"},
+                      "rw": {"port": 5008, "tokenFile": store + "/share/rw.token"}}
+               and "hostPorts" not in a["twenty"] and "hostPorts" not in a["gptr"]) else 1)' "$out" "$AC_STORE" || r=1
+check "list --json gives Actual's hostPorts and none for add-ons without share.listen" "$r"
+if grep -q synthetic- "$out" "$err"; then bad "list --json never prints a token"; else ok "list --json never prints a token"; fi
+set_actual_env 0
+addon_json list --json
+r=0; python3 -c 'import json,sys
+a = {x["shortId"]: x for x in json.load(open(sys.argv[1]))}
+sys.exit(0 if "hostPorts" in a["actual"] and a["actual"]["hostPorts"] is None else 1)' "$out" || r=1
+check "list --json gives hostPorts null while ACTUAL_HOST_PORTS_ENABLED is 0" "$r"
+set_actual_env 1
+
 sec_run() {
   rc=0
   "$BASH_UNDER_TEST" "${root}/scripts/addon.sh" secret "$@" < /dev/null > "${tmp}/sec.out" 2> "${tmp}/sec.err" || rc=$?
