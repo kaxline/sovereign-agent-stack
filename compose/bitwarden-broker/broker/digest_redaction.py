@@ -23,6 +23,8 @@ on character boundaries and the result decodes cleanly.
 
 Stdlib only, and no package-relative imports: patch-digest-redaction.py copies
 this file into Hermes as agent/digest_redaction.py.
+
+The broker's server also calls ``valid_base`` to check a base before filling.
 """
 
 from __future__ import annotations
@@ -50,7 +52,7 @@ def new_base() -> int:
     return secrets.randbelow(MODULUS - 256) + 256
 
 
-def _valid_base(base) -> bool:
+def valid_base(base) -> bool:
     return type(base) is int and 256 <= base < MODULUS
 
 
@@ -85,7 +87,7 @@ def build_entry(value: str, base: int) -> dict:
     """
     if not isinstance(value, str) or not value:
         raise ValueError("value must be a non-empty string")
-    if not _valid_base(base):
+    if not valid_base(base):
         raise ValueError("base must be an int with 256 <= base < 2**61 - 1")
     key = secrets.token_bytes(KEY_BYTES)
     seen: set[bytes] = set()
@@ -115,7 +117,7 @@ def normalize_entry(entry) -> tuple | None:
         if not isinstance(entry, dict):
             return None
         key_b64, base, forms = entry["key"], entry["base"], entry["forms"]
-        if not isinstance(key_b64, str) or not _valid_base(base) or not isinstance(forms, list) or not forms:
+        if not isinstance(key_b64, str) or not valid_base(base) or not isinstance(forms, list) or not forms:
             return None
         key = base64.b64decode(key_b64.encode("ascii"), validate=True)
         if len(key) != KEY_BYTES:
