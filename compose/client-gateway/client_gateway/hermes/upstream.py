@@ -91,7 +91,15 @@ class Upstream:
         self._tasks: set[asyncio.Task] = set()
 
     async def start(self) -> None:
-        self._http = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+        # force_close: every request, the websocket upgrade included, gets its own
+        # TCP connection. Reusing the ticket request's keep-alive connection for the
+        # upgrade lets uvicorn (httptools, 0.54) arm its HTTP keep-alive timer on the
+        # socket after the upgrade when the response's last ASGI message comes late,
+        # and close the websocket with no close frame 5 s later, mid-turn.
+        self._http = aiohttp.ClientSession(
+            cookie_jar=aiohttp.CookieJar(unsafe=True),
+            connector=aiohttp.TCPConnector(force_close=True),
+        )
         self._runner = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
