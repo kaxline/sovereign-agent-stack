@@ -37,3 +37,89 @@ load_fns() {
     command -v "$_tk_fn" >/dev/null 2>&1 || fail "$_tk_fn missing from $_tk_file"
   done
 }
+
+# registration_harness [ADDON...]: sets up a test of the bootstrap's add-on MCP
+# registration. It loads register_addon_mcp_servers and the plan functions it
+# calls from compose/hermes/bootstrap-api-profile.sh, and stubs every writer
+# they reach. ADDONS_DIR is a temp folder holding only the named add-ons'
+# manifests, or the repo's addons/ when none is named. REG_TMP is the temp
+# folder; the test removes it in its own EXIT trap.
+#
+# Each stubbed call is recorded on its own line, an empty profile as default:
+#   register:PROFILE:KEY:TITLE:URL:TIMEOUT:CONNECT_TIMEOUT:TOOLS
+#   bearer:PROFILE:KEY:URL:ENV_KEY:TIMEOUT:CONNECT_TIMEOUT:HEADER SCHEME
+#   headers:PROFILE:KEY:URL:TIMEOUT:CONNECT_TIMEOUT:HEADERS:TOOLS
+#   drop:PROFILE:KEY:URL                (KEY empty: any entry at URL)
+#   set:PROFILE:PATH=VALUE
+#   pin:PROFILE:KEY:TOOLS
+#   env:PROFILE:NAME=VALUE  unenv:PROFILE:NAME
+#   trust:PROFILE:KEY:VALUE  reconcile:PROFILE:ARGS
+#   kw:PROFILE:KEY:JSON                 (only with REG_KEYWORDS=1)
+#
+# `run PROFILE` calls register_addon_mcp_servers. `got [ERE]` puts the lines
+# recorded since the last `got` in $calls, keeping only lines matching ERE
+# when given. The stubs write to a file because the bootstrap reads its plan
+# in a pipeline, whose subshell can't set the test's variables.
+registration_harness() {
+  REG_TMP="$(mktemp -d)"
+  ADDON_MANIFEST_PY="${ROOT}/scripts/lib/addon_manifest.py"
+  if [ "$#" -gt 0 ]; then
+    ADDONS_DIR="${REG_TMP}/addons"
+    for _tk_addon in "$@"; do
+      mkdir -p "${ADDONS_DIR}/${_tk_addon}"
+      cp "${ROOT}/addons/${_tk_addon}/addon.json" "${ADDONS_DIR}/${_tk_addon}/addon.json" \
+        || fail "addons/${_tk_addon}/addon.json not found"
+    done
+  else
+    ADDONS_DIR="${ROOT}/addons"
+  fi
+  : > "${REG_TMP}/record"
+  load_fns "${ROOT}/compose/hermes/bootstrap-api-profile.sh" \
+    addon_mcp_plan addon_mcp_pin_args register_addon_mcp_servers mcp_tool_name
+
+  log() { :; }
+  _tk_rec() { printf '%s\n' "$1" >> "${REG_TMP}/record"; }
+  profile_env_file() { printf '%s/env/%s.env\n' "$REG_TMP" "${1:-default}"; }
+  caldav_profile_env_file() { profile_env_file "$@"; }
+  register_mcp_server() {
+    _tk_rec "register:${1:-default}:$2:$3:$4:$5:$6:$(shift 6; echo "$*")"
+  }
+  write_bearer_mcp_entry() {
+    _tk_rec "bearer:${1:-default}:$2:$3:$4:$5:$6:${7:-} ${8:-}"
+  }
+  write_headers_mcp_entry() {
+    _tk_rec "headers:${1:-default}:$2:$3:$4:$5:$6:$(shift 6; echo "$*")"
+  }
+  drop_mcp_entries_for_url() { _tk_rec "drop:${1:-default}:$2:$3"; }
+  hermes_config_set() { _tk_rec "set:${1:-default}:$2=$3"; }
+  pin_mcp_tools() { _tk_rec "pin:${1:-default}:$2:$(shift 2; echo "$*")"; }
+  upsert_env() { _tk_rec "env:$(basename "$1" .env):$2=$3"; }
+  remove_env_key() { _tk_rec "unenv:$(basename "$1" .env):$2"; }
+  set_mcp_trust() { _tk_rec "trust:${1:-default}:$2:$3"; }
+  reconcile_addon_instance_servers() { _tk_rec "reconcile:${1:-default}:$(shift; echo "$*")"; }
+  write_mcp_search_keywords() {
+    [ "${REG_KEYWORDS:-0}" = 1 ] || return 0
+    _tk_rec "kw:${1:-default}:$2:$3"
+  }
+  run() { register_addon_mcp_servers "$1" > /dev/null; }
+  got() {
+    calls="$(cat "${REG_TMP}/record")"
+    : > "${REG_TMP}/record"
+    if [ -n "${1:-}" ]; then
+      calls="$(printf '%s\n' "$calls" | grep -E "$1" || true)"
+    fi
+  }
+}
+
+# expect_calls MESSAGE [LINE...]: fails with MESSAGE unless $calls (from
+# `got`) is exactly LINE..., in order. No LINE means nothing was recorded.
+expect_calls() {
+  _tk_msg="$1"
+  shift
+  _tk_want=""
+  for _tk_line in "$@"; do
+    _tk_want="${_tk_want}${_tk_want:+
+}${_tk_line}"
+  done
+  [ "$calls" = "$_tk_want" ] || fail "${_tk_msg}; got: $(printf '%s' "$calls" | tr '\n' ';')"
+}
