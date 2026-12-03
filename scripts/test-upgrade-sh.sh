@@ -308,4 +308,46 @@ out="$(UNAME=Linux v319)" || fail "v0.3.19 bare: $out"
 case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.19 bare result: $out" ;; esac
 [ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.19 bare up.sh args: $(cat "${stack}/up.args")"
 
+# --- v0.3.20 -------------------------------------------------------------------
+new_stack v320
+cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+v320() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.19 --to v0.3.20 --json); }
+
+# The gateway profile and Actual on, and an override mounting the old key path.
+printf '%s\n' 'COMPOSE_PROFILES=core, client-gateway' 'ACTUAL_MCP_ENABLED=true' \
+  'COMPOSE_FILE=docker-compose.yml:extra.yml' > "${stack}/.env"
+printf 'services:\n  hermes-browser-bootstrap:\n    environment:\n      - BOOTSTRAP_API_ENV=/bootstrap/browser.env\n' \
+  > "${stack}/extra.yml"
+printf 'services: {}\n' > "${stack}/docker-compose.override.yml"
+cp "${stack}/.env" "${tmp}/env.before"
+for _ in 1 2; do
+  out="$(v320)" || fail "v0.3.20 hook failed: $out"
+  [ "$(cat "${stack}/up.args")" = "--build client-gateway --build actual-mcp-rw --build actual-mcp-ro --reload-hermes" ] \
+    || fail "v0.3.20 up.sh args: $(cat "${stack}/up.args")"
+  python3 - "$(printf '%s\n' "$out" | tail -1)" << 'EOF' || fail "v0.3.20 done line: $out"
+import json, sys
+d = json.loads(sys.argv[1])
+assert [n["id"] for n in d["needs_user"]] == ["bootstrap-key-mount"], d
+m = d["needs_user"][0]["message"]
+assert m.startswith("extra.yml mounts") and "/bootstrap/profile.env" in m, d
+assert d["notices"] == [], d
+EOF
+done
+cmp -s "${stack}/.env" "${tmp}/env.before" || fail "v0.3.20 changed .env"
+
+# The default override with the new path, and the old one: only the old one is named.
+printf 'services:\n  hermes-api-bootstrap:\n    volumes:\n      - ./k.env:/bootstrap/profile.env:ro\n' > "${stack}/extra.yml"
+printf 'services:\n  hermes-api-bootstrap:\n    volumes:\n      - ./k.env:/bootstrap/api-server.env:ro\n' \
+  > "${stack}/docker-compose.override.yml"
+out="$(v320)" || fail "v0.3.20 default override: $out"
+case "$out" in *'"message":"docker-compose.override.yml mounts'*) ;; *) fail "v0.3.20 default override: $out" ;; esac
+
+# Neither add-on, no overrides: only the Hermes reload. Naming client-gateway
+# on up.sh would start it, so it isn't rebuilt outside its profile.
+rm "${stack}/extra.yml" "${stack}/docker-compose.override.yml"
+: > "${stack}/.env"
+out="$(v320)" || fail "v0.3.20 bare: $out"
+case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.20 bare result: $out" ;; esac
+[ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.20 bare up.sh args: $(cat "${stack}/up.args")"
+
 echo "ok upgrade.sh"
