@@ -6,13 +6,34 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
-## Unreleased
+## v0.3.20 — 2026-12-03
 
 ### Upgrade steps
 
-- Rebuild the Actual MCP image so the launcher knows the `share` field and
-  the loopback fronts exist: `docker compose up -d --build actual-mcp-rw
-  actual-mcp-ro`. Only installs with the Actual add-on enabled need it.
+- `git checkout v0.3.20 && scripts/setup.sh && scripts/upgrade.sh --from
+  v0.3.19`, or `scripts/install.sh --version v0.3.20 --dir DIR`.
+  `upgrade.sh` runs the `upgrades/v0.3.20.sh` hook, then starts the stack
+  with the rebuilds and the Hermes reload it asks for. No `.env` key changes.
+
+- Both Hermes bootstraps run again on the start, for the new overlays (vault
+  prompts on the dashboard socket, `tool_search` keywords, flat-args tool
+  calls), the key file's move to `/bootstrap/profile.env`, and
+  `dashboard.ws_ping_timeout`. Without `upgrade.sh`: `make hermes-reload`.
+
+- With `client-gateway` in `COMPOSE_PROFILES`, the hook rebuilds
+  `client-gateway` for its new upstream connection. Without `upgrade.sh`:
+  `docker compose up -d --build client-gateway`. An app that starts the
+  gateway some other way rebuilds it the same way.
+
+- With `ACTUAL_MCP_ENABLED` on, the hook rebuilds the Actual MCP image so
+  the launcher knows the `share` field and the loopback fronts. Without
+  `upgrade.sh`: `docker compose up -d --build actual-mcp-rw actual-mcp-ro`.
+
+- When `docker-compose.override.yml` or a file in `COMPOSE_FILE` still
+  mounts the bootstrap key file at `/bootstrap/api-server.env` or
+  `/bootstrap/browser.env`, or sets `BOOTSTRAP_API_ENV`, the hook reports
+  `bootstrap-key-mount`: mount it at `/bootstrap/profile.env` instead (see
+  Changes).
 
 ### Changes
 
