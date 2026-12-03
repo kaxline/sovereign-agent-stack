@@ -76,6 +76,9 @@ done
 mkdir -p "$work/hh/profiles/api-server" "$work/hh/profiles/orchestrator" "$work/hh/profiles/bare"
 cat > "$work/run.sh" <<'EOF'
 set -eu
+# Files made here (Hermes' config backups and logs under /h too) are root's;
+# on Linux the runner couldn't delete them.
+trap 'chown -R "$HOST_IDS" /w' EXIT
 log() { printf '%s\n' "$*"; }
 config_path_for() { echo /h/config.yaml; }
 . /w/fence.sh
@@ -265,7 +268,7 @@ seed_home; PROFILE=api-server BOOTSTRAP_SHARED=0 fence_mail_from_cron_all_profil
 home_lists | sed 's/^/own:/'
 EOF
 
-out="$(docker run --rm --entrypoint /bin/sh \
+out="$(docker run --rm --entrypoint /bin/sh -e HOST_IDS="$(id -u):$(id -g)" \
   -v "$ROOT/addons:/bootstrap/addons:ro" \
   -v "$ROOT/compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro" \
   -v "$ROOT/scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro" \

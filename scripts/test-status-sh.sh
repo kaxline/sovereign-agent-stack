@@ -215,11 +215,23 @@ rm "${FAKE}/podman-cli"
 # The Docker CLI on a Podman socket: podman info when podman is installed.
 printf 'Podman Engine \n' > "${FAKE}/components"
 printf 'true\n' > "${FAKE}/rootless"
-# The host's PATH without any podman on it, for the cases with none.
+# The host's PATH without any podman on it, for the cases with none. A folder
+# holding podman (/usr/bin on GitHub's Ubuntu runners) is swapped for a folder
+# of links to everything else in it, so bash, rm and the rest stay reachable.
 nopodman_path=""
+n=0
 old_ifs="$IFS"; IFS=:
 for d in $PATH; do
-  [ -x "${d}/podman" ] || nopodman_path="${nopodman_path:+${nopodman_path}:}${d}"
+  if [ -x "${d}/podman" ]; then
+    n=$((n + 1))
+    shim="${tmp}/nopodman${n}"
+    mkdir -p "$shim"
+    for f in "$d"/*; do
+      [ "${f##*/}" = podman ] || ln -s "$f" "${shim}/${f##*/}"
+    done
+    d="$shim"
+  fi
+  nopodman_path="${nopodman_path:+${nopodman_path}:}${d}"
 done
 IFS="$old_ifs"
 PATH="$nopodman_path" kind_case "Docker CLI on Podman, no podman" Linux unknown
