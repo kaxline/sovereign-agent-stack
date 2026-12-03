@@ -1,92 +1,65 @@
 #!/bin/sh
 # shellcheck disable=SC2034  # read by the eval'd bootstrap functions
+# shellcheck disable=SC2154  # calls is set by got (lib/testkit.sh)
 # Which Hermes profiles hermes-*-bootstrap gives the mail drafts MCP, and which
-# tools. Registration goes through the generic add-on path
-# (register_addon_mcp_servers reading addons/email-local/addon.json, whose
-# drafts entry has when: {gate: MAIL_DRAFTS_ENABLED}); the calls it makes must
-# match what register_mail_drafts_mcp_servers made before the manifest
-# replaced it.
+# tools, through register_addon_mcp_servers reading addons/email-local/addon.json,
+# whose drafts entry has when: {gate: MAIL_DRAFTS_ENABLED}: the two draft tools,
+# both pinned, on default and browser, never on api-server.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/testkit.sh
 . "${ROOT}/scripts/lib/testkit.sh"
-bootstrap="${ROOT}/compose/hermes/bootstrap-api-profile.sh"
-ADDONS_DIR="${ROOT}/addons"
-ADDON_MANIFEST_PY="${ROOT}/scripts/lib/addon_manifest.py"
 export STACK_PYTHON=host
-
-load_fns "$bootstrap" addon_mcp_plan addon_mcp_pin_args register_addon_mcp_servers mcp_tool_name
-
-log() { :; }
-# The todos entry (mcp.auth) removes its profile key while Vikunja is off.
-profile_env_file() { :; }
-remove_env_key() { :; }
-
-# The real addons/ dir: other add-ons add their own calls, so the stubs record
-# only calls about the two mail servers. The plan is read in a pipeline, so
-# the record comes back through a file rather than the subshell's $calls.
+# The real addons/ dir: other add-ons add their own calls, so `got "$DRAFTS"`
+# keeps only the calls about the drafts server, and `got "$MAIL_AND_DRAFTS"`
+# adds the mail server's.
+registration_harness
+trap 'rm -rf "$REG_TMP"' EXIT
 URL="http://mail-drafts-mcp:8000/mcp"
 MAIL_URL="http://mail-mcp:8000/mcp"
-record="$(mktemp)"
-trap 'rm -f "$record"' EXIT
-run() {
-  register_addon_mcp_servers "$1" > /dev/null
-}
-register_mcp_server() {
-  case "$2" in mail|drafts) ;; *) return 0 ;; esac
-  printf 'register:%s:%s:%s:%s:%s:%s:%s;' "${1:-default}" "$2" "$3" "$4" "$5" "$6" "$(shift 6; echo "$*")" >> "$record"
-}
-hermes_config_set() {
-  case "$2" in mcp_servers.mail.*|mcp_servers.drafts.*) printf 'set:%s:%s=%s;' "${1:-default}" "$2" "$3" >> "$record" ;; esac
-}
-write_mcp_search_keywords() { :; }  # tool_search keywords: test-tool-search-keywords.py
-pin_mcp_tools() {
-  case "$2" in mail|drafts) ;; *) return 0 ;; esac
-  printf 'pin:%s:%s:%s;' "${1:-default}" "$2" "$(shift 2; echo "$*")" >> "$record"
-}
-drop_mcp_entries_for_url() {
-  case "$3" in "$URL"|"$MAIL_URL") printf 'drop:%s:%s;' "${1:-default}" "$3" >> "$record" ;; esac
-}
-got() { calls="$(cat "$record")"; : > "$record"; }
-# Only the drafts calls of a record: with MAIL_MCP_ENABLED=0 the mail entry adds
-# its own drop, which the drafts cases aren't about.
-drafts_only() { printf '%s' "$1" | tr ';' '\n' | grep -E '^(register|pin):[^:]*:drafts:|^drop:[^:]*:http://mail-drafts-mcp' | tr '\n' ';'; }
+DRAFTS='^(register|pin|drop):[^:]*:drafts:|^set:[^:]*:mcp_servers[.]drafts[.]|^drop:[^:]*::http://(mail-drafts-mcp|elsewhere):'
+MAIL_AND_DRAFTS='^(register|pin|drop):[^:]*:(mail|drafts):|^set:[^:]*:mcp_servers[.](mail|drafts)[.]|^drop:[^:]*::http://(mail-mcp|mail-drafts-mcp|elsewhere):'
 
 TOOLS="mail_draft_create mail_draft_status"
 
 export MAIL_MCP_ENABLED=0 MAIL_DRAFTS_ENABLED=0
-run ""; got
-[ "$(drafts_only "$calls")" = "drop:default:${URL};" ] || fail "disabled: default should only drop entries ($calls)"
+run ""; got "$DRAFTS"
+expect_calls "disabled: default should only drop entries" "drop:default::${URL}"
 
 MAIL_DRAFTS_ENABLED=1
 for profile in "" browser; do
-  run "$profile"; got
+  run "$profile"; got "$DRAFTS"
   p="${profile:-default}"
-  [ "$(drafts_only "$calls")" = "register:${p}:drafts:Mail drafts (no sending):${URL}:60:30:${TOOLS};drop:${p}:${URL};pin:${p}:drafts:${TOOLS};" ] \
-    || fail "${p} should register the two draft tools and pin them ($calls)"
+  expect_calls "${p} should register the two draft tools and pin them" \
+    "register:${p}:drafts:Mail drafts (no sending):${URL}:60:30:${TOOLS}" \
+    "drop:${p}:drafts:${URL}" \
+    "pin:${p}:drafts:${TOOLS}"
 done
 
-run api-server; got
-[ "$(drafts_only "$calls")" = "drop:api-server:${URL};" ] || fail "api-server must drop, never register ($calls)"
+run api-server; got "$DRAFTS"
+expect_calls "api-server must drop, never register" "drop:api-server::${URL}"
 
 # The drafts gate stands on its own: drafts on and mail off registers drafts
 # and drops mail, on both interactive profiles.
 MAIL_MCP_ENABLED=0 MAIL_DRAFTS_ENABLED=1
 for profile in "" browser; do
-  run "$profile"; got
+  run "$profile"; got "$MAIL_AND_DRAFTS"
   p="${profile:-default}"
-  [ "$calls" = "drop:${p}:${MAIL_URL};register:${p}:drafts:Mail drafts (no sending):${URL}:60:30:${TOOLS};drop:${p}:${URL};pin:${p}:drafts:${TOOLS};" ] \
-    || fail "${p}: drafts on, mail off registers drafts and drops mail ($calls)"
+  expect_calls "${p}: drafts on, mail off registers drafts and drops mail" \
+    "drop:${p}::${MAIL_URL}" \
+    "register:${p}:drafts:Mail drafts (no sending):${URL}:60:30:${TOOLS}" \
+    "drop:${p}:drafts:${URL}" \
+    "pin:${p}:drafts:${TOOLS}"
 done
 
 # MAIL_DRAFTS_MCP_URL and its timeouts still override the manifest.
 export MAIL_DRAFTS_MCP_URL="http://elsewhere:9000/mcp" MAIL_DRAFTS_MCP_TIMEOUT=90 MAIL_DRAFTS_MCP_CONNECT_TIMEOUT=45
-run browser; got
-case "$calls" in
-  *"register:browser:drafts:Mail drafts (no sending):http://elsewhere:9000/mcp:90:45:${TOOLS};"*) ;;
-  *) fail "MAIL_DRAFTS_MCP_* overrides the manifest ($calls)" ;;
-esac
+run browser; got "$DRAFTS"
+expect_calls "MAIL_DRAFTS_MCP_* overrides the manifest" \
+  "register:browser:drafts:Mail drafts (no sending):http://elsewhere:9000/mcp:90:45:${TOOLS}" \
+  "drop:browser:drafts:http://elsewhere:9000/mcp" \
+  "pin:browser:drafts:${TOOLS}"
 unset MAIL_DRAFTS_MCP_URL MAIL_DRAFTS_MCP_TIMEOUT MAIL_DRAFTS_MCP_CONNECT_TIMEOUT
 
 # reconcile_stack_eager_tools re-pins the same tools under both names.
