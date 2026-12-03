@@ -16,6 +16,10 @@ the stack under another app.
 
 ### Changes
 
+- The client gateway opens its websocket to the Hermes dashboard on a new TCP
+  connection instead of the login request's keep-alive connection. On the
+  reused connection, uvicorn could close the websocket 5 s after it opened,
+  ending a turn in progress with "Hermes restarted during the turn".
 - Actual budgets can be shared from the host. `addon.sh configure actual
   '{"host_ports": true}'` then `enable` starts `actual-mcp-ro-share` and
   `actual-mcp-rw-share` on `127.0.0.1:ACTUAL_MCP_RO_PORT` and
