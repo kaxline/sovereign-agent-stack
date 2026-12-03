@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""scripts/lib/lightrag_client.py against a fake LightRAG on 127.0.0.1.
+
+Covers track_verdict and its CLI exit codes, and the kb-eval fixture's
+status, insert (fresh, reused, leftover cleanup, failed track) and delete
+(busy retry, already gone), including the X-API-Key header.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LIB = ROOT / "scripts" / "lib"
+sys.path.insert(0, str(LIB))
+import lightrag_client as lc  # noqa: E402
+from testkit import Checks  # noqa: E402
+
+KEY = "test-key"
+TMP = Path(tempfile.mkdtemp(prefix="lightrag-client-test-"))
+SRC = TMP / "kb-fixture.md"
+SRC.write_text("Aurora fixture text\n")
+STATE = TMP / "state" / "kb-fixture-state.json"
+FILE_SOURCE = "aurora-kb-eval.md"
+
+
+class Fake:
+    """The fake server's documents and what it answers next."""
+    docs: dict[str, dict] = {}
+    calls: list[str] = []
+    ingest_status = "processed"  # status a newly inserted document gets
+    track_reply: dict = {"status": "running"}
+    busy_deletes = 0  # delete_document answers busy this many times first
+    seq = 0
+
+    @classmethod
+    def reset(cls) -> None:
+        cls.docs = {}
+        cls.calls = []
+        cls.ingest_status = "processed"
+        cls.track_reply = {"status": "running"}
+        cls.busy_deletes = 0
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, status: int, body: object) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n)) if n else {}
+
+    def _authorized(self) -> bool:
+        Fake.calls.append(f"{self.command} {self.path}")
+        if self.headers.get("X-API-Key") != KEY:
+            self._json(401, {"detail": "bad key"})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self._authorized():
+            return
+        if self.path == "/documents":
+            groups: dict[str, list] = {}
+            for doc in Fake.docs.values():
+                groups.setdefault(doc["status"], []).append(doc)
+            self._json(200, {"statuses": groups})
+        elif self.path == "/documents/pipeline_status":
+            self._json(200, {"busy": False})
+        elif self.path.startswith("/documents/track_status/"):
+            self._json(200, Fake.track_reply)
+        else:
+            self._json(404, {"detail": "not found"})
+
+    def do_POST(self):
+        if not self._authorized():
+            return
+        body = self._body()
+        if self.path != "/documents/text":
+            self._json(404, {"detail": "not found"})
+            return
+        Fake.seq += 1
+        doc_id, track_id = f"doc-{Fake.seq}", f"track-{Fake.seq}"
+        Fake.docs[doc_id] = {
+            "id": doc_id,
+            "track_id": track_id,
+            "file_path": body["file_source"],
+            "status": Fake.ingest_status,
+        }
+        self._json(200, {"status": "success", "track_id": track_id})
+
+    def do_DELETE(self):
+        if not self._authorized():
+            return
+        body = self._body()
+        if Fake.busy_deletes:
+            Fake.busy_deletes -= 1
+            self._json(200, {"status": "busy"})
+            return
+        for doc_id in body["doc_ids"]:
+            Fake.docs.pop(doc_id, None)
+        self._json(200, {"status": "deletion_started"})
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+PORT = server.server_address[1]
+threading.Thread(target=server.serve_forever, daemon=True).start()
+
+c = Checks()
+
+
+def cli(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(LIB / "lightrag_client.py"), *args],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def fixture_cli(action: str, key: str = KEY) -> subprocess.CompletedProcess:
+    return cli(
+        "fixture", action, "--port", str(PORT), "--key", key, "--src", str(SRC),
+        "--file-source", FILE_SOURCE, "--state", str(STATE), "--timeout", "5",
+        "--workspace", "ws",
+    )
+
+
+def fixture(timeout: int = 5) -> lc.Fixture:
+    fx = lc.Fixture(lc.Client(PORT, KEY), FILE_SOURCE, STATE, timeout=timeout, workspace="ws", src=SRC)
+    fx.pause = 0.01
+    fx.busy_pause = 0.01
+    return fx
+
+
+# --- track_verdict ----------------------------------------------------------
+
+cases = [
+    ({"status": "failed"}, "failed"),
+    ({"status": "processing", "error": None, "documents": [{"status": "error"}]}, "failed"),
+    ({"documents": [{"status": "cancelled"}]}, "failed"),
+    ({"status": "Completed"}, "done"),
+    ({"pipeline_status": "idle"}, "done"),
+    ({"track_status": "finished"}, "done"),
+    ({"documents": [{"status": "processed"}, {"status": "indexed"}]}, "done"),
+    ({"documents": [{"status": "processed"}, {"status": "pending"}]}, "pending"),
+    ({"status": "processing"}, "pending"),
+    ({}, "pending"),
+    ([], "pending"),
+    # The test matches whole JSON strings, so longer keys such as error_msg do not count.
+    ({"status": "processing", "error_msg": None, "failed_count": 0}, "pending"),
+]
+for payload, want in cases:
+    got = lc.track_verdict(payload)
+    c.expect(got == want, f"track_verdict({payload}) = {got}, want {want}")
+
+for raw, code, out in [
+    ('{"status": "completed"}', 0, "status=completed"),
+    ('{"status": "processing"}', 1, "status=processing"),
+    ('{"status": "failed"}', 2, "status=failed"),
+    ("<html>", 1, "<html>"),
+]:
+    r = cli("verdict", raw)
+    c.expect(r.returncode == code, f"verdict {raw}: exit {r.returncode}, want {code}")
+    c.expect(out in r.stdout, f"verdict {raw}: stdout {r.stdout!r} lacks {out!r}")
+r = cli("verdict", '{"status": "failed"}')
+c.expect('"failed"' in r.stderr, f"failed verdict should echo the reply on stderr: {r.stderr!r}")
+
+
+# --- fixture through the CLI ------------------------------------------------
+
+Fake.reset()
+r = fixture_cli("status")
+c.expect(r.returncode == 0 and json.loads(r.stdout)["count"] == 0, f"empty status: {r.returncode} {r.stdout}")
+
+r = fixture_cli("insert", key="wrong")
+c.expect(r.returncode == 1 and "401" in r.stderr, f"wrong key should fail with 401: {r.returncode} {r.stderr!r}")
+
+r = fixture_cli("insert")
+c.expect(r.returncode == 0, f"insert failed: {r.stderr}")
+out = json.loads(r.stdout or "{}")
+c.expect(out.get("reused") is False and out.get("doc_id") in Fake.docs, f"insert output: {out}")
+state = json.loads(STATE.read_text()) if STATE.is_file() else {}
+c.expect(
+    state.get("doc_id") == out.get("doc_id") and state.get("workspace") == "ws"
+    and state.get("file_source") == FILE_SOURCE,
+    f"state after insert: {state}",
+)
+c.expect("POST /documents/text" in Fake.calls, f"insert never posted: {Fake.calls}")
+
+r = fixture_cli("insert")
+out = json.loads(r.stdout or "{}")
+c.expect(r.returncode == 0 and out.get("reused") is True, f"second insert should reuse: {r.stdout} {r.stderr}")
+c.expect(len(Fake.docs) == 1, f"reuse should not add a document: {Fake.docs}")
+
+r = fixture_cli("delete")
+out = json.loads(r.stdout or "{}")
+c.expect(r.returncode == 0 and out.get("deleted"), f"delete: {r.stdout} {r.stderr}")
+c.expect(not Fake.docs and not STATE.exists(), f"delete left {Fake.docs} / state {STATE.exists()}")
+
+r = fixture_cli("delete")
+out = json.loads(r.stdout or "{}")
+c.expect(r.returncode == 0 and out.get("already_gone") is True, f"second delete: {r.stdout} {r.stderr}")
+
+
+# --- fixture in process (short pauses) --------------------------------------
+
+# A leftover copy that never finished is deleted before the new insert.
+Fake.reset()
+Fake.docs["old"] = {"id": "old", "file_path": FILE_SOURCE, "status": "pending"}
+out = fixture().insert()
+c.expect("old" not in Fake.docs and out.get("doc_id") in Fake.docs, f"leftover not replaced: {Fake.docs}")
+c.expect("DELETE /documents/delete_document" in Fake.calls, f"leftover never deleted: {Fake.calls}")
+
+# A track that reports failure stops the wait.
+Fake.reset()
+Fake.ingest_status = "processing"
+Fake.track_reply = {"status": "processing", "documents": [{"status": "failed"}]}
+try:
+    fixture().insert()
+    c.fail("insert should fail when the track fails")
+except lc.LightRAGError as e:
+    c.expect("track track-" in str(e) and "failed" in str(e), f"failed-track message: {e}")
+
+# A document that stays pending times out.
+Fake.reset()
+Fake.ingest_status = "processing"
+try:
+    fixture(timeout=1).insert()
+    c.fail("insert should time out while the document stays processing")
+except lc.LightRAGError as e:
+    c.expect("timed out" in str(e), f"timeout message: {e}")
+
+# delete retries while LightRAG answers busy, and gives up after eight tries.
+Fake.reset()
+Fake.docs["d1"] = {"id": "d1", "file_path": FILE_SOURCE, "status": "processed"}
+Fake.busy_deletes = 2
+out = fixture().delete()
+c.expect(out == {"deleted": ["d1"]} and not Fake.docs, f"busy delete: {out} {Fake.docs}")
+
+Fake.reset()
+Fake.docs["d1"] = {"id": "d1", "file_path": FILE_SOURCE, "status": "processed"}
+Fake.busy_deletes = 8
+try:
+    fixture().delete()
+    c.fail("delete should give up after eight busy answers")
+except lc.LightRAGError as e:
+    c.expect("stayed busy" in str(e), f"busy message: {e}")
+
+# Only documents named for the fixture count.
+Fake.reset()
+Fake.docs["other"] = {"id": "other", "file_path": "notes.md", "status": "processed"}
+Fake.docs["mine"] = {"id": "mine", "file_path": f"inputs/ws/{FILE_SOURCE}", "status": "processed"}
+st = fixture().status()
+c.expect([d["id"] for d in st["docs"]] == ["mine"], f"status matched {st}")
+
+server.shutdown()
+c.finish("lightrag client: ok")

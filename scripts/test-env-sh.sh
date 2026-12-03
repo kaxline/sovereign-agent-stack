@@ -146,8 +146,10 @@ ENV_FILE="$p" has_compose_profile b || fail "has_compose_profile b in \"a, b\""
 if ENV_FILE="$p" has_compose_profile core; then fail "has_compose_profile: core listed in \"a, b\""; fi
 printf 'COMPOSE_PROFILES=core,mail-drafts\n' > "$p"
 if ENV_FILE="$p" has_compose_profile mail; then fail "has_compose_profile: mail matched mail-drafts"; fi
-# corpus.sh checks rag with it rather than matching the list inline.
-grep -q 'has_compose_profile rag' "${ROOT}/scripts/corpus.sh" || fail "corpus.sh: use has_compose_profile"
+# corpus.sh and kb-eval-fixture.sh check rag with it rather than matching the list inline.
+for f in corpus.sh kb-eval-fixture.sh; do
+  grep -q 'has_compose_profile rag' "${ROOT}/scripts/${f}" || fail "${f}: use has_compose_profile"
+done
 
 # --- lib/env.sh: valid_slug ---------------------------------------------------
 # addon_store.SLUG_RE: a lowercase letter, then at most 30 of a-z, 0-9 and -.
