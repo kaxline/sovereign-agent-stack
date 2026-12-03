@@ -1,5 +1,6 @@
 #!/bin/sh
 # shellcheck disable=SC2034  # read by the eval'd bootstrap functions
+# shellcheck disable=SC2154  # calls is set by got (lib/testkit.sh)
 # Which Hermes profiles hermes-*-bootstrap gives the GPT Researcher MCP, and
 # which tools, through register_addon_mcp_servers reading addons/gptr/addon.json:
 # the gptr key over SSE with five tools and three pins on default and browser,

@@ -1,5 +1,6 @@
 #!/bin/sh
 # shellcheck disable=SC2034  # read by the eval'd bootstrap functions
+# shellcheck disable=SC2154  # calls is set by got (lib/testkit.sh)
 # What hermes-*-bootstrap does with the LightRAG MCP, with LIGHTRAG_MCP_ENABLED
 # on and off, through register_addon_mcp_servers reading
 # addons/lightrag/addon.json: the lightrag key with the five read tools, all
