@@ -582,6 +582,14 @@ for _ in range(300):
     time.sleep(0.1)
 if TAB is None:
     sys.exit("the agent Chromium opened no page target")
+# The page target exists before its first load commits. Until it does, the tab has no origin and
+# core's fill pre-check refuses before the overlay's sign_in_only check can run.
+for _ in range(300):
+    if cdp.evaluate(TAB, "location.origin") == SITE:
+        break
+    time.sleep(0.1)
+else:
+    sys.exit(f"the agent tab never loaded {SITE}")
 
 # --- Hermes wiring -----------------------------------------------------------
 sys.path.insert(0, "/opt/hermes")
