@@ -206,35 +206,7 @@ cmd_ingest() {
       continue
     fi
     local rc=0
-    set +e
-    python3 - "$status" <<'PY'
-import json, sys
-raw = sys.argv[1]
-try:
-    d = json.loads(raw)
-except json.JSONDecodeError:
-    print(raw[:200])
-    raise SystemExit(1)
-# LightRAG shapes vary; accept common terminal markers.
-text = json.dumps(d).lower()
-status = str(d.get("status") or d.get("pipeline_status") or d.get("track_status") or "")
-print(f"  status={status or 'unknown'}")
-if any(x in text for x in ('"failed"', '"error"', '"cancelled"')):
-    print(raw[:500], file=sys.stderr)
-    raise SystemExit(2)
-done_markers = ("completed", "complete", "success", "finished", "done", "idle")
-if status.lower() in done_markers:
-    raise SystemExit(0)
-# Some APIs nest documents with per-doc status and omit top-level status when idle.
-docs = d.get("documents") or d.get("docs") or []
-if isinstance(docs, list) and docs:
-    states = [str(x.get("status", "")).lower() for x in docs if isinstance(x, dict)]
-    if states and all(s in done_markers or s in ("processed", "indexed") for s in states):
-        raise SystemExit(0)
-raise SystemExit(1)
-PY
-    rc=$?
-    set -e
+    python3 "${ROOT}/scripts/lib/lightrag_client.py" verdict "$status" || rc=$?
     if [[ $rc -eq 0 ]]; then
       log "Ingest finished for track ${track_id}"
       return 0
