@@ -1,11 +1,12 @@
 #!/bin/sh
 # shellcheck disable=SC2034  # read by the eval'd bootstrap functions
+# shellcheck disable=SC2154  # calls is set by got (lib/testkit.sh)
 # shellcheck disable=SC2015  # "A && B || fail" is the check: fail runs when either test is false
 # Connected Actual budgets (<data root>/addons/actual/instances) as Hermes MCP
 # entries through the generic mcp.instances path: addon_manifest.py
 # instances-plan on a synthetic store with the real Actual manifest, the cron
 # fence for its {access} URLs, and the bootstrap's register_addon_instance_servers
-# with stubbed writers for an entry that takes no key. No secret is involved:
+# with the testkit's stubbed writers for an entry that takes no key. No secret is involved:
 # the plan and the bootstrap never read Actual's secrets/.
 #
 #   sh scripts/test-actual-instances.sh
@@ -96,30 +97,29 @@ want="|http://actual-mcp-rw:3000/bad/mcp ${RW_HOME} http://actual-mcp-rw:3000/ma
 echo "ok: cron fence"
 
 # --- register_addon_instance_servers with stubbed writers ----------------------
+registration_harness
+trap 'rm -rf "$tmp" "$REG_TMP"' EXIT
 load_fns "$bootstrap" addon_instances_plan register_addon_instance_servers addon_instances_warn_none
-ADDONS_DIR="${ROOT}/addons"
 ADDON_DATA_DIR="$data"
-ADDON_MANIFEST_PY="$manifest_py"
 ACTUAL_MCP_ENABLED=1
 TWENTY_MCP_ENABLED=0
 export ACTUAL_MCP_ENABLED TWENTY_MCP_ENABLED
-log() { :; }
-record="${tmp}/record"
-: > "$record"
-profile_env_file() { echo "${tmp}/env/${1:-default}.env"; }
-register_mcp_server() { printf 'register:%s:%s:%s:%s;' "${1:-default}" "$2" "$4" "$(shift 6; echo "$*")" >> "$record"; }
-write_bearer_mcp_entry() { printf 'bearer:%s;' "$2" >> "$record"; }
-upsert_env() { printf 'env:%s;' "$2" >> "$record"; }
-pin_mcp_tools() { printf 'pin:%s:%s;' "$2" "$(shift 2; echo "$*")" >> "$record"; }
-set_mcp_trust() { :; }
-reconcile_addon_instance_servers() { printf 'reconcile:%s;' "$(shift; echo "$*")" >> "$record"; }
 register_addon_instance_servers ""
-calls="$(cat "$record")"
-case "$calls" in *bearer:*|*env:*) fail "a keyless entry writes a bearer header or a key ($calls)" ;; esac
-case "$calls" in *"register:default:budget-home:${RW_HOME}:${ALL};"*) ;; *) fail "budget-home registers rw with every tool ($calls)" ;; esac
-case "$calls" in *"register:default:budget-main:${RO_MAIN}:${READ};"*) ;; *) fail "budget-main registers ro with read tools ($calls)" ;; esac
-case "$calls" in *"register:default:budget-bad:"*) fail "an instance with a bad bind registers ($calls)" ;; esac
-case "$calls" in *"reconcile:"*"budget-home budget-main budget-solo;"*) ;; *) fail "reconcile keeps the registered names ($calls)" ;; esac
+got
+case "$calls" in *bearer:*|*headers:*|*env:*) fail "a keyless entry writes a bearer header or a key ($calls)" ;; esac
+case "$calls" in *"reconcile:default:"*" budget-home budget-main budget-solo") ;; *) fail "reconcile keeps the registered names ($calls)" ;; esac
+# budget-bad's bind leaves default out, so it registers nothing.
+calls="$(printf '%s\n' "$calls" | grep -E '^[a-z]+:default:budget-[a-z]+:')"
+expect_calls "budget-home registers rw with every tool, budget-main ro with the read tools" \
+  "register:default:budget-home:Actual Budget:${RW_HOME}:120:60:${ALL}" \
+  "trust:default:budget-home:" \
+  "pin:default:budget-home:${PINS}" \
+  "register:default:budget-main:Actual Budget:${RO_MAIN}:120:60:${READ}" \
+  "trust:default:budget-main:" \
+  "pin:default:budget-main:${PINS}" \
+  "register:default:budget-solo:Actual Budget:http://actual-mcp-rw:3000/solo/mcp:120:60:${ALL}" \
+  "trust:default:budget-solo:" \
+  "pin:default:budget-solo:${PINS}"
 echo "ok: register_addon_instance_servers (stubs)"
 
 # --- wiring --------------------------------------------------------------------
