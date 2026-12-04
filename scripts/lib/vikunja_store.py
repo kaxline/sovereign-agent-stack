@@ -221,7 +221,10 @@ def cmd_instance_info(slug: str) -> int:
         return 0
     values = addon_store.instance_values(d, slug)
     print("local\t" + ("1" if values.get("local") is True else "0"))
-    print("url\t" + (values.get("url") or "-"))
+    url = values.get("url")
+    safe = (isinstance(url, str) and URL_SAFE_RE.fullmatch(url)
+            and not re.match(r"^[A-Za-z]+://[^/?#]*@", url))
+    print("url\t" + (url if safe else "-"))
     return 0
 
 

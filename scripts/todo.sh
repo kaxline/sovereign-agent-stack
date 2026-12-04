@@ -667,17 +667,24 @@ EOF
     [[ "$base" != - ]] || key_error failed "instance '${slug}' has no URL"
   fi
 
+  local rc=0
   opts+=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR --env VK_BASE)
   path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
   # printf is a builtin: the pipe's writer is a subshell, not a new program.
   # The server's answer is the only thing on stdout.
   if [[ -n "$owner_stdin" ]]; then
     printf '%s' "$login" | VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}"
+      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" || rc=$?
   else
     VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" </dev/null
+      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" </dev/null || rc=$?
   fi
+  # 4 means the script already printed its error line; anything else failed
+  # before it could.
+  case "$rc" in
+    0|4) return "$rc" ;;
+    *) key_error failed "the key helper exited with status ${rc}" ;;
+  esac
 }
 
 cmd="${1:-}"

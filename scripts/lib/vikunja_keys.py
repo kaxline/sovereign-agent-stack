@@ -101,7 +101,8 @@ def all_tokens(base: str, jwt: str) -> list[dict]:
         fresh = [r for r in rows if isinstance(r, dict) and r.get("id") not in seen]
         for r in fresh:
             seen[r["id"]] = r
-        if not fresh or len(rows) < PAGE:
+        # The server may cap a page below PAGE, so only an empty page ends it.
+        if not fresh:
             break
         page += 1
     return list(seen.values())
@@ -116,6 +117,11 @@ def do_create(base: str, jwt: str, args: dict) -> None:
     rw, ro = vt.permission_maps(base, jwt)
     level = LEVELS[access]
     tok = vt.create_token(base, jwt, f"{PREFIX}{name}:{level}", rw if level == "rw" else ro)
+    if not tok.get("token"):
+        # Don't leave a key nobody holds.
+        if ID_RE.fullmatch(str(tok.get("id", ""))):
+            vt.call(base, "DELETE", f"/api/v1/tokens/{tok['id']}", token=jwt)
+        raise KeyError_("failed", "Vikunja created the key without returning it")
     emit({"id": str(tok["id"]), "token": tok["token"]})
 
 
