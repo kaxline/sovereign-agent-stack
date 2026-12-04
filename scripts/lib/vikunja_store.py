@@ -7,6 +7,7 @@ through stack_python, so the host needs no python3.
     vikunja_store.py main-complete      exit 0 when main is the bundled server with
                                         both tokens and the account password stored
     vikunja_store.py connect-values DIR read connect's values on stdin
+    vikunja_store.py instance-info SLUG print "none", or local (1/0) and url
 
 Values never travel on argv. DIR is a 0600 temp directory the caller made:
 show-main puts the stored account password there as account_password;
@@ -213,6 +214,17 @@ def cmd_connect_values(directory: str) -> int:
     return 0
 
 
+def cmd_instance_info(slug: str) -> int:
+    d = addon_store.addon_dir(_data_root(), _manifest())
+    if slug not in addon_store.slugs(d):
+        print("none")
+        return 0
+    values = addon_store.instance_values(d, slug)
+    print("local\t" + ("1" if values.get("local") is True else "0"))
+    print("url\t" + (values.get("url") or "-"))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     try:
         if len(argv) == 3 and argv[1] == "show-main":
@@ -223,6 +235,8 @@ def main(argv: list[str]) -> int:
             return cmd_main_complete()
         if len(argv) == 2 and argv[1] == "write-map":
             return cmd_write_map()
+        if len(argv) == 3 and argv[1] == "instance-info":
+            return cmd_instance_info(argv[2])
         if len(argv) == 3 and argv[1] == "connect-values":
             return cmd_connect_values(argv[2])
     except StoreError as exc:

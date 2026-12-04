@@ -158,6 +158,7 @@ scripts/test-testkit.sh                         ci
 scripts/test-text-tool-call-recovery.py         ci image
 scripts/test-todo-connect.sh                    ci
 scripts/test-todo-doctor.sh                     ci
+scripts/test-todo-keys.sh                       ci
 scripts/test-tool-eval-cases.py                 ci
 scripts/test-tool-eval-trace.py                 ci image
 scripts/test-tool-search-keywords.py            ci image

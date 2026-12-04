@@ -41,6 +41,7 @@ usage() {
 Usage: ./scripts/todo.sh <command> [--json]
        ./scripts/todo.sh connect --slug SLUG [--replace] --json   (values on stdin)
        ./scripts/todo.sh disconnect --slug SLUG --json
+       ./scripts/todo.sh key create|revoke|list ...   (member keys, below)
 
 Commands:
   prepare     Register Vikunja's schema in the shared Postgres
@@ -69,6 +70,24 @@ Commands:
               connect --force.
   disconnect  addon.sh's hook for removing an instance. For the bundled
               server it notes that the account and its lists stay.
+  key create --name NAME --access read|write [--slug S [--owner-stdin]]
+  key revoke --id ID [--slug S [--owner-stdin]]
+  key list --name NAME [--slug S [--owner-stdin]] --json
+              One person's Vikunja API token, for Boundary. NAME is 1 to 64
+              letters, digits, '.', '_' or '-'. create makes a token titled
+              member:NAME:ro or member:NAME:rw, with the permissions and expiry
+              of Hermes' own tokens for that level, and prints {"id","token"}
+              on one line. revoke prints nothing and deletes only tokens whose
+              title starts with member:, so Hermes' tokens can't be revoked
+              through it. list prints {"id","name"} per token titled exactly
+              member:NAME:ro or member:NAME:rw. A failure is one
+              {"error","message"} line on stdout and exit 4: login_refused,
+              unreachable, local_off, not_found, bad_input or failed. Progress
+              goes to stderr, and the token never does. Slug main (the
+              default) and any other local instance sign in with the account
+              stored by init. A remote instance needs --owner-stdin with one
+              JSON object {"username","password"} on stdin, which keeps the
+              login off every command line and environment.
   open        Open the web app, signed in (http://localhost:3456/login-local).
 
 --json (prepare, init and migrate, as addon.sh enable runs them for the
@@ -560,9 +579,111 @@ cmd_disconnect() {
   fi
 }
 
+# One person's API token on a Vikunja, run by Boundary. Its stdout is JSON
+# lines only (see usage); a failure is one {"error","message"} line and exit
+# 4, a bad call is a usage error (die). The work is in lib/vikunja_keys.py.
+key_error() { # key_error CODE MESSAGE
+  printf '{"error":"%s","message":"%s"}\n' "$1" "$(json_text "$2")"
+  exit 4
+}
+
+cmd_key() {
+  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login=""
+  [[ $# -eq 0 ]] || shift
+  case "$action" in
+    create | revoke | list) ;;
+    *) die "usage: todo.sh key create|revoke|list (todo.sh --help)" ;;
+  esac
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --name) name="${2:-}"; shift 2 ;;
+      --access) access="${2:-}"; shift 2 ;;
+      --id) id="${2:-}"; shift 2 ;;
+      --slug) slug="${2:-}"; shift 2 ;;
+      --owner-stdin) owner_stdin=1; shift ;;
+      --json) [[ "$action" == list ]] || die "unknown option for key ${action}: --json"; shift ;;
+      *) die "unknown option for key ${action}: $1" ;;
+    esac
+  done
+  valid_slug "$slug" || die "--slug must use lowercase letters, digits and hyphens"
+  local args=("$action" --slug "$slug")
+  case "$action" in
+    create)
+      [[ -n "$name" ]] || die "key create needs --name"
+      [[ "$access" == read || "$access" == write ]] || die "key create needs --access read or write"
+      [[ -z "$id" ]] || die "unknown option for key create: --id"
+      args+=(--name "$name" --access "$access") ;;
+    revoke)
+      [[ -n "$id" ]] || die "key revoke needs --id"
+      [[ -z "$name$access" ]] || die "key revoke takes only --id and --slug"
+      args+=(--id "$id") ;;
+    list)
+      [[ -n "$name" ]] || die "key list needs --name"
+      [[ -z "$id$access" ]] || die "key list takes only --name and --slug"
+      args+=(--name "$name") ;;
+  esac
+  if [[ -n "$owner_stdin" ]]; then
+    # Read with the builtin, before anything else can consume stdin. The login
+    # then travels only through this shell's memory and a pipe to Python: no
+    # argv, no environment, no container env.
+    IFS= read -r -d '' login || true
+    [[ -n "${login//[[:space:]]/}" ]] || die "--owner-stdin needs {\"username\", \"password\"} on stdin; stdin is empty"
+    args+=(--owner-stdin)
+  fi
+
+  local info is_local=0 line_name line_value found=""
+  info="$(store_py instance-info "$slug")" || key_error failed "couldn't read the Vikunja add-on's store"
+  while IFS="$(printf '\t')" read -r line_name line_value; do
+    case "$line_name" in
+      local) found=1; is_local="$line_value" ;;
+    esac
+  done <<EOF
+$info
+EOF
+  [[ -n "$found" ]] || key_error bad_input "no Vikunja instance '${slug}'"
+  local base opts=()
+  if [[ "$is_local" == 1 ]]; then
+    [[ -z "$owner_stdin" ]] || key_error bad_input "instance '${slug}' is the bundled server and signs in with its stored account; drop --owner-stdin"
+    env_true VIKUNJA_LOCAL_ENABLED || key_error local_off "the bundled server is off (VIKUNJA_LOCAL_ENABLED=0)"
+    docker info >/dev/null 2>&1 || key_error local_off "Docker isn't running"
+    svc_running vikunja-proxy || key_error local_off "the bundled Vikunja isn't running; make up"
+    # As cmd_init reaches it: through vikunja-proxy on the stack's network, or
+    # on its published port when Python runs on the host.
+    base="http://vikunja-proxy:8080"
+    opts=(--network-of vikunja-proxy)
+    if [[ "${STACK_PYTHON:-}" == host ]]; then
+      base="http://127.0.0.1:$(env_get VIKUNJA_PORT 3456)"
+      opts=()
+    fi
+  else
+    [[ -n "$owner_stdin" ]] || key_error bad_input "instance '${slug}' is a remote Vikunja; pass --owner-stdin with {\"username\", \"password\"} on stdin"
+    local value
+    while IFS="$(printf '\t')" read -r line_name line_value; do
+      if [[ "$line_name" == url ]]; then value="$line_value"; fi
+    done <<EOF
+$info
+EOF
+    base="${value:--}"
+    [[ "$base" != - ]] || key_error failed "instance '${slug}' has no URL"
+  fi
+
+  opts+=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR --env VK_BASE)
+  path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
+  # printf is a builtin: the pipe's writer is a subshell, not a new program.
+  # The server's answer is the only thing on stdout.
+  if [[ -n "$owner_stdin" ]]; then
+    printf '%s' "$login" | VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
+      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}"
+  else
+    VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
+      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" </dev/null
+  fi
+}
+
 cmd="${1:-}"
 [[ $# -eq 0 ]] || shift
 case "$cmd" in
+  key) cmd_key "$@"; exit ;;
   connect) cmd_connect "$@"; exit ;;
   disconnect) cmd_disconnect "$@"; exit ;;
   -h|--help|"") usage; exit 0 ;;

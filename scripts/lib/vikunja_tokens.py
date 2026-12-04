@@ -1,8 +1,8 @@
 """Vikunja API helpers for the todo add-on, and the minting of Hermes' two MCP
 tokens. scripts/todo.sh init runs main() through stack_python.
 
-Importable: login(), permission_maps(), mint_token() and delete_tokens() take a
-base URL and a JWT and know nothing of the environment, so scripts/todo.sh key
+Importable: login(), permission_maps(), create_token(), mint_token() and delete_tokens() take a
+base URL and a JWT and know nothing of the environment, so scripts/lib/vikunja_keys.py
 (member keys) can reuse them. Failures raise VikunjaError.
 
 main() reads VK_BASE, VK_USER, VK_PASS, VK_TITLE_RW, VK_TITLE_RO and VK_OUT from
@@ -24,7 +24,13 @@ EXPIRES = "2099-12-31T00:00:00Z"
 
 
 class VikunjaError(Exception):
-    pass
+    """A failed call. status is the HTTP status when the server answered;
+    unreachable is True when it didn't."""
+
+    def __init__(self, message, status=None, unreachable=False):
+        super().__init__(message)
+        self.status = status
+        self.unreachable = unreachable
 
 
 def call(base, method, path, body=None, token=None):
@@ -38,9 +44,9 @@ def call(base, method, path, body=None, token=None):
             raw = resp.read()
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")[:300]
-        raise VikunjaError(f"{method} {path} failed: HTTP {exc.code} {detail}") from None
+        raise VikunjaError(f"{method} {path} failed: HTTP {exc.code} {detail}", status=exc.code) from None
     except urllib.error.URLError as exc:
-        raise VikunjaError(f"cannot reach Vikunja at {base}: {exc.reason}") from None
+        raise VikunjaError(f"cannot reach Vikunja at {base}: {exc.reason}", unreachable=True) from None
     return json.loads(raw) if raw else None
 
 
@@ -101,11 +107,15 @@ def permission_maps(base, jwt):
     return rw, ro
 
 
+def create_token(base, jwt, title, perms):
+    """Create an API token; returns Vikunja's answer (id, title, token)."""
+    return call(base, "PUT", "/api/v1/tokens",
+                {"title": title, "expires_at": EXPIRES, "permissions": perms}, token=jwt)
+
+
 def mint_token(base, jwt, title, perms):
     """Create an API token; returns its value."""
-    tok = call(base, "PUT", "/api/v1/tokens",
-               {"title": title, "expires_at": EXPIRES, "permissions": perms}, token=jwt)
-    return tok["token"]
+    return create_token(base, jwt, title, perms)["token"]
 
 
 def delete_tokens(base, jwt, titles):

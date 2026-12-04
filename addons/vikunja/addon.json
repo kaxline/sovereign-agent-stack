@@ -239,6 +239,41 @@
       "vikunja"
     ]
   },
+  "share": {
+    "levels": {
+      "read": "ro",
+      "write": "rw"
+    },
+    "forward": {
+      "methods": [
+        "POST"
+      ],
+      "path": "",
+      "query": [],
+      "headers": {
+        "request": [],
+        "response": []
+      }
+    },
+    "memberKeys": {
+      "create": [
+        "scripts/todo.sh",
+        "key",
+        "create"
+      ],
+      "revoke": [
+        "scripts/todo.sh",
+        "key",
+        "revoke"
+      ],
+      "list": [
+        "scripts/todo.sh",
+        "key",
+        "list"
+      ]
+    },
+    "handout": true
+  },
   "backup": {
     "recommended": [
       "VIKUNJA_SECRET"
