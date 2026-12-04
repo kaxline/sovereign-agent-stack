@@ -289,9 +289,11 @@ login_status() {
 # save_account USER PASSWORD: put a new password in instance main at once (no
 # tokens yet; they are optional settings), so a later failure doesn't lose it.
 save_account() {
+  local out
   write_secret_file "${TMPD}/account_password" "$2"
-  log_store_lines "$(VK_ACCOUNT="$1" store_py --mount "$TMPD" write-main "$TMPD")" \
+  out="$(VK_ACCOUNT="$1" store_py --mount "$TMPD" write-main "$TMPD")" \
     || die "could not write instance main to ${STORE}"
+  log_store_lines "$out"
 }
 
 cmd_init() {
