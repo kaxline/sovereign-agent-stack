@@ -2,8 +2,18 @@
 # /login-local, which signs the browser in with the stack-managed account so
 # nobody has to keep a password. See docs/todo.md.
 #
-# The nginx image runs envsubst on this file at start, replacing only the
-# ${VIKUNJA_*} variables the container defines; nginx's own $variables stay.
+# The login bodies come from /etc/nginx/vikunja/login-map*.conf (written by
+# scripts/todo.sh into data/addons/vikunja/proxy/). The template needs no
+# envsubst values; the image still runs envsubst on it, filtered to ^VIKUNJA_,
+# so nginx's own $variables stay.
+
+# ?instance=<slug> picks the login body; no parameter is the "" line. The
+# include is a glob so a missing map file leaves the default empty instead of
+# stopping nginx. The writer's temp file ends in .tmp and never matches.
+map $arg_instance $vk_login {
+    default "";
+    include /etc/nginx/vikunja/login-map*.conf;
+}
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -44,6 +54,11 @@ server {
         # Same-origin fetches only: no other page may read this response.
         if ($http_sec_fetch_site !~ ^(same-origin|)$) { return 403; }
         limit_except GET { deny all; }
+        default_type application/json;
+        # No map line for this instance (todo.sh init has not run).
+        if ($vk_login = "") {
+            return 503 '{"message":"no stored login for this instance; run todo.sh init"}';
+        }
         proxy_method POST;
         proxy_pass http://vikunja:3456/api/v1/login;
         proxy_http_version 1.1;
@@ -51,7 +66,7 @@ server {
         proxy_set_header Content-Type application/json;
         proxy_set_header Origin "";
         proxy_pass_request_body off;
-        proxy_set_body '{"username":"${VIKUNJA_USERNAME}","password":"${VIKUNJA_PASSWORD}","long_token":true}';
+        proxy_set_body $vk_login;
         proxy_hide_header Access-Control-Allow-Origin;
         proxy_hide_header Access-Control-Allow-Credentials;
     }

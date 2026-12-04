@@ -175,6 +175,8 @@ cmd_prepare() {
   local files_dir
   files_dir="$(resolve_data_root_path "$(env_get VIKUNJA_FILES_DIR ./data/vikunja/files)")"
   mkdir -p "$files_dir"
+  # vikunja-proxy mounts this read-only; create it so Docker does not.
+  mkdir -p "${STORE}/proxy"
   log "Vikunja attachments: ${files_dir}"
   cmd_migrate
 }

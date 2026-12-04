@@ -29,7 +29,9 @@
   }
   try {
     let jwt = await token('/api/v1/user/token/refresh', { method: 'POST' });
-    if (!jwt) jwt = await token('/login-local/session');
+    // ?instance=<slug> on this page's URL picks another stored login.
+    const instance = new URLSearchParams(location.search).get('instance');
+    if (!jwt) jwt = await token('/login-local/session' + (instance ? '?instance=' + encodeURIComponent(instance) : ''));
     if (!jwt) throw new Error('sign-in was refused');
     // Where Vikunja's web app keeps its session.
     localStorage.setItem('token', jwt);

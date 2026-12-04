@@ -178,6 +178,7 @@ scripts/test-vault-create-login.py              ci image
 scripts/test-vault-prompt-gateway.py            ci image
 scripts/test-vault-sh.sh                        ci
 scripts/test-vikunja-db-pool.py                 ci
+scripts/test-vikunja-proxy-map.sh                ci docker
 scripts/test-vikunja-token-scope.sh             ci
 scripts/test-vikunja-tokens.py                  ci
 scripts/test-vw-register.py                     docker

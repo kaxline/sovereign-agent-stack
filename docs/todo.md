@@ -85,14 +85,17 @@ project tools, and "add" and "new" to the create tools, so a search for
 ### Signing in without a password
 
 Vikunja has no login-free mode, so the stack manages one account for you.
-`make todo-init` gives it a random password, stores `VIKUNJA_USERNAME` and
-`VIKUNJA_PASSWORD` in `.env`, and `vikunja-proxy` uses them:
+`make todo-init` gives it a random password and stores the account in instance
+`main` (`data/addons/vikunja/`). It also writes the login body to
+`data/addons/vikunja/proxy/login-map.conf`, which `vikunja-proxy` mounts
+read-only. Without that file, `/login-local/session` answers 503.
 
 1. `/login-local` is a small page on Vikunja's own origin. It first tries to
    renew from the browser's existing Vikunja refresh cookie, so a browser
    that signed in before reuses its session.
 2. Otherwise it fetches `/login-local/session`. The proxy turns that into a
-   login with the stored password (the password never reaches the browser),
+   login with the body from the map (the password never reaches the browser;
+   `?instance=main` picks the `main` line, and so does no parameter),
    and Vikunja answers with a session token and a refresh cookie that lasts
    `VIKUNJA_SESSION_TTL` (10 years).
 3. The page stores the token where Vikunja's web app expects it and opens
