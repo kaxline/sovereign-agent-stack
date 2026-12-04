@@ -855,38 +855,31 @@ fi
 # Per-profile checks: scripts/lib/doctor-todo.sh.
 # shellcheck source=lib/doctor-todo.sh
 source "${ROOT}/scripts/lib/doctor-todo.sh"
-if env_true VIKUNJA_MCP_ENABLED; then vikunja_on=1; else vikunja_on=0; fi
-if has_profile todo || [[ "$vikunja_on" -eq 1 ]]; then
+if env_true VIKUNJA_MCP_ENABLED; then vikunja_mcp=1; else vikunja_mcp=0; fi
+if env_true VIKUNJA_LOCAL_ENABLED; then vikunja_local=1; else vikunja_local=0; fi
+if has_profile todo || has_profile todo-mcp || [[ "$vikunja_mcp" -eq 1 || "$vikunja_local" -eq 1 ]]; then
   echo
   echo "--- Todo lists (Vikunja) ---"
-  check_flag_profile VIKUNJA_MCP_ENABLED todo
-  vk_secret="$(env_get VIKUNJA_SECRET)"
-  if [[ -z "$vk_secret" ]] || env_placeholder "$vk_secret"; then
-    bad "VIKUNJA_SECRET is unset — run ./scripts/setup.sh (otherwise every restart logs you out)"
-  else
-    ok "VIKUNJA_SECRET is set"
+  todo_flag_checks
+  if has_profile todo || [[ "$vikunja_local" -eq 1 ]]; then
+    vk_secret="$(env_get VIKUNJA_SECRET)"
+    if [[ -z "$vk_secret" ]] || env_placeholder "$vk_secret"; then
+      bad "VIKUNJA_SECRET is unset — run ./scripts/setup.sh (otherwise every restart logs you out)"
+    else
+      ok "VIKUNJA_SECRET is set"
+    fi
+    vk_svc="compose/postgres/services/vikunja.env"
+    if [[ ! -f "$vk_svc" ]]; then
+      bad "${vk_svc} missing — run ./scripts/todo.sh prepare (or setup.sh --todo)"
+    elif ! grep -qE '^VIKUNJA_DATABASE_PASSWORD=.+' "$vk_svc"; then
+      bad "${vk_svc} has no VIKUNJA_DATABASE_PASSWORD — run ./scripts/todo.sh prepare"
+    else
+      ok "${vk_svc} has the database login"
+    fi
   fi
-  vk_svc="compose/postgres/services/vikunja.env"
-  if [[ ! -f "$vk_svc" ]]; then
-    bad "${vk_svc} missing — run ./scripts/todo.sh prepare (or setup.sh --todo)"
-  elif ! grep -qE '^VIKUNJA_DATABASE_PASSWORD=.+' "$vk_svc"; then
-    bad "${vk_svc} has no VIKUNJA_DATABASE_PASSWORD — run ./scripts/todo.sh prepare"
-  else
-    ok "${vk_svc} has the database login"
-  fi
-  check_flag_set VIKUNJA_MCP_ENABLED todo "Hermes will not register the Vikunja tools"
-  if [[ -n "$(env_get VIKUNJA_USERNAME)" && -n "$(env_get VIKUNJA_PASSWORD)" ]]; then
-    ok "managed Vikunja account '$(env_get VIKUNJA_USERNAME)' is set (used by /login-local)"
-  else
-    warn "VIKUNJA_USERNAME / VIKUNJA_PASSWORD not set — after make up, run make todo-init"
-  fi
-  if [[ -n "$(env_get VIKUNJA_MCP_TOKEN_RW)" && -n "$(env_get VIKUNJA_MCP_TOKEN_RO)" ]]; then
-    ok "Vikunja MCP tokens are set"
-    todo_profile_checks
-  else
-    warn "Vikunja MCP tokens not set — after make up, run make todo-init"
-  fi
-  if docker info >/dev/null 2>&1; then
+  todo_account_checks
+  todo_profile_checks
+  if [[ "$vikunja_local" -eq 1 ]] && docker info >/dev/null 2>&1; then
     if svc_running vikunja; then
       ok "vikunja container is running"
       if svc_running vikunja-proxy; then

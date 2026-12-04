@@ -51,7 +51,7 @@ def _keywords_for(keywords: dict[str, Any], source_name: str, name: str) -> str:
     if not isinstance(raw, dict):
         return ""
     import fnmatch
-    bare = name.rsplit("__", 1)[-1]  # mcp__todos__projects_create -> projects_create
+    bare = name.rsplit("__", 1)[-1]  # mcp__todos_main__projects_create -> projects_create
     words = [w for pattern, ws in raw.items() if fnmatch.fnmatchcase(bare, str(pattern))
              for w in (ws if isinstance(ws, (list, tuple)) else [ws])]
     return " " + " ".join(str(w) for w in words) if words else ""

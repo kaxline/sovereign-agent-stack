@@ -1,6 +1,6 @@
 ---
 name: living-todos
-description: "Manage the user's durable, cross-session todo / to-do / task list. Use for 'add to the todo list', 'what's on our todo list', 'mark X done', priorities, or any request to persist tasks across chats. Uses the todo app's tools (tasks_list, tasks_create; mcp__todos__*) when they are available, otherwise a markdown file. Do NOT use the session-only `todo` tool for these."
+description: "Manage the user's durable, cross-session todo / to-do / task list. Use for 'add to the todo list', 'what's on our todo list', 'mark X done', priorities, or any request to persist tasks across chats. Uses the todo app's tools (tasks_list, tasks_create; mcp__todos_*) when they are available, otherwise a markdown file. Do NOT use the session-only `todo` tool for these."
 version: 1.3.0
 author: assistant stack (repo-shipped)
 license: MIT
@@ -25,7 +25,7 @@ chat only — never use it for "add/list/complete my todos".
 ## Pick the backend first
 
 - **Todo app** — when the todo tools are in your tool list (`tasks_list`,
-  `tasks_create`, `projects_list`, possibly named `mcp__todos__tasks_list` and
+  `tasks_create`, `projects_list`, possibly named `mcp__todos_main__tasks_list` and
   so on). The list lives there; do not also write the markdown file. See
   [Todo app](#todo-app) below.
 - **Markdown file** — otherwise. The file is `todos.list_path` (default

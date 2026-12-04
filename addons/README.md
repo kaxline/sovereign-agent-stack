@@ -77,18 +77,16 @@ except where noted:
   removed in 0.3.15 (use `mcp.instances` with `{access}` in its `url`). On every profile in `profiles`
   the bootstrap registers the entry and removes any other entry at the same
   URL; on every other profile it removes entries at that URL.
-- `mcp.auth`: `{header, scheme, env: {ro, rw}}` on an entry without
-  `instances`. `env` names the `.env` variable holding the token for each
-  level `mcp.profiles` uses, and `ro` and `rw` must name different variables.
-  The bootstrap writes no `tools.include` for the entry; `tools` and
-  `writeTools` still decide the pins. Vikunja uses it.
-- `mcp.keywords`: on an entry without `instances`, a map from a tool-name
-  glob (`*`, `projects_*`) to a list of lowercase words. The bootstrap writes
+- `mcp.auth` was removed in 0.3.21. The validator refuses it with "mcp.auth
+  was removed in 0.3.21; use mcp.instances.auth".
+- `mcp.keywords`: a map from a tool-name glob (`*`, `projects_*`) to a list of
+  lowercase words. On an entry with `instances` it applies to every server
+  whose name is the prefix plus a valid slug. The bootstrap writes
   it to `mcp_servers.<name>.search_keywords`, and `tool_search` adds the words
   to each matching tool's search text (`patch-tool-search-keywords.py`), so a
   query naming the product or a word people use for it finds tools whose
   descriptions don't say it. Each glob must match one of `tools`. Vikunja uses
-  it.
+  it, on its `todos-{slug}` instances.
 - `mcp.instances`: an `mcp` entry that registers one
   server per instance in the add-on's store, instead of one fixed server. It
   has no `service`, `path` or `name`. Its fields, besides the usual
@@ -135,7 +133,7 @@ except where noted:
   `env` it reads `timeout` and `connectTimeout`; `env.url` is ignored.
   The entry needs a top-level `instances` block that declares the settings it
   names. Removing an instance drops its entries and keys on the next
-  bootstrap. Twenty, Actual and CalDAV use it.
+  bootstrap. Twenty, Actual, CalDAV and Vikunja use it.
 - `bind`, per instance: an instance file may hold `bind`, a map from profile to
   `ro` or `rw` that replaces `mcp.profiles` for that instance. It is the
   stack's, not a setting: no schema may declare it, and `addon.sh connect` and
@@ -167,7 +165,9 @@ except where noted:
     credential `memberKeys` created.
 
   `addon.sh list --json` includes the block for an add-on that has one. Twenty
-  shares `read` and `write`, forwarding `POST` with `mode` kept.
+  shares `read` and `write`, forwarding `POST` with `mode` kept. Vikunja shares
+  `read` and `write` too, forwarding `POST` only, with `memberKeys` run through
+  `scripts/todo.sh key`.
 - `services.<name>.when`: `{"gate": FLAG}`, so the service starts only while
   that gate flag is on. `mounts` maps `secrets`, `config` and `instances` to
   `ro` or `rw`; they mount the directories `data/addons/<short-id>/secrets`,
