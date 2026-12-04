@@ -205,6 +205,7 @@ setup_db_profile() {
 setup_todo_profile() {
   ./scripts/todo.sh prepare
   upsert_env .env VIKUNJA_MCP_ENABLED 1
+  upsert_env .env VIKUNJA_LOCAL_ENABLED 1
   log "Enabled Vikunja (todo profile). After make up: make todo-init (account + MCP tokens). See docs/todo.md"
 }
 
@@ -520,6 +521,9 @@ set_env_if_missing .env SQL_MCP_ENABLED 0
 
 # Vikunja MCP stays off until todo is enabled and make todo-init has run.
 set_env_if_missing .env VIKUNJA_MCP_ENABLED 0
+# The bundled Vikunja server starts with the todo profile only when this is on.
+# Before 0.3.21 VIKUNJA_MCP_ENABLED did both, so an existing install keeps its value.
+set_env_if_missing .env VIKUNJA_LOCAL_ENABLED "$(env_get VIKUNJA_MCP_ENABLED 0)"
 
 # Twenty CRM stays off until crm is enabled (local) or a remote is added.
 set_env_if_missing .env TWENTY_LOCAL_ENABLED 0

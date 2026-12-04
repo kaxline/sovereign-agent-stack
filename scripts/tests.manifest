@@ -156,6 +156,7 @@ scripts/test-terminal-backend-compose.py        ci docker
 scripts/test-terminal-backend-sync.py           ci
 scripts/test-testkit.sh                         ci
 scripts/test-text-tool-call-recovery.py         ci image
+scripts/test-todo-connect.sh                    ci
 scripts/test-todo-doctor.sh                     ci
 scripts/test-tool-eval-cases.py                 ci
 scripts/test-tool-eval-trace.py                 ci image

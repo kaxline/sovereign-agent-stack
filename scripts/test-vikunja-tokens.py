@@ -3,9 +3,11 @@
 
 Checks the bucket permission keys it resolves from /api/v1/routes on each
 supported route shape (2.7.0, 2.7.1, 2.8.0), the read/write and read-only
-permission sets, replace-by-title, the refusals, and that the password and
-tokens' values never reach stderr. One run goes through stack_python in host
-mode, called the way todo.sh calls it. No Docker, no network beyond 127.0.0.1.
+permission sets, replace-by-title, the refusals, that the tokens go to 0600
+files and the password and tokens' values never reach stdout or stderr, and
+that the helpers import without the environment. One run goes through
+stack_python in host mode, called the way todo.sh calls it. No Docker, no
+network beyond 127.0.0.1.
 
 The 2.7.0 bucket keys are the ones todo.sh hard-coded before a8244c0. Of the
 later names only views_buckets_tasks is pinned (CHANGELOG.md, Vikunja 2.8.0:
@@ -18,8 +20,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -149,11 +153,16 @@ class VikunjaTokens(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.base = f"http://127.0.0.1:{server.server_port}"
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = tmp.name
+        os.chmod(self.out, 0o700)
         return stub
 
     def env(self) -> dict:
         return {
             "PATH": os.environ["PATH"],
+            "VK_OUT": self.out,
             "VK_BASE": self.base,
             "VK_USER": "keith",
             "VK_PASS": PASSWORD,
@@ -165,8 +174,13 @@ class VikunjaTokens(unittest.TestCase):
         proc = subprocess.run([sys.executable, "-I", str(SCRIPT)], env=self.env(),
                               capture_output=True, text=True, timeout=60)
         self.assertNotIn(PASSWORD, proc.stdout + proc.stderr)
-        self.assertNotIn("SECRET", proc.stderr)
+        self.assertNotIn("SECRET", proc.stdout + proc.stderr)
         return proc
+
+    def token_file(self, name: str) -> str:
+        path = Path(self.out) / name
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        return path.read_text()
 
     def mint(self, stub: Stub) -> tuple[dict, dict, list[str]]:
         proc = self.run_script()
@@ -221,15 +235,15 @@ class VikunjaTokens(unittest.TestCase):
         stub = self.start()
         _, _, lines = self.mint(stub)
         self.assertEqual(stub.logins, [{"username": "keith", "password": PASSWORD, "long_token": False}])
+        self.assertEqual(self.token_file("token_rw"), "tk_SECRET1")
+        self.assertEqual(self.token_file("token_ro"), "tk_SECRET2")
         self.assertEqual(stub.calls, [
             "POST /api/v1/login", "GET /api/v2/mcp/info", "GET /api/v1/routes",
             "GET /api/v1/tokens", "PUT /api/v1/tokens", "PUT /api/v1/tokens",
         ])
         self.assertEqual(lines, [
-            "VIKUNJA_MCP_TOKEN_RW=tk_SECRET1",
             f"LOG Created token {TITLE_RW} (labels, mcp, projects, projects_views, "
             "projects_views_tasks, tasks, tasks_assignees)",
-            "VIKUNJA_MCP_TOKEN_RO=tk_SECRET2",
             f"LOG Created token {TITLE_RO} (labels, mcp, projects, projects_views, "
             "projects_views_tasks, tasks)",
         ])
@@ -244,6 +258,7 @@ class VikunjaTokens(unittest.TestCase):
         self.assertIn("DELETE /api/v1/tokens/3", stub.calls)
         self.assertNotIn("DELETE /api/v1/tokens/2", stub.calls)
         self.assertEqual(lines[:2], [f"LOG Replaced token {TITLE_RW}", f"LOG Replaced token {TITLE_RO}"])
+        self.assertEqual(self.token_file("token_rw"), "tk_SECRET4")
         self.assertEqual(sorted(t["title"] for t in stub.tokens),
                          sorted([TITLE_RW, TITLE_RO, "someone-elses-token"]))
         # Deletes come before the new tokens, so the fresh ones survive.
@@ -284,19 +299,37 @@ class VikunjaTokens(unittest.TestCase):
 
     def test_todo_sh_runs_it_through_stack_python(self):
         text = (ROOT / "scripts" / "todo.sh").read_text()
-        self.assertIn('--env VK_TITLE_RW --env VK_TITLE_RO "${ROOT}/scripts/lib/vikunja_tokens.py")', text)
+        self.assertIn('--env VK_OUT --env VK_TITLE_RW --env VK_TITLE_RO -I "${ROOT}/scripts/lib/vikunja_tokens.py")', text)
         self.assertNotIn("<<'PY'", text)
         stub = self.start()
         # The call as todo.sh makes it, in host mode (todo.sh drops the
         # network option there).
         cmd = ('source scripts/lib/python.sh; '
-               'stack_python --env VK_BASE --env VK_USER --env VK_PASS '
-               '--env VK_TITLE_RW --env VK_TITLE_RO "${ROOT}/scripts/lib/vikunja_tokens.py"')
+               'stack_python --env VK_BASE --env VK_USER --env VK_PASS --env VK_OUT '
+               '--env VK_TITLE_RW --env VK_TITLE_RO -I "${ROOT}/scripts/lib/vikunja_tokens.py"')
         env = {**self.env(), "ROOT": str(ROOT), "STACK_PYTHON": "host"}
         proc = subprocess.run(["bash", "-c", cmd], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(len(stub.created), 2)
-        self.assertIn("VIKUNJA_MCP_TOKEN_RO=", proc.stdout)
+        self.assertEqual(self.token_file("token_ro"), "tk_SECRET2")
+        self.assertNotIn("tk_SECRET", proc.stdout)
+
+    def test_helpers_are_importable(self):
+        # The members' key commands call these with a base URL and a JWT; the
+        # module reads no environment on import.
+        stub = self.start()
+        code = (
+            "import sys; sys.path.insert(0, 'scripts/lib'); import vikunja_tokens as v; "
+            f"b = {self.base!r}; j = v.login(b, 'keith', {PASSWORD!r}); "
+            "rw, ro = v.permission_maps(b, j); "
+            "t = v.mint_token(b, j, 'member:x:rw', rw); "
+            "print(v.delete_tokens(b, j, {'member:x:rw'})); print(t)"
+        )
+        proc = subprocess.run([sys.executable, "-I", "-c", code], cwd=ROOT,
+                              env={"PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), ["['member:x:rw']", "tk_SECRET1"])
+        self.assertEqual(stub.tokens, [])
 
 
 if __name__ == "__main__":
