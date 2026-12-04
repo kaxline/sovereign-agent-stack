@@ -76,9 +76,9 @@ def login_map_text(account: str, password: str) -> str:
     default (no ?instance=) and main, both signing in as ACCOUNT. Values are
     refused rather than escaped: the account must be [A-Za-z0-9._-]+ and the
     password lowercase hex, which is what init generates."""
-    if not ACCOUNT_RE.match(account or ""):
+    if not ACCOUNT_RE.fullmatch(account or ""):
         raise StoreError("the account name must use only letters, digits, '.', '_' and '-'")
-    if not HEX_RE.match(password or ""):
+    if not HEX_RE.fullmatch(password or ""):
         raise StoreError("the account password is not generated hex; run todo.sh init to give it one")
     body = json.dumps({"username": account, "password": password, "long_token": True},
                       separators=(",", ":"))
