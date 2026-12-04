@@ -3,7 +3,8 @@
 
 Covers track_verdict and its CLI exit codes, and the kb-eval fixture's
 status, insert (fresh, reused, leftover cleanup, failed track) and delete
-(busy retry, already gone), including the X-API-Key header.
+(busy retry, already gone), including the X-API-Key header and paging
+through POST /documents/paginated (GET /documents answers 405, as in v1.5).
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ class Fake:
     """The fake server's documents and what it answers next."""
     docs: dict[str, dict] = {}
     calls: list[str] = []
+    pages: list[int] = []  # pages asked of /documents/paginated
     ingest_status = "processed"  # status a newly inserted document gets
     track_reply: dict = {"status": "running"}
     busy_deletes = 0  # delete_document answers busy this many times first
@@ -43,6 +45,7 @@ class Fake:
     def reset(cls) -> None:
         cls.docs = {}
         cls.calls = []
+        cls.pages = []
         cls.ingest_status = "processed"
         cls.track_reply = {"status": "running"}
         cls.busy_deletes = 0
@@ -74,10 +77,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         if self.path == "/documents":
-            groups: dict[str, list] = {}
-            for doc in Fake.docs.values():
-                groups.setdefault(doc["status"], []).append(doc)
-            self._json(200, {"statuses": groups})
+            self._json(405, {"detail": "Method Not Allowed"})  # gone in v1.5
         elif self.path == "/documents/pipeline_status":
             self._json(200, {"busy": False})
         elif self.path.startswith("/documents/track_status/"):
@@ -89,6 +89,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         body = self._body()
+        if self.path == "/documents/paginated":
+            docs = list(Fake.docs.values())
+            size, page = body["page_size"], body["page"]
+            Fake.pages.append(page)
+            self._json(200, {
+                "documents": docs[(page - 1) * size:page * size],
+                "pagination": {"page": page, "has_next": page * size < len(docs)},
+            })
+            return
         if self.path != "/documents/text":
             self._json(404, {"detail": "not found"})
             return
@@ -259,6 +268,15 @@ try:
     c.fail("delete should give up after eight busy answers")
 except lc.LightRAGError as e:
     c.expect("stayed busy" in str(e), f"busy message: {e}")
+
+# The document list is read across every page.
+Fake.reset()
+for i in range(lc.PAGE_SIZE + 5):
+    Fake.docs[f"n{i}"] = {"id": f"n{i}", "file_path": f"notes-{i}.md", "status": "processed"}
+Fake.docs["mine"] = {"id": "mine", "file_path": FILE_SOURCE, "status": "processed"}
+st = fixture().status()
+c.expect([d["id"] for d in st["docs"]] == ["mine"], f"second page not read: {st}")
+c.expect(Fake.pages == [1, 2], f"pages asked: {Fake.pages}")
 
 # Only documents named for the fixture count.
 Fake.reset()

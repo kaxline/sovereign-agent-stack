@@ -33,6 +33,7 @@ from pathlib import Path
 
 DONE_MARKERS = ("completed", "complete", "success", "finished", "done", "idle")
 READY_DOC_STATES = ("processed", "preprocessed")
+PAGE_SIZE = 200  # LightRAG's maximum
 DELETE_BODY_FLAGS = {"delete_file": True, "delete_llm_cache": True}
 
 
@@ -99,16 +100,24 @@ class Client:
             return e.code, payload
 
     def all_docs(self) -> list[dict]:
-        status, data = self.req("GET", "/documents")
-        if status != 200:
-            raise LightRAGError(f"GET /documents failed ({status}): {data}")
+        """Every document, paged through POST /documents/paginated.
+
+        LightRAG v1.5 dropped GET /documents (it answers 405).
+        """
         found: list[dict] = []
-        statuses = data.get("statuses") or {}
-        if isinstance(statuses, dict):
-            for group in statuses.values():
-                if isinstance(group, list):
-                    found.extend(x for x in group if isinstance(x, dict))
-        return found
+        page = 1
+        while True:
+            status, data = self.req(
+                "POST",
+                "/documents/paginated",
+                {"page": page, "page_size": PAGE_SIZE, "sort_field": "created_at", "sort_direction": "asc"},
+            )
+            if status != 200:
+                raise LightRAGError(f"POST /documents/paginated failed ({status}): {data}")
+            found.extend(x for x in data.get("documents") or [] if isinstance(x, dict))
+            if not (data.get("pagination") or {}).get("has_next"):
+                return found
+            page += 1
 
     def delete_docs(self, doc_ids: list[str]):
         return self.req("DELETE", "/documents/delete_document", {"doc_ids": doc_ids, **DELETE_BODY_FLAGS})
