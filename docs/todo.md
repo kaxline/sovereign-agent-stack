@@ -92,9 +92,9 @@ only when the instance has a read-only token. `make doctor` fails when
 Pinned (always visible) tools: `tasks_list`, `tasks_read`, `projects_list`,
 plus `tasks_create`, `tasks_update` and `projects_create` on the read/write
 profiles. The rest are found through tool search. The manifest's
-`mcp.keywords` apply to every instance's server and add "vikunja" to every tool's search text, "list" to the
-project tools, and "add" and "new" to the create tools, so a search for
-"add a label in vikunja" finds `labels_create`.
+`mcp.keywords` apply to every instance's server. They add "vikunja" to every
+tool's search text, "list" to the project tools, and "add" and "new" to the
+create tools, so a search for "add a label in vikunja" finds `labels_create`.
 
 ### Signing in without a password
 
@@ -199,7 +199,7 @@ check passes. It fails with one of these:
 
 | Error | Meaning |
 |---|---|
-| `bad_value` | The URL isn't `http(s)`, a token has whitespace, or `account` or `account_password` was sent (`todo.sh init` sets those) |
+| `bad_value` | The slug isn't lowercase letters, digits and hyphens with a letter first; the URL isn't `http(s)` or holds a user name or password before the host; `access` isn't `read` or `write`; `local` isn't true or false; a token has whitespace or control characters; or `account` or `account_password` was sent (`todo.sh init` sets those) |
 | `local_mismatch` | `local: true` with a URL other than `http://vikunja:3456`, or that URL without `local: true` |
 | `local_off` | `local: true` while `VIKUNJA_LOCAL_ENABLED=0` |
 | `missing_token` | `access` needs a token that wasn't sent |
@@ -298,12 +298,16 @@ Attachments are files under `VIKUNJA_FILES_DIR`; copy that directory too.
 ## Turning it off
 
 Set `VIKUNJA_MCP_ENABLED=0`, then run `make ensure-local` (which removes the
-`todo` profile) and `make hermes-reload`, or run `./scripts/addon.sh disable
-vikunja`. The bootstrap drops each `todos-<slug>` entry and its key from the
-profiles. The schema and its data stay in Postgres. To stop the bundled
-server and keep Hermes connected to remote instances, set
-`VIKUNJA_LOCAL_ENABLED=0` (`addon.sh configure vikunja '{"local": false}'`,
-then `enable vikunja`).
+`todo-mcp` profile) and `make hermes-reload`, or run `./scripts/addon.sh
+disable vikunja`. The bootstrap drops each `todos-<slug>` entry and its key
+from the profiles. The schema and its data stay in Postgres.
+
+To run the bundled server no longer and keep Hermes connected to remote
+instances, set `VIKUNJA_LOCAL_ENABLED=0` (`addon.sh configure vikunja
+'{"local": false}'`, then `enable vikunja`) and run `make ensure-local`, which
+removes the `todo` profile from `COMPOSE_PROFILES`. `ensure-local` starts and
+stops nothing: stop the running containers with `docker compose stop vikunja
+vikunja-proxy`. While the flag is 0, Hermes gets no entry for `main`.
 
 `./scripts/addon.sh remove vikunja --delete-data`, while the add-on is off,
 deletes the lists: it drops the `vikunja` schema and role
@@ -321,7 +325,7 @@ and tokens in instance `main`.
 | Hermes reports a 401 from `todos-main` (or another `todos-<name>`) | The token was revoked or rotated. Run `make todo-init` again, then `make hermes-reload` |
 | Hermes still writes the markdown file | `todos-main` is missing from `hermes mcp list` for that profile. Re-run the bootstrap for that profile and restart `hermes` |
 | Logged out after every restart | `VIKUNJA_SECRET` is empty. Run `scripts/addon.sh enable vikunja` or `./scripts/setup.sh` |
-| `/login-local` says automatic sign-in failed | `make todo-init` has not run, or `.env` changed since. Run it again; it recreates `vikunja-proxy` |
+| `/login-local` says automatic sign-in failed | `make todo-init` has not run. Run it; it recreates `vikunja-proxy` |
 | `/login-local` returns 403 | Open it as `localhost` or `127.0.0.1`, not another host name |
 
 ## Building another UI on it

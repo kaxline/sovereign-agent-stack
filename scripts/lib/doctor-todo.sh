@@ -27,7 +27,11 @@ todo_flag_checks() {
 todo_account_checks() {
   local store="${DATA_ROOT}/addons/vikunja" f account name missing=""
   f="${store}/instances/main.json"
-  if [[ -f "$f" ]]; then
+  # Without the bundled server, instance main is optional: a remote-only
+  # install has none.
+  if [[ ! -f "$f" ]] && ! env_true VIKUNJA_LOCAL_ENABLED; then
+    :
+  elif [[ -f "$f" ]]; then
     account="$(todo_json_get "$f" account)"
     for name in token_ro token_rw account_password; do
       [[ -s "${store}/secrets/main.${name}" ]] || missing="${missing:+$missing, }main.${name}"

@@ -85,7 +85,8 @@ whether its profile is on.
 | **`research`** | `GPTR_MCP_ENABLED` | GPT Researcher deep research as Hermes tools, without n8n ([docs/gpt-researcher.md](docs/gpt-researcher.md)) |
 | **`coding`** | `OPENCODE_MCP_ENABLED` | OpenCode AI coding agent + Hermes coding delegation (opencode-mcp). On by default: setup writes `OPENCODE_MCP_ENABLED=1`; set it to `0` to leave it out ([docs/opencode.md](docs/opencode.md)) |
 | **`db`** | `SQL_MCP_ENABLED` | Shared Postgres for integrations and the agent + SQL MCP (read-only on the API profile) |
-| **`todo`** | `VIKUNJA_MCP_ENABLED` | Vikunja todo lists (web app + built-in MCP), stored in the shared Postgres |
+| **`todo`** | `VIKUNJA_LOCAL_ENABLED` | Bundled Vikunja todo lists (web app + built-in MCP), stored in the shared Postgres |
+| **`todo-mcp`** | `VIKUNJA_MCP_ENABLED` | Registers each Vikunja instance, bundled or remote, with Hermes; starts nothing ([docs/todo.md](docs/todo.md)) |
 | **`crm`** | `TWENTY_LOCAL_ENABLED` | Local Twenty CRM (web app + built-in MCP), about 1.8 GiB of RAM. Remote Twenty workspaces need only `TWENTY_MCP_ENABLED` ([docs/crm.md](docs/crm.md)) |
 | **`budget`** | `ACTUAL_MCP_ENABLED` | Actual Budget files as Hermes tools, read-only until a budget is bound for writes ([docs/budget.md](docs/budget.md)) |
 | **`budget-local`** | `ACTUAL_LOCAL_ENABLED` | A local Actual Budget server for the `budget` add-on |
@@ -123,7 +124,7 @@ flag, such as `core` or one from your own override file, are never changed.
 - **Localhost binds** for SearXNG, GPT Researcher, and the Hermes dashboard/API/WebUI. Nothing is LAN-exposed by default.
 - **Hermes LightRAG MCP allowlist:** unattended API sessions get five read-oriented tools out of seventeen, and the bootstrap **drops unfiltered clone duplicates** so a `--clone`d profile cannot route around the allowlist.
 - **CalDAV calendars stay attended:** calendar is personal data, so `caldav-<slug>` is registered on the dashboard and WebUI profiles only, never on the unattended API profile or in cron jobs. Account passwords live in the add-on store under `data/addons/caldav/secrets/` and are referenced from Hermes MCP headers under `data/hermes/`.
-- **Vikunja token scopes:** unattended API sessions get a read-only Vikunja token (11 list/read tools); the dashboard and WebUI get read/write. Vikunja enforces the scopes itself. The web app needs no password: a loopback-only proxy signs you in (`make todo-open`).
+- **Vikunja token scopes:** unattended API sessions get a read-only Vikunja token (12 list/read tools); the dashboard and WebUI get read/write. Vikunja enforces the scopes itself. The web app needs no password: a loopback-only proxy signs you in (`make todo-open`).
 - **Per-profile API keys** for the Hermes `api-server` and `browser` gateways. Sharing one key fails closed.
 - **OpenCode secret shadowing:** mount `compose/opencode/blank` over project `.env` files via gitignored `docker-compose.override.yml`.
 - Setup writes secrets into **gitignored** overlays (`searxng/settings.local.yml`, Hermes `*.env`) and leaves tracked templates alone.

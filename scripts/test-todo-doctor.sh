@@ -111,6 +111,16 @@ doctor todo_account_checks
 has "no instance main warns" "WARN no instance main"
 mv "$tmp/main.json" "$store/instances/main.json"
 
+# A remote-only install has no instance main and needs none.
+env_file COMPOSE_PROFILES=todo-mcp VIKUNJA_MCP_ENABLED=1 VIKUNJA_LOCAL_ENABLED=0
+mv "$store/instances/main.json" "$tmp/main.json"
+doctor todo_account_checks
+hasnt "no main without the bundled server is fine" "WARN"
+env_file COMPOSE_PROFILES=todo-mcp VIKUNJA_MCP_ENABLED=1 VIKUNJA_LOCAL_ENABLED=0 VIKUNJA_PASSWORD=pw-SECRET
+doctor todo_account_checks
+has "the legacy .env warning stays" ".env still has VIKUNJA_PASSWORD"
+mv "$tmp/main.json" "$store/instances/main.json"
+
 env_file COMPOSE_PROFILES=todo,todo-mcp VIKUNJA_MCP_ENABLED=1 VIKUNJA_LOCAL_ENABLED=1 \
   VIKUNJA_USERNAME=keith VIKUNJA_PASSWORD=pw-SECRET VIKUNJA_MCP_TOKEN_RW=tok-rw
 doctor todo_account_checks
