@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "title": "Todo lists",
   "tagline": "Keep todo lists you and Hermes both edit",
-  "description": "Runs Vikunja (vikunja, with vikunja-proxy publishing its web app on 127.0.0.1:VIKUNJA_PORT) and registers its MCP server as todos. Tasks live in schema vikunja in the shared Postgres, so the SQL add-on can read them; attachments live in VIKUNJA_FILES_DIR. The prepare hook registers the schema before anything starts; the init hook creates the account with a generated password and mints two API tokens, read/write for the default and browser profiles and read-only for api-server. The token's scopes are the boundary: the bootstrap writes no tools.include, and Vikunja lists only the tools a token may call. See docs/todo.md. The server is named todos, not todo: Hermes aliases each MCP server name to its toolset, and todo is the built-in session-only toolset the bootstrap disables.",
+  "description": "Registers Vikunja list stores with Hermes over MCP, one todos-<name> server per instance, and runs the bundled Vikunja (vikunja, with vikunja-proxy publishing its web app on 127.0.0.1:VIKUNJA_PORT) when VIKUNJA_LOCAL_ENABLED is on. The bundled server is the instance named main; other instances are remote Vikunja servers reached by URL. Each instance holds a read-only and a read-write API token, and its access setting picks which one the default and browser profiles get; mcp.profiles maps api-server to the read-only token. The token's scopes are the boundary: the bootstrap writes no tools.include, and Vikunja lists only the tools a token may call. VIKUNJA_MCP_ENABLED switches the registration and starts no service. Bundled tasks live in schema vikunja in the shared Postgres, so the SQL add-on can read them; attachments live in VIKUNJA_FILES_DIR. The prepare hook registers the schema before anything starts; the init hook creates the account with a generated password and mints main's two tokens. See docs/todo.md. Servers are named todos-<name>, not todo-<name>: Hermes aliases each MCP server name to its toolset, and todo is the built-in session-only toolset the bootstrap disables.",
   "publisher": {
     "name": "sovereign-agent-stack",
     "url": "https://github.com/kaxline/sovereign-agent-stack"
@@ -12,41 +12,132 @@
   "minStackVersion": "0.3.15",
   "builtin": {
     "flag": "VIKUNJA_MCP_ENABLED",
-    "profile": "todo",
+    "profile": "todo-mcp",
     "seed": false
+  },
+  "gates": [
+    {
+      "flag": "VIKUNJA_LOCAL_ENABLED",
+      "profile": "todo",
+      "seed": false
+    }
+  ],
+  "settings": {
+    "local": {
+      "type": "bool",
+      "default": true,
+      "flag": "VIKUNJA_LOCAL_ENABLED",
+      "label": "Bundled local server"
+    }
   },
   "services": {
     "server": {
       "compose": "vikunja",
-      "port": 3456
+      "port": 3456,
+      "when": {
+        "gate": "VIKUNJA_LOCAL_ENABLED"
+      }
     },
     "proxy": {
       "compose": "vikunja-proxy",
-      "port": 8080
+      "port": 8080,
+      "when": {
+        "gate": "VIKUNJA_LOCAL_ENABLED"
+      }
     }
   },
   "uses": [
     "postgres"
   ],
+  "instances": {
+    "name": "list",
+    "optional": true,
+    "settings": {
+      "url": {
+        "type": "url",
+        "label": "Vikunja URL"
+      },
+      "local": {
+        "type": "bool",
+        "default": false,
+        "label": "Bundled local server"
+      },
+      "access": {
+        "type": "choice",
+        "options": [
+          "read",
+          "write"
+        ],
+        "default": "write",
+        "label": "What the agent may do"
+      },
+      "token_ro": {
+        "type": "secret",
+        "optional": true,
+        "label": "Read-only API token"
+      },
+      "token_rw": {
+        "type": "secret",
+        "optional": true,
+        "label": "Read-write API token"
+      },
+      "account": {
+        "type": "string",
+        "optional": true,
+        "label": "Account on the bundled server (set by todo.sh init)"
+      },
+      "account_password": {
+        "type": "secret",
+        "optional": true,
+        "label": "Account password on the bundled server (set by todo.sh init)"
+      }
+    },
+    "connect": {
+      "script": [
+        "scripts/todo.sh",
+        "connect"
+      ]
+    },
+    "disconnect": {
+      "script": [
+        "scripts/todo.sh",
+        "disconnect"
+      ]
+    },
+    "errors": [
+      "local_mismatch",
+      "local_off",
+      "missing_token",
+      "no_mcp",
+      "ro_can_write",
+      "rw_cant_write",
+      "bad_value"
+    ]
+  },
   "mcp": {
-    "service": "server",
+    "instances": {
+      "name": "todos-{slug}",
+      "url": "{setting:url}/api/v2/mcp",
+      "access": "{setting:access}",
+      "auth": {
+        "header": "Authorization",
+        "scheme": "Bearer",
+        "secret": {
+          "ro": "token_ro",
+          "rw": "token_rw"
+        }
+      },
+      "gate": {
+        "setting": "local",
+        "flag": "VIKUNJA_LOCAL_ENABLED"
+      }
+    },
     "transport": "http",
-    "path": "/api/v2/mcp",
-    "name": "todos",
     "timeout": 60,
     "connectTimeout": 30,
     "env": {
-      "url": "VIKUNJA_MCP_URL",
       "timeout": "VIKUNJA_MCP_TIMEOUT",
       "connectTimeout": "VIKUNJA_MCP_CONNECT_TIMEOUT"
-    },
-    "auth": {
-      "header": "Authorization",
-      "scheme": "Bearer",
-      "env": {
-        "ro": "VIKUNJA_MCP_TOKEN_RO",
-        "rw": "VIKUNJA_MCP_TOKEN_RW"
-      }
     },
     "tools": [
       "do_action",

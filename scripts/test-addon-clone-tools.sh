@@ -35,7 +35,12 @@ hermes_image_gate "${1:-}" "image checks"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/addon-clone-tools.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/home" "$work/addon-data/actual/instances"
+mkdir -p "$work/home" "$work/addon-data/actual/instances" \
+  "$work/addon-data/vikunja/instances" "$work/addon-data/vikunja/secrets"
+printf '{"url": "http://vikunja:3456", "access": "write", "local": true}\n' \
+  > "$work/addon-data/vikunja/instances/main.json"
+printf ro > "$work/addon-data/vikunja/secrets/main.token_ro"
+printf rw > "$work/addon-data/vikunja/secrets/main.token_rw"
 printf '{"server": "local", "sync_id": "s1", "bind": {"default": "rw", "browser": "ro", "api-server": "ro"}}\n' \
   > "$work/addon-data/actual/instances/home.json"
 for fn in addon_mcp_plan register_addon_mcp_servers register_mcp_server set_yaml_list \
@@ -45,8 +50,8 @@ for fn in addon_mcp_plan register_addon_mcp_servers register_mcp_server set_yaml
   fn_source "$BOOTSTRAP" "$fn"
 done > "$work/fns.sh"
 
-# Every built-in add-on flag on. Add-ons with mcp.auth stay without a key, so
-# they skip; their entries carry no tools.include anyway.
+# Every built-in add-on flag on. Instances with a key file (Vikunja's todos-main)
+# get a Bearer entry without tools.include: the token's scopes decide.
 flags="$(python3 - <<'PY'
 import json
 from pathlib import Path
@@ -56,8 +61,8 @@ for p in sorted(Path("addons").glob("*/addon.json")):
         print(f"{flag}=1")
 PY
 )"
-# Vikunja's tokens, so todos (mcp.auth) registers and its search_keywords land.
-printf '%s\nVIKUNJA_MCP_TOKEN_RO=ro\nVIKUNJA_MCP_TOKEN_RW=rw\n' "$flags" > "$work/flags.env"
+# Vikunja's bundled instance needs its gate on to register, so its search_keywords land.
+printf '%s\nVIKUNJA_LOCAL_ENABLED=1\n' "$flags" > "$work/flags.env"
 
 cat > "$work/run.sh" <<'EOF'
 set -eu
@@ -82,11 +87,11 @@ set +a
 
 # What each profile's add-on entries should allow, from the plan.
 want_lines() {
-  addon_mcp_plan "$1" | while IFS='|' read -r name _t on access _u _to _c _tr tools _p _a keysrc _rest; do
-    if [ "$on" = 1 ] && [ -n "$access" ] && [ -z "$keysrc" ] && [ -n "$tools" ]; then printf '%s=%s\n' "$name" "$tools"; fi
+  addon_mcp_plan "$1" | while IFS='|' read -r name _t on access _u _to _c _tr tools _rest; do
+    if [ "$on" = 1 ] && [ -n "$access" ] && [ -n "$tools" ]; then printf '%s=%s\n' "$name" "$tools"; fi
   done
-  addon_instances_plan "$1" | while IFS='|' read -r name _t on _u _k _kf _to _c _p _r _h _s tools _rest; do
-    if [ "$on" = 1 ] && [ -n "$tools" ]; then printf '%s=%s\n' "$name" "$tools"; fi
+  addon_instances_plan "$1" | while IFS='|' read -r name _t on _u _k kf _to _c _p _r _h _s tools _rest; do
+    if [ "$on" = 1 ] && [ -z "$kf" ] && [ -n "$tools" ]; then printf '%s=%s\n' "$name" "$tools"; fi
   done
 }
 want() { want_lines "$1" | sort; }
@@ -126,7 +131,7 @@ for p in browser api-server; do
 done
 register ""
 [ "$(cat /h/config.yaml)" = "$default_before" ] && echo "default-rerun"
-# search_keywords from addons/vikunja mcp.keywords on todos, and on no server without keywords.
+# search_keywords from addons/vikunja mcp.keywords on todos-main, and on no server without keywords.
 kw() {
   python3 - "$(config_path_for "$1")" <<'PY'
 import json, sys
@@ -136,7 +141,7 @@ servers = (y.safe_load(open(sys.argv[1])) or {}).get("mcp_servers") or {}
 print(json.dumps({k: v["search_keywords"] for k, v in servers.items() if "search_keywords" in v}, sort_keys=True))
 PY
 }
-want_kw="{\"todos\": $(python3 /bootstrap/addon_manifest.py mcp-keywords /bootstrap/addons todos)}"
+want_kw="{\"todos-main\": $(python3 /bootstrap/addon_manifest.py mcp-keywords /bootstrap/addons todos-main)}"
 for p in "" browser api-server; do
   [ "$(kw "$p")" = "$want_kw" ] && echo "${p:-default}-keywords"
 done
@@ -146,6 +151,23 @@ have browser "messages=" | grep -q messages_triage_batch || echo "browser-no-tri
 have "" "budget-home=" | grep -q create-transaction && echo "default-budget-rw"
 have browser "budget-home=" | grep -q 'budget-home=get-' && echo "browser-budget-present"
 have browser "budget-home=" | grep -q create-transaction || echo "browser-budget-ro"
+# Before 0.3.21 Vikunja was one server, todos, keyed by TODOS_KEY: the
+# instance registration removes the entry, its pins and the key, and keeps todos-main.
+cat > /h/config.yaml <<'YAML'
+mcp_servers:
+  todos:
+    url: http://vikunja:3456/api/v2/mcp
+tools:
+  tool_search:
+    always_include:
+      - session_search
+      - mcp__todos__tasks_list
+YAML
+remove_env_key() { echo "$2" >> /w/removed; }
+register_addon_instance_servers ""
+grep -qx TODOS_KEY /w/removed && echo "legacy-todos-key"
+[ -z "$(have "" "todos=" | grep -v '^todos=$')" ] && ! grep -q 'mcp__todos__' /h/config.yaml && echo "legacy-todos-entry"
+grep -q '^  todos-main:' /h/config.yaml && echo "legacy-todos-main"
 EOF
 
 out="$(docker run --rm --entrypoint /bin/sh -e HOST_IDS="$(id -u):$(id -g)" \
@@ -162,8 +184,11 @@ expect api-server-clone "api-server ends up with exactly its manifest tools afte
 expect api-server-rerun "a second bootstrap leaves api-server's lists exact"
 expect default-rerun "a second bootstrap leaves default's config unchanged"
 for p in default browser api-server; do
-  expect "${p}-keywords" "${p} gets todos search_keywords from the manifest and no others"
+  expect "${p}-keywords" "${p} gets todos-main search_keywords from the manifest and no others"
 done
+expect legacy-todos-key "the pre-0.3.21 TODOS_KEY is removed from the profile .env"
+expect legacy-todos-entry "the pre-0.3.21 todos entry and its pins are removed"
+expect legacy-todos-main "todos-main is registered beside the removed entry"
 expect browser-no-triage "browser must not hold messages_triage_batch"
 expect default-budget-rw "a budget bound rw on default gets the write tools there"
 expect browser-budget-present "a budget bound ro on browser registers there"

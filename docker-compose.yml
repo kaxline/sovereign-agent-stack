@@ -1601,13 +1601,12 @@ services:
       - SQL_MCP_RW_URL=${SQL_MCP_RW_URL:-http://sql-mcp-rw:8000/sse}
       - SQL_MCP_TIMEOUT=${SQL_MCP_TIMEOUT:-60}
       - SQL_MCP_CONNECT_TIMEOUT=${SQL_MCP_CONNECT_TIMEOUT:-30}
-      # Vikunja MCP (todo profile): read-only token here, read/write on default + browser.
+      # Vikunja MCP (todo-mcp profile): one MCP entry per list store in the add-on's instance store.
       - VIKUNJA_MCP_ENABLED=${VIKUNJA_MCP_ENABLED:-0}
-      - VIKUNJA_MCP_URL=${VIKUNJA_MCP_URL:-http://vikunja:3456/api/v2/mcp}
+      # 0: the bundled instance (main) isn't registered (no vikunja to reach).
+      - VIKUNJA_LOCAL_ENABLED=${VIKUNJA_LOCAL_ENABLED:-0}
       - VIKUNJA_MCP_TIMEOUT=${VIKUNJA_MCP_TIMEOUT:-60}
       - VIKUNJA_MCP_CONNECT_TIMEOUT=${VIKUNJA_MCP_CONNECT_TIMEOUT:-30}
-      - VIKUNJA_MCP_TOKEN_RO=${VIKUNJA_MCP_TOKEN_RO:-}
-      - VIKUNJA_MCP_TOKEN_RW=${VIKUNJA_MCP_TOKEN_RW:-}
       # Mail MCP (mail profile): default + browser only, never api-server.
       - MAIL_MCP_ENABLED=${MAIL_MCP_ENABLED:-0}
       - MAIL_MCP_URL=${MAIL_MCP_URL:-http://mail-mcp:8000/mcp}
@@ -1668,6 +1667,8 @@ services:
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/instances:/bootstrap/addon-data/actual/instances:ro
       # CalDAV accounts: instances/<slug>.json and secrets/<slug>.password.
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/caldav:/bootstrap/addon-data/caldav:ro
+      # Vikunja list stores: instances/<slug>.json and secrets/<slug>.token_ro|token_rw.
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/vikunja:/bootstrap/addon-data/vikunja:ro
       # Built-in add-on manifests and the reader for them (GPT Researcher so far).
       - ./addons:/bootstrap/addons:ro
       - ./scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro
