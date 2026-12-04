@@ -41,7 +41,7 @@ mcp_servers:
     url: http://caldav-mcp:8080/mcp
   calendar-work:
     url: http://caldav-mcp:8080/mcp
-  todos:
+  todos-main:
     url: http://vikunja:3456/api/v2/mcp
     parked_retry_interval: 60
   boundary:
@@ -49,7 +49,11 @@ mcp_servers:
   local-tool:
     command: npx
 EOF
-mkdir -p "${tmp}/addon-data"
+mkdir -p "${tmp}/addon-data/vikunja/instances" "${tmp}/addon-data/vikunja/secrets"
+# Vikunja's URL is per instance, so it comes from the store.
+printf '{"url": "http://vikunja:3456", "local": true, "access": "write"}' \
+  > "${tmp}/addon-data/vikunja/instances/main.json"
+printf 'synthetic-rw' > "${tmp}/addon-data/vikunja/secrets/main.token_rw"
 chmod -R a+rwX "$tmp"
 
 # run <MCP_PARKED_RETRY_INTERVAL> [profile]: prints the log line, then the config.
@@ -57,7 +61,7 @@ run() {
   docker run --rm --network none -v "${tmp}:/t" -v "${ROOT}/addons:/a:ro" \
     -v "${ROOT}/scripts/lib:/l:ro" \
     -v "${ROOT}/compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro" --entrypoint /bin/sh "$image" -c \
-    "MCP_PARKED_RETRY_INTERVAL='$1'; . /t/fn.sh; set_stack_mcp_parked_retry '${2:-}'; echo ---; cat /t/config.yaml"
+    "VIKUNJA_MCP_ENABLED=1 VIKUNJA_LOCAL_ENABLED=1; export VIKUNJA_MCP_ENABLED VIKUNJA_LOCAL_ENABLED; MCP_PARKED_RETRY_INTERVAL='$1'; . /t/fn.sh; set_stack_mcp_parked_retry '${2:-}'; echo ---; cat /t/config.yaml"
 }
 
 # entry <output> <name>: the lines of one mcp_servers entry.
@@ -70,7 +74,7 @@ cp "${tmp}/config.yaml" "${tmp}/orig.yaml"
 for profile in "" browser; do
   cp "${tmp}/orig.yaml" "${tmp}/config.yaml"
   out="$(run 15 "$profile")"
-  for name in lightrag caldav-personal calendar-work todos; do
+  for name in lightrag caldav-personal calendar-work todos-main; do
     entry "$out" "$name" | grep -q 'parked_retry_interval: 15$' || fail "$name not set to 15: $(entry "$out" "$name")"
   done
   for name in boundary local-tool; do

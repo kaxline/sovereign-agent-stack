@@ -39,6 +39,7 @@ remove_env_key() { calls="${calls}remove:${1}:${2};"; }
 write_bearer_mcp_entry() { calls="${calls}write:${1:-default}:${2}:${3}:${4}:${5}:${6}:${7}:${8};"; }
 pin_mcp_tools() { calls="${calls}pin:${1:-default}:${2}:$(shift 2; echo "$*");"; }
 set_mcp_trust() { calls="${calls}trust:${1:-default}:${2}:${3};"; }
+write_mcp_search_keywords() { :; }
 reconcile_addon_instance_servers() { calls="${calls}reconcile:${1:-default}:$(shift; echo "$*");"; }
 
 run() {

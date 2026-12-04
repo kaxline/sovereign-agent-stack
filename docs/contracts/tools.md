@@ -124,18 +124,14 @@ skipped with a warning on stderr. Invalid manifests are reported on stderr.
 fixed `mcp` entry:
 
 ```text
-name|title|enabled|access|url|timeout|connect_timeout|transport|tools|pins|all_urls|keysrc|keyenv|header|scheme
+name|title|enabled|access|url|timeout|connect_timeout|transport|tools|pins|all_urls
 ```
 
 `enabled` is `1` or `0` from the entry's `when.gate` flag, else
 `builtin.flag`. `access` is `rw`, `ro`, or empty when the identity gets no
 entry. `tools`, `pins` and `all_urls` are space-separated, and at `ro` `tools`
 and `pins` leave out `writeTools`. `all_urls` lists every URL the entry can
-register, so the adapter can drop the ones this identity must not keep. For an
-entry with `auth`, `keysrc` is the variable holding the token for this
-identity's level (empty when the identity gets no entry), `keyenv` the
-variable the adapter copies it to (`instance_key_env()` of the name), and
-`header` and `scheme` come from `auth`. Without `auth` all four are empty. The
+register, so the adapter can drop the ones this identity must not keep. The
 plan never prints a token. An invalid manifest still gets a line with
 `enabled` `0` for each URL no valid manifest registers, so its stale entries
 are dropped.
