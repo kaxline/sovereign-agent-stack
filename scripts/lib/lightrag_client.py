@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """LightRAG REST calls for scripts/corpus.sh and scripts/kb-eval-fixture.sh.
 
-    lightrag_client.py verdict JSON
-        Judge one /documents/track_status reply. Prints "  status=<status>",
-        then exits 0 when the track is done, 2 when it failed (the reply goes to
-        stderr) and 1 while it is pending or the reply is not JSON.
+    lightrag_client.py ingest --port PORT --key KEY [--timeout S]
+        Start POST /documents/scan and wait for it. Prints the scan's track id
+        and a progress line whenever it changes (the scan job's status and the
+        track's documents counted by status) on stderr, then a one-line summary
+        on stdout. Exits 0 when the scan has finished and every document it
+        picked up is processed, including when it found no new files. Reads
+        /documents/scan/status (LightRAG v1.5); on older servers, where that
+        answers 404, it waits on /documents/track_status alone and takes a
+        track that stays empty while the pipeline is idle as "no new files".
 
     lightrag_client.py fixture {status,insert,delete} --port PORT --key KEY
             --file-source NAME --state PATH [--src PATH] [--timeout S]
@@ -72,6 +77,17 @@ def track_verdict(payload: object) -> str:
         if states and all(s in DONE_MARKERS or s in ("processed", "indexed") for s in states):
             return "done"
     return "pending"
+
+
+def doc_counts(payload: object) -> dict[str, int]:
+    """The track's documents counted by status, e.g. {"processed": 2}."""
+    counts: dict[str, int] = {}
+    docs = payload.get("documents") if isinstance(payload, dict) else None
+    for doc in docs if isinstance(docs, list) else []:
+        if isinstance(doc, dict):
+            status = str(doc.get("status") or "unknown").lower().removeprefix("docstatus.")
+            counts[status] = counts.get(status, 0) + 1
+    return counts
 
 
 class Client:
@@ -271,26 +287,93 @@ class Fixture:
         return {"deleted": ids}
 
 
-def cmd_verdict(raw: str) -> int:
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
-        print(raw[:200])
-        return 1
-    status = track_status(payload) if isinstance(payload, dict) else ""
-    print(f"  status={status or 'unknown'}")
-    verdict = track_verdict(payload)
-    if verdict == "failed":
-        print(raw[:500], file=sys.stderr)
-        return 2
-    return 0 if verdict == "done" else 1
+SCAN_FAILED = ("failed", "cancelled", "abandoned")
+
+
+class Scan:
+    """One POST /documents/scan and the wait for what it picked up."""
+
+    pause = 2.0  # seconds between polls
+    idle_polls = 3  # empty, idle polls that mean "no new files" without /scan/status
+
+    def __init__(self, client: Client, timeout: int = 1800, out=print) -> None:
+        self.client = client
+        self.timeout = timeout
+        self.out = out
+
+    def start(self) -> str | None:
+        """The scan's track id, or None when LightRAG returned none."""
+        st, payload = self.client.req("POST", "/documents/scan")
+        if st != 200:
+            raise LightRAGError(f"POST /documents/scan failed ({st}): {payload}")
+        if payload.get("status") == "scanning_skipped_pipeline_busy":
+            raise LightRAGError(
+                f"LightRAG skipped the scan because it is busy: {payload.get('message') or payload}. "
+                "Run ingest again once GET /documents/pipeline_status shows busy: false."
+            )
+        return payload.get("track_id") or payload.get("tracking_id") or None
+
+    def wait(self, track_id: str) -> str:
+        """Poll until the scan is done; returns a one-line summary."""
+        deadline = time.time() + self.timeout
+        last_line = None
+        idle_empty = 0
+        while time.time() < deadline:
+            st_scan, scan = self.client.req("GET", f"/documents/scan/status/{track_id}")
+            st_track, track = self.client.req("GET", f"/documents/track_status/{track_id}")
+            scan_state = str(scan.get("status") or "") if st_scan == 200 else ""
+            counts = doc_counts(track) if st_track == 200 else {}
+            line = " ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "no documents yet"
+            if scan_state:
+                line = f"scan={scan_state} {line}"
+            if line != last_line:
+                self.out(f"  {line}")
+                last_line = line
+            if st_track == 200 and track_verdict(track) == "failed":
+                raise LightRAGError(f"track {track_id} failed: {json.dumps(track)[:500]}")
+            if scan_state in SCAN_FAILED:
+                raise LightRAGError(f"scan {track_id} {scan_state}: {scan.get('message') or scan}")
+            total = sum(counts.values())
+            if st_scan == 200:
+                if scan_state == "completed" and (total == 0 or track_verdict(track) == "done"):
+                    return self.summary(total)
+            elif st_track == 200:
+                # No scan job record (LightRAG before v1.5).
+                if total and track_verdict(track) == "done":
+                    return self.summary(total)
+                if total == 0 and not self.client.pipeline_busy():
+                    idle_empty += 1
+                    if idle_empty >= self.idle_polls:
+                        return self.summary(0)
+                else:
+                    idle_empty = 0
+            time.sleep(self.pause)
+        raise LightRAGError(
+            f"timed out after {self.timeout}s waiting for scan {track_id}; "
+            "LightRAG keeps processing, see GET /documents/pipeline_status"
+        )
+
+    @staticmethod
+    def summary(total: int) -> str:
+        if total == 0:
+            return "no new files"
+        return f"{total} document{'s' if total != 1 else ''} processed"
+
+    def run(self) -> str:
+        track_id = self.start()
+        if not track_id:
+            return "scan accepted without a track id; check GET /documents/pipeline_status"
+        self.out(f"  track {track_id}")
+        return self.wait(track_id)
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="lightrag_client.py")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    verdict = sub.add_parser("verdict")
-    verdict.add_argument("json")
+    ingest = sub.add_parser("ingest")
+    ingest.add_argument("--port", required=True)
+    ingest.add_argument("--key", required=True)
+    ingest.add_argument("--timeout", type=int, default=1800)
     fixture = sub.add_parser("fixture")
     fixture.add_argument("action", choices=("status", "insert", "delete"))
     fixture.add_argument("--port", required=True)
@@ -302,8 +385,14 @@ def main(argv: list[str]) -> int:
     fixture.add_argument("--workspace", default="")
     args = parser.parse_args(argv)
 
-    if args.cmd == "verdict":
-        return cmd_verdict(args.json)
+    if args.cmd == "ingest":
+        try:
+            progress = lambda line: print(line, file=sys.stderr, flush=True)  # noqa: E731
+            print(Scan(Client(args.port, args.key), timeout=args.timeout, out=progress).run())
+        except (LightRAGError, OSError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        return 0
     fx = Fixture(
         Client(args.port, args.key),
         args.file_source,
