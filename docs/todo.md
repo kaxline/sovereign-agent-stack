@@ -222,11 +222,26 @@ Before 0.3.21 the account and tokens lived in `.env`
 instance `main`, writes the login map, and sets the new
 `VIKUNJA_LOCAL_ENABLED` from `VIKUNJA_MCP_ENABLED`. It removes the variables
 from `.env` only once `main` holds both tokens and the password, logs what it
-moved without printing a value, and is safe to repeat. `todo.sh prepare` and
-`init` run it. Then run `make hermes-reload`: the bootstrap registers
-`todos-main`, and removes the old `todos` entry, its pinned tools and
-`TODOS_KEY` from each profile. Clients that name `todos` or
+moved without printing a value, and is safe to repeat. `make up`,
+`make ensure-local` and `make hermes-reload` run it through `todo.sh ensure`
+and `prepare` when `todo` is in `COMPOSE_PROFILES` (or
+`VIKUNJA_LOCAL_ENABLED=1`), and `todo.sh init` runs it too. When it writes the
+login map it reloads a running `vikunja-proxy`. Then run `make hermes-reload`:
+the bootstrap registers `todos-main`, and removes the old `todos` entry, its
+pinned tools and `TODOS_KEY` from each profile. It keeps them while no
+`todos-<name>` server is registered for the profile, so a bare
+`docker compose up` before migrate leaves Hermes' todo tools working. Clients that name `todos` or
 `mcp__todos__*` tools need the new names (`todos-main`, `mcp__todos_main__*`).
+
+A downstream compose override for the bootstrap services or `vikunja-proxy`
+needs three additions that `docker-compose.yml` now carries:
+
+- the bootstrap services mount `${ASSISTANT_DATA_ROOT}/addons/vikunja`
+  read-only at `/bootstrap/addon-data/vikunja`;
+- the bootstrap services take `VIKUNJA_LOCAL_ENABLED` (default `0`; when it is
+  unset, instance `main` isn't registered);
+- `vikunja-proxy` mounts `${ASSISTANT_DATA_ROOT}/addons/vikunja/proxy`
+  read-only at `/etc/nginx/vikunja`.
 
 ## Sharing and member keys
 
@@ -325,7 +340,7 @@ and tokens in instance `main`.
 | Hermes reports a 401 from `todos-main` (or another `todos-<name>`) | The token was revoked or rotated. Run `make todo-init` again, then `make hermes-reload` |
 | Hermes still writes the markdown file | `todos-main` is missing from `hermes mcp list` for that profile. Re-run the bootstrap for that profile and restart `hermes` |
 | Logged out after every restart | `VIKUNJA_SECRET` is empty. Run `scripts/addon.sh enable vikunja` or `./scripts/setup.sh` |
-| `/login-local` says automatic sign-in failed | `make todo-init` has not run. Run it; it recreates `vikunja-proxy` |
+| `/login-local` says automatic sign-in failed | `make todo-init` has not run. Run it; it recreates `vikunja-proxy`, which reads the login map only when nginx starts |
 | `/login-local` returns 403 | Open it as `localhost` or `127.0.0.1`, not another host name |
 
 ## Building another UI on it

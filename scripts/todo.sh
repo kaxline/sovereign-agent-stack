@@ -54,8 +54,10 @@ Commands:
               tokens Hermes uses (read/write for the dashboard and WebUI,
               read-only for the API profile). Stores both and the account in
               the add-on's instance "main" (the bundled server), writes the
-              login map vikunja-proxy reads, turns VIKUNJA_MCP_ENABLED and
-              VIKUNJA_LOCAL_ENABLED on and recreates vikunja-proxy. Re-running
+              login map vikunja-proxy reads, turns VIKUNJA_MCP_ENABLED on and
+              recreates vikunja-proxy so nginx reads the map. With
+              VIKUNJA_LOCAL_ENABLED off it does nothing and says so; it
+              refuses when instance main is a remote Vikunja. Re-running
               replaces both tokens. Asks nothing.
   migrate     Upgrade from 0.3.20 or earlier: set VIKUNJA_LOCAL_ENABLED from
               VIKUNJA_MCP_ENABLED when it is missing, and move
@@ -213,7 +215,9 @@ cmd_open() {
 }
 
 cmd_ensure() {
-  has_compose_profile todo || return 0
+  # The local flag counts too: make up adds the todo profile from it later,
+  # and prepare must create the proxy directory before Docker creates it as root.
+  if ! has_compose_profile todo && ! env_true VIKUNJA_LOCAL_ENABLED; then return 0; fi
   cmd_prepare >/dev/null
 }
 
@@ -226,6 +230,22 @@ log_store_lines() {
   done <<EOF
 $1
 EOF
+  return 0
+}
+
+# reload_proxy [force]: make vikunja-proxy read the login map again. nginx
+# loads it at start, so a map written under a running proxy needs a reload.
+# Without "force" a proxy that isn't running is left alone (it reads the map
+# when it starts). With "force" the container is recreated, or created if it
+# doesn't exist yet.
+reload_proxy() {
+  if [[ "${1:-}" == force ]]; then
+    docker compose up -d --no-deps --force-recreate vikunja-proxy >/dev/null 2>&1 \
+      || log "WARNING: could not recreate vikunja-proxy; run make up"
+  elif svc_running vikunja-proxy; then
+    docker compose exec -T vikunja-proxy nginx -s reload >/dev/null 2>&1 \
+      || log "WARNING: could not reload vikunja-proxy; run make up"
+  fi
   return 0
 }
 
@@ -248,7 +268,7 @@ cmd_migrate() {
   # main counts as stored only when it is the bundled server with both tokens
   # and the password in place: apply_instance writes the JSON before the
   # secrets, and main may be a remote instance someone connected.
-  local main_file=0 main_stored=0
+  local main_file=0 main_stored=0 map_written=0
   if [[ -f "${STORE}/instances/main.json" ]]; then main_file=1; fi
 
   if [[ "$main_file" == 0 && "$have_all" == 1 ]]; then
@@ -263,6 +283,7 @@ cmd_migrate() {
       || die "could not write instance main to ${STORE}"
     log_store_lines "$out"
     log "Moved the account and both tokens from .env into instance main"
+    map_written=1
   fi
   if [[ -f "${STORE}/instances/main.json" ]] && store_py main-complete; then main_stored=1; fi
   if [[ "$main_stored" == 0 && "${#present[@]}" -gt 0 ]]; then
@@ -277,8 +298,11 @@ cmd_migrate() {
     # The login map is rebuilt from main when it is missing.
     if [[ ! -f "${STORE}/proxy/login-map.conf" ]]; then
       log_store_lines "$(store_py write-map)" || true
+      map_written=1
     fi
   fi
+  # A running proxy loaded its map before this one was written.
+  if [[ "$map_written" == 1 ]]; then reload_proxy; fi
 }
 
 require_running() {
@@ -318,8 +342,23 @@ save_account() {
 }
 
 cmd_init() {
-  require_running
   cmd_migrate
+  # Instance main is the bundled server's. A remote Vikunja stored under that
+  # name would be overwritten by the account and tokens init writes.
+  local main_info
+  main_info="$(store_py instance-info main)" || die "couldn't read the Vikunja add-on's store"
+  if printf '%s\n' "$main_info" | grep -qx "$(printf 'local\t0')"; then
+    die "instance main holds a remote Vikunja, but main is the bundled server's name; connect that one under another name (addon.sh connect), or disconnect it first"
+  fi
+  if ! env_true VIKUNJA_LOCAL_ENABLED; then
+    if [[ "$JSON" == 1 ]]; then
+      printf '{"phase":"done","message":"bundled server off","mcp":[]}\n'
+    else
+      log "The bundled Vikunja is off (VIKUNJA_LOCAL_ENABLED=0), so there is no account or token to set up. Turn it on with ./scripts/setup.sh --todo or addon.sh enable vikunja, then run make todo-init."
+    fi
+    return 0
+  fi
+  require_running
   local base
   base="http://127.0.0.1:$(env_get VIKUNJA_PORT 3456)"
 
@@ -416,10 +455,9 @@ EOF
     fi
   done
   upsert_env "$ENV_PATH" VIKUNJA_MCP_ENABLED 1
-  upsert_env "$ENV_PATH" VIKUNJA_LOCAL_ENABLED 1
-  # Picks up the login map for /login-local.
-  docker compose up -d vikunja-proxy >/dev/null 2>&1 \
-    || log "WARNING: could not recreate vikunja-proxy; run make up"
+  # nginx reads the login map when it starts, and an unchanged config doesn't
+  # recreate the container, so recreate it to pick the map up for /login-local.
+  reload_proxy force
   if [[ "$JSON" == 1 ]]; then
     # addon.sh reloads Hermes itself. The username matches [A-Za-z0-9._-].
     printf '{"phase":"done","account":"%s","mcp":["todos-main"]}\n' "$username"
@@ -485,6 +523,9 @@ EOF
   [[ "$access" != - && -n "$access" ]] || fail_with bad_value "access must be read or write"
   [[ "$local_" != bad ]] || fail_with bad_value "local must be true or false"
   [[ "$local_" == 1 ]] || local_=0
+  if [[ "$slug" == main && "$local_" != 1 ]]; then
+    fail_with bad_value "main is the bundled server's instance; pick another name for a remote Vikunja"
+  fi
 
   url="$(norm_url "$url")"
   local is_local_url=0

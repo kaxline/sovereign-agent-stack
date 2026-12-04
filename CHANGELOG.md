@@ -10,16 +10,25 @@ the stack under another app.
 
 ### Upgrade steps
 
-- Vikunja keeps its account and tokens in the add-on store now. Run
-  `./scripts/todo.sh migrate` once: it moves `VIKUNJA_USERNAME`,
-  `VIKUNJA_PASSWORD`, `VIKUNJA_MCP_TOKEN_RO` and `VIKUNJA_MCP_TOKEN_RW` from
-  `.env` into instance `main` (`data/addons/vikunja/`), writes the proxy's
-  login map, and sets the new `VIKUNJA_LOCAL_ENABLED` from
+- Vikunja keeps its account and tokens in the add-on store now. `make up`,
+  `make ensure-local` and `make hermes-reload` run `./scripts/todo.sh migrate`
+  when `todo` is in `COMPOSE_PROFILES` (or `VIKUNJA_LOCAL_ENABLED=1`), so
+  upgrading needs no extra step beyond `make hermes-reload`. It moves
+  `VIKUNJA_USERNAME`, `VIKUNJA_PASSWORD`, `VIKUNJA_MCP_TOKEN_RO` and
+  `VIKUNJA_MCP_TOKEN_RW` from `.env` into instance `main`
+  (`data/addons/vikunja/`), writes the proxy's login map and reloads a running
+  `vikunja-proxy`, and sets the new `VIKUNJA_LOCAL_ENABLED` from
   `VIKUNJA_MCP_ENABLED`. It removes the four variables only once `main` holds
-  both tokens and the password, and it is safe to repeat. `todo.sh prepare`
-  and `init` run it too. Until the release's upgrade hook runs it, run it by
-  hand, then `make hermes-reload` and recreate `vikunja-proxy`
-  (`docker compose up -d vikunja-proxy`).
+  both tokens and the password, and it is safe to repeat. To run it by hand:
+  `./scripts/todo.sh migrate`, then `make hermes-reload`. Until `main` is
+  stored, the bootstrap keeps the old `todos` entry, its pins and `TODOS_KEY`.
+- If you run your own compose overrides for the bootstrap services or
+  `vikunja-proxy`, add what the stack's `docker-compose.yml` now sets: the
+  bootstrap services mount `${ASSISTANT_DATA_ROOT}/addons/vikunja` read-only at
+  `/bootstrap/addon-data/vikunja` and take `VIKUNJA_LOCAL_ENABLED` (default
+  `0`; when it is unset, instance `main` isn't registered), and
+  `vikunja-proxy` mounts `${ASSISTANT_DATA_ROOT}/addons/vikunja/proxy`
+  read-only at `/etc/nginx/vikunja`.
 
 ### Changes
 

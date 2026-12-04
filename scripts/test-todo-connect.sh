@@ -145,7 +145,8 @@ case "$*" in
   "info") exit 0 ;;
   "compose ps --status running --services") echo vikunja; echo vikunja-proxy ;;
   *"user list"*) [ -n "${NO_USERS:-}" ] || printf '│ 1  │ keith │ keith@localhost.localdomain │ 2026-01-01 │\n' ;;
-  "compose up -d vikunja-proxy") ;;
+  "compose up -d --no-deps --force-recreate vikunja-proxy") ;;
+  "compose exec -T vikunja-proxy nginx -s reload") ;;
   *"user create"*|*"user reset-password"*) ;;
   *) echo "unexpected docker call: $*" >&2; exit 9 ;;
 esac
@@ -293,6 +294,8 @@ map="$store/proxy/login-map.conf"
 [ "$(mode_of "$map")" = 600 ] || fail "the login map is not 0600"
 want_json="{\"username\":\"keith\",\"password\":\"$PW\",\"long_token\":true}"
 [ "$(cat "$map")" = "$(printf '"" '"'"'%s'"'"';\nmain '"'"'%s'"'"';' "$want_json" "$want_json")" ] || fail "login map content: $(cat "$map")"
+# The proxy is running (the stub says so), so a map written by migrate is reloaded.
+grep -qx 'docker compose exec -T vikunja-proxy nginx -s reload' "$CALL_LOG" || fail "migrate reloads a running vikunja-proxy ($(grep docker "$CALL_LOG"))"
 # Idempotent: a second run changes nothing and moves nothing.
 snap() { { cat "$ENV_FILE"; find "$store" -type f | sort | xargs cat; } | cksum; }
 s1="$(snap)"
@@ -356,7 +359,7 @@ jq_py "$store/instances/main.json" 'v["url"] == "https://vikunja.example.com"' |
 # --- init ---
 # Account kept in instance main: the stub login accepts it, so init mints the
 # tokens and stores them without creating or resetting anything.
-reset_env VIKUNJA_MCP_ENABLED=0 VIKUNJA_LOCAL_ENABLED=0
+reset_env VIKUNJA_MCP_ENABLED=0 VIKUNJA_LOCAL_ENABLED=1
 mkdir -p "$store/instances" "$store/secrets"
 printf '{"url": "http://vikunja:3456", "local": true, "access": "write", "account": "keith"}\n' > "$store/instances/main.json"
 printf '%s' "$PW" > "$store/secrets/main.account_password"
@@ -367,10 +370,10 @@ no_leak init
 [ "$(cat "$store/secrets/main.token_ro")" = minted-SECRET2 ] || fail "init stores token_ro"
 [ "$(mode_of "$store/secrets/main.token_rw")" = 600 ] || fail "token_rw is not 0600"
 grep -qx 'VIKUNJA_MCP_ENABLED=1' "$ENV_FILE" || fail "init turns VIKUNJA_MCP_ENABLED on"
-grep -qx 'VIKUNJA_LOCAL_ENABLED=1' "$ENV_FILE" || fail "init turns VIKUNJA_LOCAL_ENABLED on"
+grep -qx 'VIKUNJA_LOCAL_ENABLED=1' "$ENV_FILE" || fail "init leaves VIKUNJA_LOCAL_ENABLED on"
 grep -Eq '^VIKUNJA_(USERNAME|PASSWORD|MCP_TOKEN)' "$ENV_FILE" && fail "init writes no account or token to .env"
 [ -f "$map" ] || fail "init writes the login map"
-grep -qx 'docker compose up -d vikunja-proxy' "$CALL_LOG" || fail "init recreates vikunja-proxy ($(grep docker "$CALL_LOG"))"
+grep -qx 'docker compose up -d --no-deps --force-recreate vikunja-proxy' "$CALL_LOG" || fail "init recreates vikunja-proxy ($(grep docker "$CALL_LOG"))"
 grep -Eq 'user (create|reset-password)' "$CALL_LOG" && fail "an account that logs in is left alone"
 # A second run replaces the tokens by title.
 "$todo" init --json > "$out" 2> "$err" || fail "second init failed"
@@ -379,7 +382,7 @@ no_leak "second init"
 
 # A stored password that is not hex still logs in; init replaces it through the
 # CLI and stores the hex one before minting.
-reset_env
+reset_env VIKUNJA_LOCAL_ENABLED=1
 mkdir -p "$store/instances" "$store/secrets"
 printf '{"url": "http://vikunja:3456", "local": true, "access": "write", "account": "keith"}\n' > "$store/instances/main.json"
 printf 'has space' > "$store/secrets/main.account_password"
@@ -388,17 +391,17 @@ grep -q 'user reset-password' "$CALL_LOG" || fail "a non-hex password is reset t
 grep -q "generated hex form" "$err" || fail "the reset says why ($(cat "$err"))"
 grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the stored password is hex ($(cat "$store/secrets/main.account_password"))"
 # New account: the password is in main as soon as the CLI made it.
-reset_env
+reset_env VIKUNJA_LOCAL_ENABLED=1
 NO_USERS=1 "$todo" init --json > "$out" 2> "$err" || fail "init creating an account failed ($(cat "$out" "$err"))"
 grep -q 'user create' "$CALL_LOG" || fail "init creates the account"
 grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the new password is stored"
 case "$(cat "$store/secrets/main.token_rw")" in minted-SECRET*) ;; *) fail "tokens follow the create" ;; esac
 # If minting fails after the create, the password is already stored.
-reset_env
-printf 'VIKUNJA_PORT=9\n' > "$ENV_FILE"
+reset_env VIKUNJA_LOCAL_ENABLED=1
+printf 'VIKUNJA_PORT=9\nVIKUNJA_LOCAL_ENABLED=1\n' > "$ENV_FILE"
 NO_USERS=1 "$todo" init --json > "$out" 2> "$err" && fail "init should fail without a server"
 grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the password survives a failed token mint"
-printf 'VIKUNJA_PORT=%s\n' "$PORT" > "$ENV_FILE"
+printf 'VIKUNJA_PORT=%s\nVIKUNJA_LOCAL_ENABLED=1\n' "$PORT" > "$ENV_FILE"
 
 # Takeover: account and password still in .env, nothing in the store.
 reset_env VIKUNJA_MCP_ENABLED=1 VIKUNJA_USERNAME=keith "VIKUNJA_PASSWORD=$PW"
@@ -407,6 +410,33 @@ no_leak "init takeover"
 jq_py "$store/instances/main.json" 'v["account"] == "keith" and v["local"] is True' || fail "the .env account moved into main"
 [ "$(cat "$store/secrets/main.account_password")" = "$PW" ] || fail "the .env password moved into main"
 grep -q '^VIKUNJA_USERNAME=\|^VIKUNJA_PASSWORD=' "$ENV_FILE" && fail "init removes the .env account"
+
+# The bundled server off: init touches nothing, starts nothing and exits 0.
+reset_env VIKUNJA_MCP_ENABLED=0 VIKUNJA_LOCAL_ENABLED=0
+"$todo" init --json > "$out" 2> "$err" || fail "init with the bundled server off failed ($(cat "$out" "$err"))"
+grep -q '"phase":"done"' "$out" || fail "init with the server off ends with a done line ($(cat "$out"))"
+grep -q '"mcp":\[\]' "$out" || fail "init with the server off registers no server ($(cat "$out"))"
+grep -qx 'VIKUNJA_LOCAL_ENABLED=0' "$ENV_FILE" || fail "init leaves VIKUNJA_LOCAL_ENABLED off"
+grep -qx 'VIKUNJA_MCP_ENABLED=0' "$ENV_FILE" || fail "init leaves VIKUNJA_MCP_ENABLED off"
+grep -Eq 'compose|user ' "$CALL_LOG" && fail "init with the server off calls docker compose ($(grep docker "$CALL_LOG"))"
+[ ! -f "$store/instances/main.json" ] || fail "init with the server off writes no instance"
+"$todo" init > "$out" 2> "$err" || fail "init without --json and the server off failed"
+grep -q 'VIKUNJA_LOCAL_ENABLED' "$out" || fail "init says how to turn the server on ($(cat "$out"))"
+
+# A remote Vikunja named main is never overwritten by init.
+reset_env VIKUNJA_LOCAL_ENABLED=1
+mkdir -p "$store/instances" "$store/secrets"
+printf '{"url": "https://vikunja.example.com", "local": false, "access": "read"}\n' > "$store/instances/main.json"
+printf 'remote-ro-SECRET' > "$store/secrets/main.token_ro"
+"$todo" init --json > "$out" 2> "$err" && fail "init over a remote main should fail"
+grep -q '"phase":"error"' "$out" || fail "init over a remote main ends with an error line ($(cat "$out"))"
+jq_py "$store/instances/main.json" 'v["url"] == "https://vikunja.example.com"' || fail "init changed a remote main"
+[ "$(cat "$store/secrets/main.token_ro")" = remote-ro-SECRET ] || fail "init touched a remote main's token"
+
+# connect refuses main unless it is the bundled server.
+reset_env VIKUNJA_LOCAL_ENABLED=1
+hook bad_value "$(c "$BASE" write "$RW")" connect --slug main --json
+grep -q 'bundled server' "$out" || fail "the main refusal says why ($(cat "$out"))"
 
 # The usage text names every command.
 usage_text="$("$todo" --help)"

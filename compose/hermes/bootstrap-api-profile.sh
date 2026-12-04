@@ -1301,11 +1301,16 @@ removed = [k for k in ours if k not in keep]
 for key in removed:
     del servers[key]
 # Before 0.3.21 Vikunja registered one plain server, todos, keyed by TODOS_KEY.
-# Its instances replace it, so the old entry goes with its key (below). Its
-# tool pins are stale by the prefix rule.
-legacy = [old for prefix, old in (("todos-", "todos"),) if prefix in bare and old in servers]
+# Its instances replace it, so the old entry goes with its key (below), but
+# only once an instance is kept for this profile. Until migrate has stored
+# instance main, the old entry stays and keeps Hermes' todo tools working.
+legacy_pairs = [(prefix, old) for prefix, old in (("todos-", "todos"),) if prefix in bare]
+replaced = [old for prefix, old in legacy_pairs if any(k.startswith(prefix) for k in keep)]
+legacy = [old for old in replaced if old in servers]
 for key in legacy:
     del servers[key]
+# Legacy servers that stay, with the prefix that would replace them.
+legacy_kept = [(prefix, old) for prefix, old in legacy_pairs if old in servers]
 
 
 def sanitize(name):
@@ -1319,10 +1324,15 @@ unpinned = 0
 tool_search = ((config.get("tools") or {}).get("tool_search") or {})
 pins = tool_search.get("always_include")
 if isinstance(pins, list):
-    left = {p: any(k.startswith(p) for k in servers) for p in prefixes}
+    left = {
+        p: any(k.startswith(p) for k in servers) or any(p == lp for lp, _ in legacy_kept)
+        for p in prefixes
+    }
 
     def stale(name):
         if not isinstance(name, str):
+            return False
+        if any(name.startswith((f"mcp__{sanitize(o)}__", f"mcp__{o}__")) for _, o in legacy_kept):
             return False
         for p in prefixes:
             if name.startswith((f"mcp__{sanitize(p)}", f"mcp__{p}")):
@@ -1343,7 +1353,7 @@ if legacy:
     print("Removed legacy add-on MCP entry: " + ", ".join(legacy))
 for key in removed:
     print("REMOVED " + key)
-if "todos-" in bare:
+if "todos" in replaced:
     print("LEGACY TODOS_KEY")
 for key in ours:
     print("SEEN " + key)

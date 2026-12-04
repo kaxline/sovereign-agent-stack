@@ -168,6 +168,26 @@ register_addon_instance_servers ""
 grep -qx TODOS_KEY /w/removed && echo "legacy-todos-key"
 [ -z "$(have "" "todos=" | grep -v '^todos=$')" ] && ! grep -q 'mcp__todos__' /h/config.yaml && echo "legacy-todos-entry"
 grep -q '^  todos-main:' /h/config.yaml && echo "legacy-todos-main"
+# With no todos-* server kept (main off, nothing connected), the old entry,
+# its pins and TODOS_KEY stay, so Hermes' todo tools keep working before migrate.
+cat > /h/config.yaml <<'YAML'
+mcp_servers:
+  todos:
+    url: http://vikunja:3456/api/v2/mcp
+tools:
+  tool_search:
+    always_include:
+      - session_search
+      - mcp__todos__tasks_list
+YAML
+: > /w/removed
+(
+  VIKUNJA_LOCAL_ENABLED=0
+  remove_env_key() { echo "$2" >> /w/removed; }
+  register_addon_instance_servers ""
+)
+grep -q '^  todos:' /h/config.yaml && grep -q 'mcp__todos__tasks_list' /h/config.yaml \
+  && ! grep -qx TODOS_KEY /w/removed && echo "legacy-kept-without-instance"
 EOF
 
 out="$(docker run --rm --entrypoint /bin/sh -e HOST_IDS="$(id -u):$(id -g)" \
@@ -189,6 +209,7 @@ done
 expect legacy-todos-key "the pre-0.3.21 TODOS_KEY is removed from the profile .env"
 expect legacy-todos-entry "the pre-0.3.21 todos entry and its pins are removed"
 expect legacy-todos-main "todos-main is registered beside the removed entry"
+expect legacy-kept-without-instance "the pre-0.3.21 todos entry, pins and key stay while no todos-* server is kept"
 expect browser-no-triage "browser must not hold messages_triage_batch"
 expect default-budget-rw "a budget bound rw on default gets the write tools there"
 expect browser-budget-present "a budget bound ro on browser registers there"
