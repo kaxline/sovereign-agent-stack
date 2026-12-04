@@ -4,6 +4,8 @@ through stack_python, so the host needs no python3.
     vikunja_store.py show-main DIR      account of instance main, if it exists
     vikunja_store.py write-main DIR     write instance main and the proxy login map
     vikunja_store.py write-map          rewrite the login map from instance main
+    vikunja_store.py main-complete      exit 0 when main is the bundled server with
+                                        both tokens and the account password stored
     vikunja_store.py connect-values DIR read connect's values on stdin
 
 Values never travel on argv. DIR is a 0600 temp directory the caller made:
@@ -138,6 +140,19 @@ def cmd_write_main(directory: str) -> int:
     return 0
 
 
+def cmd_main_complete() -> int:
+    """0 only when instance main is local and holds token_rw, token_ro and
+    account_password, so it is safe to drop the legacy .env copies."""
+    values = _main_values(_data_root(), _manifest())
+    if values is None or values.get("local") is not True or not values.get("account_password"):
+        return 1
+    d = addon_store.addon_dir(_data_root(), _manifest())
+    for name in ("token_rw", "token_ro"):
+        if not _read(d / "secrets" / f"main.{name}").strip():
+            return 1
+    return 0
+
+
 def cmd_write_map() -> int:
     manifest, root = _manifest(), _data_root()
     stored = _main_values(root, manifest)
@@ -204,6 +219,8 @@ def main(argv: list[str]) -> int:
             return cmd_show_main(argv[2])
         if len(argv) == 3 and argv[1] == "write-main":
             return cmd_write_main(argv[2])
+        if len(argv) == 2 and argv[1] == "main-complete":
+            return cmd_main_complete()
         if len(argv) == 2 and argv[1] == "write-map":
             return cmd_write_map()
         if len(argv) == 3 and argv[1] == "connect-values":

@@ -224,10 +224,13 @@ cmd_migrate() {
   for key in $LEGACY_KEYS; do
     if [[ -n "$(env_get "$key")" ]]; then present+=("$key"); else have_all=0; fi
   done
-  local main_stored=0
-  if [[ -f "${STORE}/instances/main.json" ]]; then main_stored=1; fi
+  # main counts as stored only when it is the bundled server with both tokens
+  # and the password in place: apply_instance writes the JSON before the
+  # secrets, and main may be a remote instance someone connected.
+  local main_file=0 main_stored=0
+  if [[ -f "${STORE}/instances/main.json" ]]; then main_file=1; fi
 
-  if [[ "$main_stored" == 0 && "$have_all" == 1 ]]; then
+  if [[ "$main_file" == 0 && "$have_all" == 1 ]]; then
     local username
     username="$(env_get VIKUNJA_USERNAME)"
     new_tmpd migrate
@@ -238,8 +241,11 @@ cmd_migrate() {
     out="$(VK_ACCOUNT="$username" store_py --mount "$TMPD" write-main "$TMPD")" \
       || die "could not write instance main to ${STORE}"
     log_store_lines "$out"
-    main_stored=1
     log "Moved the account and both tokens from .env into instance main"
+  fi
+  if [[ -f "${STORE}/instances/main.json" ]] && store_py main-complete; then main_stored=1; fi
+  if [[ "$main_stored" == 0 && "${#present[@]}" -gt 0 ]]; then
+    warn "Instance main isn't the complete bundled server (local, both tokens, account password); keeping ${present[*]} in .env. Run ./scripts/todo.sh init to finish it."
   fi
 
   if [[ "$main_stored" == 1 ]]; then
@@ -278,6 +284,14 @@ login_status() {
   printf '{"username":"%s","password":"%s"}' "$2" "$3" \
     | curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
       --data-binary @- "$1/api/v1/login"
+}
+
+# save_account USER PASSWORD: put a new password in instance main at once (no
+# tokens yet; they are optional settings), so a later failure doesn't lose it.
+save_account() {
+  write_secret_file "${TMPD}/account_password" "$2"
+  log_store_lines "$(VK_ACCOUNT="$1" store_py --mount "$TMPD" write-main "$TMPD")" \
+    || die "could not write instance main to ${STORE}"
 }
 
 cmd_init() {
@@ -327,12 +341,20 @@ EOF
     log "Creating Vikunja account '${username}'"
     vikunja_cli user create -u "$username" -e "${username}@localhost.localdomain" -p "$password" >/dev/null \
       || die "vikunja user create failed (docker compose logs vikunja)"
+    save_account "$username" "$password"
   elif [[ ! "$password" =~ $hex_re || "$(login_status "$base" "$username" "$password")" != 200 ]]; then
     # An account made by hand (or a stale password): give it a managed one.
+    local odd_password=0
+    if [[ -n "$password" && ! "$password" =~ $hex_re ]]; then odd_password=1; fi
     password="$(random_value hex 24)"
-    log "Setting a generated password on '${username}' (kept in instance main)"
+    if [[ "$odd_password" == 1 ]]; then
+      log "The password stored for '${username}' isn't the generated hex form the login map needs; setting a new one (kept in instance main)"
+    else
+      log "Setting a generated password on '${username}' (kept in instance main)"
+    fi
     vikunja_cli user reset-password "$user_id" --direct -p "$password" >/dev/null \
       || die "vikunja user reset-password failed (docker compose logs vikunja)"
+    save_account "$username" "$password"
   else
     log "Using Vikunja account '${username}'"
   fi
@@ -492,7 +514,7 @@ EOF
         if [[ "$rest" == *" "* ]]; then rest="${rest#* }"; else rest=""; fi
         [[ -z "$rest" ]] || fail_with ro_can_write "token_ro lists write tools (${rest}); give it read-only permissions in Vikunja"
         ;;
-      *) warn "couldn't check the tools token_ro lists: ${listed#unknown }" ;;
+      *) fail_with no_mcp "couldn't read token_ro's tool list from ${url}${MCP_PATH} (${listed#unknown })" ;;
     esac
   fi
   if [[ -f "${TMPD}/token_rw" && $# -gt 0 ]]; then
@@ -504,7 +526,7 @@ EOF
         if [[ "$rest" == *" "* ]]; then rest="${rest#* }"; else rest=""; fi
         [[ -n "$rest" ]] || fail_with rw_cant_write "token_rw lists none of Vikunja's write tools; it needs write permissions"
         ;;
-      *) warn "couldn't check the tools token_rw lists: ${listed#unknown }" ;;
+      *) fail_with no_mcp "couldn't read token_rw's tool list from ${url}${MCP_PATH} (${listed#unknown })" ;;
     esac
   fi
   printf '{"phase":"done","account":"%s","mcp":["todos-%s"]}\n' "$slug" "$slug" >&3

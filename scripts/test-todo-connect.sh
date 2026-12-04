@@ -46,6 +46,7 @@ BEHAVIOUR = {  # token -> (status, tools listed)
     "tk-rowrite-SECRET": (200, tools), "tk-rwweak-SECRET": (200, reads),
     "tk-bad-SECRET": (401, None), "tk-404-SECRET": (404, None),
     "tk-405-SECRET": (405, None), "tk-403-SECRET": (403, None),
+    "tk-nolist-SECRET": (200, None),
 }
 TYPED = {"tasks": ["read_all", "read_one", "create", "update", "delete"],
          "projects": ["read_all", "read_one", "create", "update"]}
@@ -76,6 +77,8 @@ class H(BaseHTTPRequestHandler):
             status, listed = BEHAVIOUR.get(auth.removeprefix("Bearer "), (401, None))
             if status != 200:
                 return self.send(status, {"message": "no"})
+            if body["method"] == "tools/list" and listed is None:
+                return self.send(200, {"jsonrpc": "2.0", "id": body["id"], "result": {}})
             if body["method"] == "initialize":
                 msg = {"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-06-18"}}
             else:
@@ -141,8 +144,9 @@ printf 'docker' >> "$CALL_LOG"; printf ' %s' "$@" >> "$CALL_LOG"; printf '\n' >>
 case "$*" in
   "info") exit 0 ;;
   "compose ps --status running --services") echo vikunja; echo vikunja-proxy ;;
-  *"user list"*) printf '│ 1  │ keith │ keith@localhost.localdomain │ 2026-01-01 │\n' ;;
+  *"user list"*) [ -n "${NO_USERS:-}" ] || printf '│ 1  │ keith │ keith@localhost.localdomain │ 2026-01-01 │\n' ;;
   "compose up -d vikunja-proxy") ;;
+  *"user create"*|*"user reset-password"*) ;;
   *) echo "unexpected docker call: $*" >&2; exit 9 ;;
 esac
 SH
@@ -233,6 +237,11 @@ hook rw_cant_write "$(c "$BASE" write '"token_rw":"tk-rwweak-SECRET"')" connect 
 hook login_refused "$(c "$BASE" write "$RW,\"token_ro\":\"tk-bad-SECRET\"")" connect --slug team --json
 hook ro_can_write "$(c "$BASE" write "$RW,\"token_ro\":\"tk-rowrite-SECRET\"")" connect --slug team --json
 
+hook no_mcp "$(c "$BASE" write '"token_rw":"tk-nolist-SECRET"')" connect --slug team --json
+grep -q 'token_rw' "$out" || fail "no_mcp names the token ($(cat "$out"))"
+hook no_mcp "$(c "$BASE" read '"token_ro":"tk-nolist-SECRET"')" connect --slug team --json
+grep -q 'token_ro' "$out" || fail "no_mcp names token_ro ($(cat "$out"))"
+
 hook "done" "$(c "$BASE" write "$RW,$RO")" connect --slug team --json
 printf '%s' "$last" | grep -qx '{"phase":"done","account":"team","mcp":\["todos-team"\]}' || fail "done line: $last"
 [ "$(grep -c 'api/v2/mcp' "$CALL_LOG")" -ge 4 ] || fail "connect probes both tokens and lists their tools ($(cat "$CALL_LOG"))"
@@ -315,14 +324,34 @@ reset_env VIKUNJA_MCP_ENABLED=1 VIKUNJA_USERNAME=keith 'VIKUNJA_PASSWORD=has spa
 [ "$(cat "$store/secrets/main.account_password")" = "has space" ] || fail "the odd password is stored"
 [ ! -e "$map" ] || fail "no login map for a non-hex password"
 grep -q 'login map not written' "$err" || fail "the refusal is logged ($(cat "$err"))"
-# An existing main is not overwritten; stale legacy keys are dropped.
+# A complete local main is not overwritten; stale legacy keys are dropped.
 reset_env "${LEGACY_ENV[@]}"
 mkdir -p "$store/instances" "$store/secrets"
 printf '{"url": "http://vikunja:3456", "local": true, "access": "write", "account": "other"}\n' > "$store/instances/main.json"
 printf 'kept-SECRET' > "$store/secrets/main.token_rw"
+printf 'kept-ro-SECRET' > "$store/secrets/main.token_ro"
+printf 'kept-pw' > "$store/secrets/main.account_password"
 "$todo" migrate > "$out" 2>&1
 [ "$(cat "$store/secrets/main.token_rw")" = kept-SECRET ] || fail "migrate overwrote main's token"
 grep -q '^VIKUNJA_PASSWORD=' "$ENV_FILE" && fail "stale legacy keys stay in .env"
+# main.json without its secrets (a write that stopped half way): keys stay.
+reset_env "${LEGACY_ENV[@]}"
+mkdir -p "$store/instances"
+printf '{"url": "http://vikunja:3456", "local": true, "access": "write", "account": "keith"}\n' > "$store/instances/main.json"
+"$todo" migrate > "$out" 2> "$err" || fail "migrate with a half-written main failed"
+no_leak "migrate half-written main"
+grep -q '^VIKUNJA_MCP_TOKEN_RW=' "$ENV_FILE" || fail "legacy keys are kept while main lacks its secrets"
+grep -q 'keeping' "$err" || fail "the kept keys are warned about ($(cat "$err"))"
+# A remote main is left alone and the keys stay.
+reset_env "${LEGACY_ENV[@]}"
+mkdir -p "$store/instances" "$store/secrets"
+printf '{"url": "https://vikunja.example.com", "local": false, "access": "write"}\n' > "$store/instances/main.json"
+printf 'remote-rw-SECRET' > "$store/secrets/main.token_rw"
+printf 'remote-ro-SECRET' > "$store/secrets/main.token_ro"
+"$todo" migrate > "$out" 2> "$err" || fail "migrate with a remote main failed"
+grep -q '^VIKUNJA_PASSWORD=' "$ENV_FILE" || fail "a remote main doesn't clear the legacy keys"
+[ "$(cat "$store/secrets/main.token_rw")" = remote-rw-SECRET ] || fail "a remote main was overwritten"
+jq_py "$store/instances/main.json" 'v["url"] == "https://vikunja.example.com"' || fail "a remote main's URL changed"
 
 # --- init ---
 # Account kept in instance main: the stub login accepts it, so init mints the
@@ -347,6 +376,29 @@ grep -Eq 'user (create|reset-password)' "$CALL_LOG" && fail "an account that log
 "$todo" init --json > "$out" 2> "$err" || fail "second init failed"
 no_leak "second init"
 [ "$(cat "$store/secrets/main.token_rw")" = minted-SECRET3 ] || fail "a second init mints new tokens ($(cat "$store/secrets/main.token_rw"))"
+
+# A stored password that is not hex still logs in; init replaces it through the
+# CLI and stores the hex one before minting.
+reset_env
+mkdir -p "$store/instances" "$store/secrets"
+printf '{"url": "http://vikunja:3456", "local": true, "access": "write", "account": "keith"}\n' > "$store/instances/main.json"
+printf 'has space' > "$store/secrets/main.account_password"
+"$todo" init --json > "$out" 2> "$err" || fail "init with a non-hex password failed ($(cat "$out" "$err"))"
+grep -q 'user reset-password' "$CALL_LOG" || fail "a non-hex password is reset through the CLI"
+grep -q "generated hex form" "$err" || fail "the reset says why ($(cat "$err"))"
+grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the stored password is hex ($(cat "$store/secrets/main.account_password"))"
+# New account: the password is in main as soon as the CLI made it.
+reset_env
+NO_USERS=1 "$todo" init --json > "$out" 2> "$err" || fail "init creating an account failed ($(cat "$out" "$err"))"
+grep -q 'user create' "$CALL_LOG" || fail "init creates the account"
+grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the new password is stored"
+case "$(cat "$store/secrets/main.token_rw")" in minted-SECRET*) ;; *) fail "tokens follow the create" ;; esac
+# If minting fails after the create, the password is already stored.
+reset_env
+printf 'VIKUNJA_PORT=9\n' > "$ENV_FILE"
+NO_USERS=1 "$todo" init --json > "$out" 2> "$err" && fail "init should fail without a server"
+grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the password survives a failed token mint"
+printf 'VIKUNJA_PORT=%s\n' "$PORT" > "$ENV_FILE"
 
 # Takeover: account and password still in .env, nothing in the store.
 reset_env VIKUNJA_MCP_ENABLED=1 VIKUNJA_USERNAME=keith "VIKUNJA_PASSWORD=$PW"
