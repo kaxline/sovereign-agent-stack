@@ -60,14 +60,12 @@ ensure_secret_dir() {
   fi
 }
 
-# write_secret_file PATH [warn|die] [newline|bare]: replaces PATH with 32
-# random bytes as hex, at mode 0600 in a 0700 folder. The value goes to a
-# temporary file beside PATH that is then renamed over it, so a reader never
-# sees a partial token. newline (the default) ends the file with a newline,
-# as `openssl rand -hex 32 > PATH` did; bare writes the 64 characters alone.
-# Sets SECRET_FILE_CREATED=1 on success. Default mode die.
-write_secret_file() {
-  local path="$1" mode="${2:-die}" end="${3:-newline}" dir tmp value
+# write_secret_value PATH VALUE [warn|die]: replaces PATH with VALUE, no
+# trailing newline, at mode 0600 in a 0700 folder. VALUE goes to a temporary
+# file beside PATH that is then renamed over it, so a reader never sees a
+# partial value. Sets SECRET_FILE_CREATED=1 on success. Default mode die.
+write_secret_value() {
+  local path="$1" value="$2" mode="${3:-die}" dir tmp
   SECRET_FILE_CREATED=0
   dir="$(dirname "$path")"
   ensure_secret_dir "$dir" "$mode" || return 1
@@ -80,18 +78,28 @@ write_secret_file() {
     secret_file_fail "$mode" "could not write ${path}$(secret_file_fix)"
     return 1
   fi
-  if ! value="$(random_value hex 32)"; then
-    rm -f "$tmp"
-    secret_file_fail "$mode" "could not read /dev/urandom for ${path}"
-    return 1
-  fi
-  [[ "$end" == bare ]] || value="${value}"$'\n'
   if ! printf '%s' "$value" > "$tmp" || ! chmod 600 "$tmp" || ! mv -f "$tmp" "$path"; then
     rm -f "$tmp"
     secret_file_fail "$mode" "could not write ${path}$(secret_file_fix)"
     return 1
   fi
   SECRET_FILE_CREATED=1
+}
+
+# write_secret_file PATH [warn|die] [newline|bare]: write_secret_value with 32
+# random bytes as hex. newline (the default) ends the file with a newline, as
+# `openssl rand -hex 32 > PATH` did; bare writes the 64 characters alone.
+write_secret_file() {
+  local path="$1" mode="${2:-die}" end="${3:-newline}" value
+  SECRET_FILE_CREATED=0
+  # Check the folder first so a bad folder is reported before urandom is read.
+  ensure_secret_dir "$(dirname "$path")" "$mode" || return 1
+  if ! value="$(random_value hex 32)"; then
+    secret_file_fail "$mode" "could not read /dev/urandom for ${path}"
+    return 1
+  fi
+  [[ "$end" == bare ]] || value="${value}"$'\n'
+  write_secret_value "$path" "$value" "$mode"
 }
 
 # ensure_secret_file PATH [warn|die] [newline|bare]: write_secret_file unless

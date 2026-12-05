@@ -61,7 +61,7 @@
 # lines"): {"phase":"setup","step":PART,"status":"done",...} per part, then
 # {"phase":"done",...} or {"phase":"error","error":REASON,"step":PART|null,
 # "message":TEXT,"logTail":[...]}. REASON is bad_input (exit 2),
-# stack_running (exit 1) or command_failed (exit 4). --plan prints the parts
+# stack_running (exit 4) or command_failed (exit 4). --plan prints the parts
 # create would write, as {"phase":"part",...} lines, and a
 # {"phase":"skip","volume":NAME} line per --skip-volume, and writes nothing.
 #

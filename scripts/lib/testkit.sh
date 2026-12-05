@@ -38,6 +38,40 @@ load_fns() {
   done
 }
 
+# assert_json_lines FILE [done|error]: every line of FILE is a JSON object
+# whose "phase" is setup, pull, done or error, with exactly one done or error
+# line and it last. With the second argument, that last line's phase must
+# equal it. Fails otherwise. Uses the host python3.
+assert_json_lines() {
+  _tk_msg="$(python3 -c '
+import json, sys
+lines = open(sys.argv[1]).read().split("\n")
+if lines and lines[-1] == "":
+    lines.pop()
+if not lines:
+    print("no lines"); sys.exit(1)
+final = 0
+for n, line in enumerate(lines, 1):
+    try:
+        o = json.loads(line)
+    except ValueError:
+        print("line %d is not JSON: %s" % (n, line)); sys.exit(1)
+    if not isinstance(o, dict) or not isinstance(o.get("phase"), str):
+        print("line %d has no string phase: %s" % (n, line)); sys.exit(1)
+    if o["phase"] not in ("setup", "pull", "done", "error"):
+        print("line %d has phase %s" % (n, o["phase"])); sys.exit(1)
+    if o["phase"] in ("done", "error"):
+        final += 1
+        if n != len(lines):
+            print("line %d is %s but is not last" % (n, o["phase"])); sys.exit(1)
+if final != 1:
+    print("want one done or error line, got %d" % final); sys.exit(1)
+want = sys.argv[2] if len(sys.argv) > 2 else ""
+if want and json.loads(lines[-1])["phase"] != want:
+    print("last line is %s, want %s" % (json.loads(lines[-1])["phase"], want)); sys.exit(1)
+' "$1" "${2:-}")" || fail "assert_json_lines $1: ${_tk_msg}"
+}
+
 # registration_harness [ADDON...]: sets up a test of the bootstrap's add-on MCP
 # registration. It loads register_addon_mcp_servers and the plan functions it
 # calls from compose/hermes/bootstrap-api-profile.sh, and stubs every writer

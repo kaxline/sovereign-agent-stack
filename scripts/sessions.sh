@@ -42,7 +42,7 @@
 #   {"phase":"done","action":"import","imported":N,...,"profile_missing":[P]}
 #
 # or {"phase":"error",...} with bad_input (exit 2), hermes_not_running
-# (exit 1) or command_failed (exit 4). An import whose done line has
+# (exit 4) or command_failed (exit 4). An import whose done line has
 # failed > 0 exits 1.
 #
 # bash 3.2 compatible.

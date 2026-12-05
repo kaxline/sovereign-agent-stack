@@ -1116,15 +1116,46 @@ restored the flags. `target` names the service, volume or path when the
 failure has one. Every line is valid JSON: control characters other than tab
 are dropped, a tab becomes a space, and a log line is cut to 500 characters.
 
+#### Rules for every host script
+
+Every host script with `--json` (`env.sh`, `backup.sh`, `sessions.sh`,
+`credentials.sh`, `coding-root.sh`, `budget.sh`, `crm.sh`, `todo.sh`,
+`vault.sh`) follows the rules below, as does `addon.sh`. Their doc pages link
+here instead of restating them. `scripts/lib/json-lines.sh` implements them.
+
+Streams. stdout carries only the result. With `--json` that is JSON lines;
+without it, the plain result or nothing. Progress and log text go to stderr as
+`[<prefix>] text`, where the prefix is the script's own tag
+(`addon.sh` prints bare `error:` lines, as above). A failure without `--json`
+prints `[<prefix>] ERROR: text` on stderr and nothing on stdout.
+
+Lines. Progress is `{"phase":"setup","step":S,"status":"running"|"done"}`,
+with more members when a step has something to report. The run ends with
+exactly one `{"phase":"done",...}` line or one
+`{"phase":"error","error":CODE,"step":S|null,"message":M,"logTail":[...]}`
+line, and nothing follows it. A script that crashes before printing an error
+line exits 1.
+
+Strings. A message is cleaned and cut at 500 bytes: control characters other
+than tab are dropped, a tab becomes a space, invalid UTF-8 is dropped, and the
+cut never splits a character. A data value (a key, a URL, a name) gets the
+same cleaning and no cut.
+
+Error names and exit codes. An error name not in the table is an add-on's or
+script's own name and exits 4. The table lists every name with a fixed status.
+
 | `error` | Exit | Cause |
 |---|---|---|
 | `bad_input` | 2 | Invalid input, or a rule refused the run (`remove` while enabled, or on Linux a `HERMES_UID` or `HERMES_GID` that isn't the caller's when the add-on has a service that declares `mounts` or runs as `HERMES_UID` in compose) |
+| `bad_slug` | 2 | An instance or account slug the script doesn't accept |
+| `exists`, `not_found` | 2 | `connect` without `--force` on an existing slug, `disconnect` on an unknown one, detected by `addon.sh`; the same for a host script's own add, remove or lookup |
+| `not_allowed` | 2 | The script refuses the request by policy |
+| `use_addon_sh` | 2 | The script's command belongs to `addon.sh` |
 | `missing_settings` | 3 | `enable` found required settings with no value |
 | `compose_failed` | 1 | A `docker compose` call failed (pull, start, stop, recreate, delete, a bootstrap) |
 | `busy` | 1 | Another change holds the lock |
-| `command_failed` | 4 | A hook, `vault.sh reload-plugins` or `addon_cli.py` failed, the run was signalled, or `addon.sh` exited unexpectedly (`enable` rolls back first). Exit 1 when the data root is invalid |
-| `exists`, `not_found` | 2 | `connect` without `--force` on an existing slug, `disconnect` on an unknown one, detected by `addon.sh` |
-| a hook's own name | 4 | See [Hooks](#hooks) |
+| `command_failed` | 4 | A hook, `vault.sh reload-plugins` or `addon_cli.py` failed, the run was signalled, or the script exited unexpectedly (`enable` rolls back first). `addon.sh` exits 1 instead when the data root is invalid |
+| an add-on's own name | 4 | A hook's name, for example `login_refused` (see [Hooks](#hooks)). Every other name not listed above, such as `owner_mismatch`, `stack_running` or `hermes_not_running`, exits 4 too |
 
 ### Lock and rollback
 

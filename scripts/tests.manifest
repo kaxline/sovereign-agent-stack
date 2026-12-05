@@ -99,6 +99,7 @@ scripts/test-history-task-ids.py                ci image
 scripts/test-hosted-rooms.py                    image
 scripts/test-install-sh.sh                      ci
 scripts/test-intent-ack.py                      ci image
+scripts/test-json-lines.sh                      ci
 scripts/test-kanban-edit.py                     image
 scripts/test-kanban-guards.py                   ci image
 scripts/test-kanban-hold.py                     ci image

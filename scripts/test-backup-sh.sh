@@ -130,7 +130,7 @@ set +e
 out="$(run --json 2> /dev/null)"
 rc=$?
 set -e
-[ "$rc" = 1 ] || fail "running stack: exit $rc"
+[ "$rc" = 4 ] || fail "running stack: exit $rc"
 case "$out" in *'"error":"stack_running"'*) ;; *) fail "running stack: $out" ;; esac
 
 # --stop stops it, backs up, and starts the same services again.
@@ -171,7 +171,7 @@ set +e
 out="$(run restore --from "$bdir" --json 2> /dev/null)"
 rc=$?
 set -e
-[ "$rc" = 1 ] || fail "restore on a running stack: exit $rc ($out)"
+[ "$rc" = 4 ] || fail "restore on a running stack: exit $rc ($out)"
 out="$(run restore --from "$bdir" --stop --json)" || fail "restore failed: $out"
 [ ! -s "${FAKE}/running" ] || fail "restore started services"
 [ "$(cat "${stack}/data/hermes/state.txt")" = state-v1 ] || fail "hermes state not restored"

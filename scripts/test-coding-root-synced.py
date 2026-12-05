@@ -227,7 +227,7 @@ def main() -> None:
         proc = run(root2, script, "add", "--container-path", CPATH, "--id", UUID, "--json",
                    extra={"CODING_ROOT_UNAME": "Linux"})
         out = last_json(proc)
-        checks.expect(proc.returncode == 1 and out.get("error") == "owner_mismatch", f"owner check: {out}")
+        checks.expect(proc.returncode == 4 and out.get("error") == "owner_mismatch", f"owner check: {out}")
         checks.expect(not (root2 / "data/coding-roots/roots.json").exists(), "owner refusal wrote the registry")
         checks.expect(f"{CPATH}" not in (root2 / ".env").read_text(), "owner refusal wrote .env")
 

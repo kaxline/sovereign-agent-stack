@@ -59,7 +59,7 @@
 # only with --force). liveTurnsReason says why liveTurns is null. Interrupted
 # lists what was running when the recreate started.
 # or {"phase":"error","error":REASON,...}: bad_input (exit 2), owner_mismatch
-# (exit 1, on Linux when the caller's uid isn't HERMES_UID), busy (exit 1;
+# (exit 4, on Linux when the caller's uid isn't HERMES_UID), busy (exit 1;
 # from --apply it adds "tasks", "liveTurns" and "liveTurnsReason" as above), command_failed (exit 4),
 # compose_failed (exit 1: the recreate failed after the change was written).
 # changes adds bad_input for an unknown ID or a malformed cursor, and
