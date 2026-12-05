@@ -309,12 +309,12 @@ def cmd_configure(args) -> None:
 def cmd_connect_endpoint(args) -> None:
     manifest = _manifest(args.addons_dir, args.sid)
     spec = _stdin_object()
-    if not set(spec) <= {"access", "trust", "ro", "rw"}:
-        raise Fail("stdin may hold only access, trust, ro and rw")
+    if not set(spec) <= {"access", "trust", "bind", "ro", "rw"}:
+        raise Fail("stdin may hold only access, trust, bind, ro and rw")
     creds = {k: spec[k] for k in ("ro", "rw") if k in spec}
     replaced = store.apply_endpoint_instance(
         manifest, args.data_root, args.slug, args.endpoint, spec.get("access", "read"),
-        spec.get("trust", "trusted"), creds, args.replace)
+        spec.get("trust", "trusted"), creds, args.replace, spec.get("bind"))
     _dump({"replaced": replaced})
 
 

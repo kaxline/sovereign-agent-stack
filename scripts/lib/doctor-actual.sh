@@ -35,12 +35,14 @@ SH
 }
 
 # Whether any connected budget (<data root>/addons/actual/instances/*.json)
-# exists.
+# exists that the MCP containers serve: a shared budget (one holding
+# "endpoint", from addon.sh connect --endpoint) has no secret they read.
 actual_has_rows() {
   local f
   validate_data_root_path "$DATA_ROOT" 2>/dev/null || return 1
   for f in "${DATA_ROOT}/addons/actual/instances/"*.json; do
-    [[ -e "$f" ]] && return 0
+    [[ -e "$f" ]] || continue
+    grep -q '"endpoint"' "$f" 2>/dev/null || return 0
   done
   return 1
 }

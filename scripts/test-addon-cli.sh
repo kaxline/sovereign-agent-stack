@@ -1970,6 +1970,58 @@ cp "${tmp}/env.before-actual" "${root}/.env"
 rm -rf "${AC_STORE}"
 rm -f "${root}/scripts/budget.sh"
 
+# connect --endpoint for Actual (CR 0052 R1): share.auth names the header, the
+# credentials go to secrets/<slug>.endpoint_ro and endpoint_rw, and Actual's
+# budget.sh hook never runs. The add-on is not enabled.
+cat > "${root}/scripts/budget.sh" <<'BUDGET_EOF'
+#!/bin/sh
+printf 'budget.sh %s\n' "$*" >> "${STUB_LOG}"
+BUDGET_EOF
+chmod +x "${root}/scripts/budget.sh"
+export COMPOSE_CONFIG_FILE="${tmp}/compose-actual.json"
+: > "$STUB_LOG"
+addon_json_in '{"access":"read","trust":"untrusted","ro":"synthetic-ep-ro"}' connect actual --instance shared-a --endpoint http://host.docker.internal:45123 --json
+expect_rc "connect actual --endpoint with Actual not enabled" 0
+r=0; json_ok "$out" "done" 'steps == [("register","running"),("register","done"),("reload","running"),("reload","done")] and last["action"] == "connect"' || r=1
+check "connect actual --endpoint prints register and reload, then done" "$r"
+if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])) == {"endpoint":"http://host.docker.internal:45123","access":"read","trust":"untrusted"} else 1)' "${AC_STORE}/instances/shared-a.json" \
+  && [ "$(cat "${AC_STORE}/secrets/shared-a.endpoint_ro")" = synthetic-ep-ro ]; then ok "connect actual --endpoint writes the instance and endpoint_ro"; else bad "connect actual --endpoint writes the instance and endpoint_ro"; fi
+if logged budget.sh; then bad "connect actual --endpoint never runs budget.sh"; cat "$STUB_LOG"; else ok "connect actual --endpoint never runs budget.sh"; fi
+no_staging "connect actual --endpoint"
+plan="$(python3 "${REPO}/scripts/lib/addon_manifest.py" instances-plan "${root}/addons" "${root}/data/addons" default 2>&1 || true)"
+r=0; printf '%s\n' "$plan" | grep -q '^budget-shared-a|[^|]*|1|http://host.docker.internal:45123|BUDGET_SHARED_A_KEY|[^|]*shared-a.endpoint_ro|.*|Authorization|Bearer|.*|untrusted$' || r=1
+check "the plan registers budget-shared-a at the endpoint with Bearer and untrusted" "$r"
+addon_json_in '{"access":"write","ro":"synthetic-ep-ro"}' connect actual --instance shared-b --endpoint http://host.docker.internal:45124 --json
+expect_rc "connect actual --endpoint write without rw exits 2" 2
+r=0; json_ok "$out" error 'last["error"] == "bad_input"' || r=1
+check "connect actual --endpoint write without rw is bad_input" "$r"
+addon_json_in '{"access":"write","ro":"synthetic-ep-ro","rw":"synthetic-ep-rw","bind":{"default":"rw","browser":"rw"}}' connect actual --instance shared-b --endpoint http://host.docker.internal:45124 --json
+expect_rc "connect actual --endpoint write with rw and a bind" 0
+plan="$(python3 "${REPO}/scripts/lib/addon_manifest.py" instances-plan "${root}/addons" "${root}/data/addons" default 2>&1 || true)"
+r=0; printf '%s\n' "$plan" | grep -q '^budget-shared-b|[^|]*|1|http://host.docker.internal:45124|BUDGET_SHARED_B_KEY|[^|]*shared-b.endpoint_rw|' || r=1
+check "a write endpoint bound rw registers with the rw credential" "$r"
+if printf '%s\n' "$plan" | grep -q synthetic-; then bad "the plan's lines hold no credential"; else ok "the plan's lines hold no credential"; fi
+addon_json_in '{"access":"read","ro":"synthetic-ep-ro","bind":{"nobody":"rw"}}' connect actual --instance shared-c --endpoint http://host.docker.internal:45125 --json
+expect_rc "connect actual --endpoint with a bad bind exits 2" 2
+addon_json instances actual --json
+expect_rc "instances actual --json with endpoint instances" 0
+r=0; python3 -c 'import json,sys
+rows = {json.loads(l)["slug"]: json.loads(l) for l in open(sys.argv[1]).read().splitlines()}
+a, b = rows["shared-a"], rows["shared-b"]
+sys.exit(0 if (a["endpoint"] is True and a["urls"] == {"ro": a["url"], "rw": a["url"]} and a["url"] == "http://127.0.0.1:45123"
+  and a["access"] == "read" and a["levels"] == {"ro": True, "rw": False}
+  and b["access"] == "write" and b["levels"] == {"ro": True, "rw": True} and b["header"] == "Authorization") else 1)' "$out" || r=1
+check "instances actual --json lists the endpoint instances with urls equal to url, access and levels" "$r"
+if grep -rq synthetic-ep "$out" "$err" "${root}/data/addons/"*.log "${root}/data/addons/.log" 2> /dev/null; then bad "no credential reaches the output or the add-on logs"; else ok "no credential reaches the output or the add-on logs"; fi
+: > "$STUB_LOG"
+addon_json disconnect actual --instance shared-a --json
+expect_rc "disconnect actual endpoint instance" 0
+if [ ! -e "${AC_STORE}/instances/shared-a.json" ] && [ -z "$(find "${AC_STORE}" -path '*/secrets/shared-a.*' 2> /dev/null)" ]; then ok "disconnect removes the Actual endpoint instance and its credentials"; else bad "disconnect removes the Actual endpoint instance and its credentials"; fi
+if logged budget.sh; then bad "disconnect of an Actual endpoint skips budget.sh"; cat "$STUB_LOG"; else ok "disconnect of an Actual endpoint skips budget.sh"; fi
+unset COMPOSE_CONFIG_FILE
+rm -rf "${AC_STORE}"
+rm -f "${root}/scripts/budget.sh"
+
 export ADDONS_DIR="$saved_addons_dir"
 cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-compose.yml"
 

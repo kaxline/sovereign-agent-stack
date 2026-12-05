@@ -450,6 +450,15 @@ status_run --slug main
 [ "$brc" = 0 ] && [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 2 ] && [ "$(jget 1 state)" = ok ] || fail "status --slug main ($(cat "$tmp/jout"))"
 status_run --slug nope
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] || fail "status --slug nope is not_found ($(cat "$tmp/jout"))"
+# A budget another stack shares (connect --endpoint) gets no line.
+printf '{"endpoint":"http://host.docker.internal:45123","access":"read","trust":"trusted"}' > "$idir/shared.json"
+printf 'synthetic-ep' > "$sec/shared.endpoint_ro"
+status_run
+[ "$brc" = 0 ] && [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 3 ] && ! grep -q '"shared"' "$tmp/jout" \
+  || fail "status lists no line for a shared budget ($(cat "$tmp/jout"))"
+status_run --slug shared
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] || fail "status --slug of a shared budget is not_found ($(cat "$tmp/jout"))"
+rm -f "$idir/shared.json" "$sec/shared.endpoint_ro"
 status_run --slug Bad_Slug
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_slug ] || fail "status bad slug"
 

@@ -70,7 +70,9 @@ Usage: scripts/budget.sh <command> [options]
         read; state ok, token_expired, no_access, encryption_password,
         timeout, server_unreachable or server_off (a local row while
         ACTUAL_LOCAL_ENABLED is off; no sign-in and no Actual check), then
-        {"phase":"done"}. A bad state doesn't change the exit code.
+        {"phase":"done"}. A bad state doesn't change the exit code. A
+        budget another stack shares (addon.sh connect --endpoint) gets no
+        line, and --slug of one is not_found.
   access SLUG read|write [--json]
         What chats may do with one connected budget. read binds every profile
         ro; write binds default and browser rw, api-server ro. Saves the bind
@@ -715,10 +717,13 @@ instances_dir() {
 }
 
 # status_row SLUG: one {"phase":"budget",...} line for the instance. access
-# is write when the row's bind gives the default profile rw, else read.
+# is write when the row's bind gives the default profile rw, else read. A
+# shared budget (an endpoint instance, served by another stack) gets no line
+# and sets ROW_SHARED=1.
 status_row() {
   local s="$1" assigns state="" rc=0 tf ef
-  local i_server="" i_sync="" i_access=""
+  local i_server="" i_sync="" i_access="" i_shared=0
+  ROW_SHARED=0
   assigns="$(stack_python --mount "$idir" -c '
 import json, shlex, sys
 try:
@@ -735,8 +740,13 @@ rw = isinstance(bind, dict) and bind.get("default") == "rw"
 print("i_server=%s" % shlex.quote(val("server", "")))
 print("i_sync=%s" % shlex.quote(val("sync_id", "")))
 print("i_access=%s" % ("write" if rw else "read"))
+print("i_shared=%d" % isinstance(d.get("endpoint"), str))
 ' "${idir}/${s}.json" 2> /dev/null)" || assigns=""
   eval "$assigns"
+  if [[ "$i_shared" == 1 ]]; then
+    ROW_SHARED=1
+    return 0
+  fi
   tf="${sdir}/${s}.session_token"
   ef="${sdir}/${s}.encryption_password"
   # A local row while the local server is off: no sign-in, no Actual check.
@@ -783,6 +793,8 @@ cmd_status() {
   if [[ -n "$slug" ]]; then
     [[ -f "${idir}/${slug}.json" ]] || emit_error not_found "no budget connected as ${slug}"
     status_row "$slug"
+    [[ "$ROW_SHARED" == 0 ]] \
+      || emit_error not_found "${slug} is a budget shared with this stack; scripts/addon.sh instances actual --json lists it"
   else
     for f in "${idir}"/*.json; do
       [[ -e "$f" ]] || continue

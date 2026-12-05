@@ -741,6 +741,31 @@ def share_block(manifest: dict) -> dict | None:
     return share
 
 
+# Secret names of an endpoint instance's credentials when the add-on's own
+# instances keep theirs elsewhere (share.auth: Actual's tokens are the
+# provider's, under share/). Stack-chosen; no add-on setting has these names.
+ENDPOINT_SECRETS = {"ro": "endpoint_ro", "rw": "endpoint_rw"}
+
+
+def endpoint_auth(manifest: dict, inst: dict) -> dict | None:
+    """{header, scheme, secret: {ro, rw}} an endpoint instance (connect
+    --endpoint) sends to the other stack's listener, or None when MANIFEST
+    can't be shared. With mcp.instances.auth (INST's) that is it, as for the
+    add-on's own instances (Twenty). With share.auth instead, the header and
+    scheme are share.auth's and the credentials are stored under
+    ENDPOINT_SECRETS (Actual)."""
+    share = share_block(manifest)
+    if share is None:
+        return None
+    auth = inst.get("auth")
+    if isinstance(auth, dict) and isinstance(auth.get("secret"), dict):
+        return auth
+    if isinstance(share.get("auth"), dict):
+        return {"header": share["auth"]["header"], "scheme": share["auth"]["scheme"],
+                "secret": dict(ENDPOINT_SECRETS)}
+    return None
+
+
 def _validate_store(store, *, internet: bool) -> list[str]:
     """The optional `store` block of display facts (Boundary CR 0027). Only
     `dataLeaves` is defined so far; an add-on whose egress includes `internet`
@@ -1967,6 +1992,10 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
     stay empty. An instance whose header would be empty or hold a control
     character is off with reason header.
 
+    An endpoint instance (connect --endpoint) uses endpoint_auth for its
+    header, scheme and key, ignores mcp.instances.headers, and its stored
+    `access` caps the level in place of the access setting.
+
     trust is `untrusted` when the instance's stored trust is untrusted and
     empty otherwise (trusted, unset, and the add-on's own line), so the
     adapter asks before each call that is not read-only only on an untrusted
@@ -2009,7 +2038,6 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             flag_on = truthy(environ.get(flag))
             default_level = mcp["profiles"].get(profile, "")
             auth = inst.get("auth")
-            header, scheme = (auth["header"], auth["scheme"]) if auth else ("", "")
             header_secret = _header_secret(inst)
             key_suffix = "KEY" if auth else (header_secret.upper() if header_secret else "")
             reads = bool(manifest.get("permissions", {}).get("reads"))
@@ -2029,19 +2057,24 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             for slug in slugs:
                 name = template.replace("{slug}", slug)
 
-                keyenv = instance_key_env(name, key_suffix) if key_suffix else ""
+                values = _instance_with_defaults(store, slug, schema)
+                # An endpoint instance registers whether or not the add-on is
+                # enabled; disconnect is its off switch. It sends the
+                # credential endpoint_auth names, which for an add-on with
+                # share.auth (Actual) is not its own instances' auth.
+                endpoint = values.get("endpoint") if values is not None else None
+                is_endpoint = isinstance(endpoint, str)
+                i_auth = endpoint_auth(manifest, inst) if is_endpoint else auth
+                i_header, i_scheme = (i_auth["header"], i_auth["scheme"]) if i_auth else ("", "")
+                i_suffix = "KEY" if i_auth else key_suffix
+                keyenv = instance_key_env(name, i_suffix) if i_suffix else ""
 
                 def line(on: str, url="", keyfile="", pins="", reason="", tools="", headers="") -> None:
                     emit([name, title, on, url, keyenv, keyfile,
-                          timeout, connect, pins, reason, header, scheme, tools, headers,
+                          timeout, connect, pins, reason, i_header, i_scheme, tools, headers,
                           "untrusted" if values and values.get("trust") == "untrusted" else ""],
                          f"{sid_dir}/{slug}")
 
-                values = _instance_with_defaults(store, slug, schema)
-                # An endpoint instance registers whether or not the add-on is
-                # enabled; disconnect is its off switch.
-                endpoint = values.get("endpoint") if values is not None else None
-                is_endpoint = isinstance(endpoint, str)
                 if not flag_on and not is_endpoint:
                     line("0", reason=f"flag {flag} is off")
                     continue
@@ -2069,10 +2102,13 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                         continue
 
                 use = level
-                if access_setting is not None:
-                    access = values.get(access_setting)
+                # An endpoint instance's own `access` is what the share allows
+                # (connect --endpoint stores it), whatever the add-on's setting.
+                access_field = "access" if is_endpoint else access_setting
+                if access_field is not None:
+                    access = values.get(access_field)
                     if not isinstance(access, str) or access not in INSTANCE_ACCESS_LEVELS:
-                        line("0", reason=f"access {access_setting} must be read or write")
+                        line("0", reason=f"access {access_field} must be read or write")
                         continue
                     if access == "read":
                         use = "ro"
@@ -2095,7 +2131,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                         line("0", url=url, reason=f"gate {gate['setting']} is set and {gate['flag']} is off")
                         continue
                 filled = ""
-                if "headers" in inst:
+                if "headers" in inst and not is_endpoint:
                     filled_map, empty = {}, ""
                     for hname, htemplate in inst["headers"].items():
                         value = SETTING_REF_RE.sub(
@@ -2111,19 +2147,19 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                         continue
                     filled = json.dumps(filled_map, ensure_ascii=False, separators=(",", ":"))
                 keyfile = ""
-                if header_secret:
+                if header_secret and not is_endpoint:
                     keyfile = store / "secrets" / f"{slug}.{header_secret}"
                     problem = key_problem(keyfile)
                     if problem:
                         line("0", url=url, reason=f"key {header_secret} is {problem}")
                         continue
-                if auth:
-                    secret = auth["secret"][use]
+                if i_auth:
+                    secret = i_auth["secret"][use]
                     keyfile = store / "secrets" / f"{slug}.{secret}"
                     problem = key_problem(keyfile)
                     if problem:
-                        why = (f"{access_setting} is {values.get(access_setting)}"
-                               if level == "rw" and access_setting is not None
+                        why = (f"{access_field} is {values.get(access_field)}"
+                               if level == "rw" and access_field is not None
                                else "this profile is read-only")
                         line("0", url=url, reason=f"key {secret} is {problem}; {why}")
                         continue
@@ -2180,7 +2216,9 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
     when nothing is published or, for rw, when the instance is not served on the
     read-write server (rw_served). With share.auth, header and scheme come from
     it and a level is true when its token file exists (and, for rw, the
-    instance is served there). Key and token values are never read."""
+    instance is served there). An endpoint instance's access is its stored one,
+    and its header, scheme and levels come from endpoint_auth and the member's
+    stored credentials. Key and token values are never read."""
     manifest = None
     for path, m, errors in checked_dir(addons_dir):
         if path.parent.name == sid and not errors:
@@ -2209,11 +2247,13 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
         if fields is None:
             continue
         values = _instance_with_defaults(store, slug, schema) or {}
-        access = values.get(access_setting) if access_setting else None
+        is_endpoint = isinstance(values.get("endpoint"), str)
+        access = values.get("access" if is_endpoint else access_setting) \
+            if (is_endpoint or access_setting) else None
         raw_url = url_rows.get(fields[0], fields)[3]
         served_rw = rw_served(values, mcp["profiles"])
         own = "ro"
-        if has_access and not isinstance(values.get("endpoint"), str):
+        if has_access and not is_endpoint:
             bound = (values["bind"].get("default") if isinstance(values.get("bind"), dict)
                      else mcp["profiles"].get("default"))
             own = "rw" if bound == "rw" and access != "read" else "ro"
@@ -2225,7 +2265,14 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
         else:
             one = client_url(raw_url, published) if raw_url else None
             urls = {"ro": one, "rw": one}
-        if share_auth:
+        if is_endpoint:
+            # The member's own credentials for the other stack's listener.
+            e_auth = endpoint_auth(manifest, inst) or {"header": "", "scheme": "", "secret": {}}
+            header, scheme = e_auth["header"], e_auth["scheme"]
+            levels = {lv: lv in e_auth["secret"]
+                      and (store / "secrets" / f"{slug}.{e_auth['secret'][lv]}").is_file()
+                      for lv in ("ro", "rw")}
+        elif share_auth:
             header, scheme = share_auth["header"], share_auth["scheme"]
             levels = {lv: (store / share_auth["tokens"][lv]).is_file() and (lv == "ro" or served_rw)
                       and _listener_on(manifest, listen, lv, environ)
@@ -2240,7 +2287,7 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
             "trust": "untrusted" if fields[14] == "untrusted" else "trusted",
             "url": urls[own] if raw_url else None, "header": header, "scheme": scheme,
             "levels": levels,
-            "endpoint": isinstance(values.get("endpoint"), str),
+            "endpoint": is_endpoint,
             "urls": urls})
     return out
 

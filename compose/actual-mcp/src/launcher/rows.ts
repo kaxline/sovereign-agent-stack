@@ -4,6 +4,8 @@
  * scripts/addon.sh and budget.sh connect write one row per budget:
  * `instances/<slug>.json` plus `secrets/<slug>.session_token` and an optional
  * `secrets/<slug>.encryption_password`. Never log secret values; slugs and reasons only.
+ * A row with `endpoint` is a budget another stack shares with this one (addon.sh connect
+ * --endpoint); Hermes reaches it there, so no child serves it and it is passed over quietly.
  */
 import { spawn as nodeSpawn, type SpawnOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -118,6 +120,7 @@ function readRow(dir: string, slug: string, write: boolean, skip: (reason: strin
     skip('instance file is not a JSON object');
     return undefined;
   }
+  if (typeof fields.endpoint === 'string') return undefined;
 
   const bind = fields.bind;
   if (bind !== undefined && (!bind || typeof bind !== 'object' || Array.isArray(bind))) {

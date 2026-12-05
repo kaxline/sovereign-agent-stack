@@ -93,6 +93,16 @@ describe('readRows', () => {
     expect(readRows(dir, false)[0].serverUrl).toBe('http://actual-server:5006');
   });
 
+  it('passes over a budget shared from another stack without a skip line, even bound rw', () => {
+    const lines: string[] = [];
+    writeRow('shared', { endpoint: 'http://host.docker.internal:45123', access: 'write', bind: { default: 'rw' } });
+    writeRow('own', { server: 'local', sync_id: 's1', bind: { default: 'rw' } }, 'tok-own');
+
+    expect(readRows(dir, false, (line) => lines.push(line)).map((r) => r.slug)).toEqual(['own']);
+    expect(readRows(dir, true, (line) => lines.push(line)).map((r) => r.slug)).toEqual(['own']);
+    expect(lines).toEqual([]);
+  });
+
   it('returns nothing when the instances directory is missing', () => {
     expect(readRows(path.join(dir, 'absent'), false)).toEqual([]);
   });

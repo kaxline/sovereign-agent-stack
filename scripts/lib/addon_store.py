@@ -460,11 +460,12 @@ def _checked_endpoint(endpoint) -> str:
 
 
 def apply_endpoint_instance(manifest: dict, data_root: Path, slug: str, endpoint: str, access: str,
-                            trust: str, credentials: dict, replace: bool) -> bool:
+                            trust: str, credentials: dict, replace: bool, bind=None) -> bool:
     """Store SLUG as an endpoint instance: a share some other stack serves at
     ENDPOINT. It skips the instance settings schema and holds `endpoint`,
-    `access`, `trust` and the credentials, each in secrets/<slug>.<name> where
-    mcp.instances.auth.secret names it for the credential key (ro, rw).
+    `access`, `trust`, `bind` when given (checked as configure checks it) and
+    the credentials, each in secrets/<slug>.<name> where
+    addon_manifest.endpoint_auth names it for the credential key (ro, rw).
     Without REPLACE an existing SLUG is refused ("exists"); with it, the old
     instance's file and secrets are removed first. Returns whether an instance
     was replaced."""
@@ -482,9 +483,12 @@ def apply_endpoint_instance(manifest: dict, data_root: Path, slug: str, endpoint
     entries = [e for e in am.mcp_entries(manifest) if "instances" in e]
     secret_names = {}
     for e in entries:
-        auth = e["instances"].get("auth")
-        if isinstance(auth, dict) and isinstance(auth.get("secret"), dict):
+        auth = am.endpoint_auth(manifest, e["instances"])
+        if auth is not None:
             secret_names.update(auth["secret"])
+    fields = {}
+    if bind is not None:
+        _rest, fields = _split_stack_fields(manifest, {"bind": bind})
     needed = ["ro"] + (["rw"] if access == "write" else [])
     for key in needed:
         value = credentials.get(key)
@@ -503,7 +507,8 @@ def apply_endpoint_instance(manifest: dict, data_root: Path, slug: str, endpoint
     if exists:
         remove_instance(manifest, data_root, slug)
     _write(d / "instances" / f"{slug}.json",
-           json.dumps({"endpoint": endpoint, "access": access, "trust": trust}, indent=2) + "\n", 0o644)
+           json.dumps({"endpoint": endpoint, "access": access, "trust": trust, **fields}, indent=2) + "\n",
+           0o644)
     for key in needed:
         _write(d / "secrets" / f"{slug}.{secret_names[key]}", credentials[key], 0o600)
     return exists

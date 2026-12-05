@@ -2397,6 +2397,95 @@ with tempfile.TemporaryDirectory() as tmp:
           len(tv) == 1 and tv[0]["urls"] == {"ro": tv[0]["url"], "rw": tv[0]["url"]}
           and tv[0]["url"] == "https://crm.example.com/mcp?mode=meta", str(tv))
 
+# Endpoint instances of an add-on with share.auth (Actual, CR 0052 R1): the
+# credentials are stored as endpoint_ro and endpoint_rw, the entry sends
+# share.auth's header, the stored access caps the level and bind picks it.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp) / "root"
+    data = root / "addons"
+    ac_ep = "http://host.docker.internal:45123"
+    check("endpoint_auth of Actual is share.auth's header with the stack's secret names",
+          am.endpoint_auth(ACTUAL_M, ACTUAL_M["mcp"]["instances"])
+          == {"header": "Authorization", "scheme": "Bearer",
+              "secret": {"ro": "endpoint_ro", "rw": "endpoint_rw"}})
+    check("endpoint_auth of Twenty is its own mcp.instances.auth",
+          am.endpoint_auth(TW, TW["mcp"]["instances"]) == TW["mcp"]["instances"]["auth"])
+    addon_store.apply_endpoint_instance(ACTUAL_M, root, "shared-a", ac_ep, "read", "untrusted",
+                                        {"ro": "ro-fake-ac"}, False)
+    st = data / "actual"
+    check("an Actual endpoint instance stores endpoint, access and trust",
+          json.loads((st / "instances" / "shared-a.json").read_text())
+          == {"endpoint": ac_ep, "access": "read", "trust": "untrusted"})
+    check("an Actual endpoint instance stores its ro credential as endpoint_ro",
+          (st / "secrets" / "shared-a.endpoint_ro").read_text() == "ro-fake-ac")
+
+    def ac_rows(profile, environ):
+        return {ln.split("|")[0]: ln.split("|") for ln in am.instances_plan(ROOT / "addons", data, profile, environ)
+                if ln.startswith("budget-")}
+
+    for label, env in (("the add-on off", {}), ("the add-on on", {"ACTUAL_MCP_ENABLED": "1"})):
+        e = ac_rows("default", env).get("budget-shared-a", [])
+        check(f"an Actual endpoint instance is on at the endpoint with its ro key and Bearer header, {label}",
+              len(e) == 15 and e[2:6] == ["1", ac_ep, "BUDGET_SHARED_A_KEY", str(st / "secrets" / "shared-a.endpoint_ro")]
+              and e[10:12] == ["Authorization", "Bearer"] and e[14] == "untrusted", str(e))
+    try:
+        addon_store.apply_endpoint_instance(ACTUAL_M, root, "shared-b", ac_ep, "write", "trusted",
+                                            {"ro": "ro-fake-b"}, False)
+        check("an Actual write endpoint without rw is refused", False)
+    except addon_store.InputError as exc:
+        check("an Actual write endpoint without rw is refused", "rw" in str(exc), str(exc))
+    check("a refused Actual endpoint writes nothing", not (st / "instances" / "shared-b.json").exists())
+    addon_store.apply_endpoint_instance(ACTUAL_M, root, "shared-b", ac_ep, "write", "trusted",
+                                        {"ro": "ro-fake-b", "rw": "rw-fake-b"}, False)
+    e = ac_rows("default", {})["budget-shared-b"]
+    check("an Actual write endpoint without a bind sends ro (profiles stay read-only)",
+          e[2] == "1" and e[5].endswith("shared-b.endpoint_ro"), str(e))
+    addon_store.apply_endpoint_instance(ACTUAL_M, root, "shared-b", ac_ep, "write", "trusted",
+                                        {"ro": "ro-fake-b", "rw": "rw-fake-b"}, True,
+                                        {"default": "rw", "browser": "rw"})
+    check("connect --endpoint stores the bind",
+          json.loads((st / "instances" / "shared-b.json").read_text())["bind"] == {"default": "rw", "browser": "rw"})
+    rows = ac_rows("default", {})
+    check("an Actual write endpoint bound rw sends rw on that profile",
+          rows["budget-shared-b"][5].endswith("shared-b.endpoint_rw"), str(rows["budget-shared-b"]))
+    check("its rw profile gets the write tools",
+          "create-transaction" in rows["budget-shared-b"][12].split(), rows["budget-shared-b"][12])
+    e = ac_rows("api-server", {}).get("budget-shared-b", [""] * 10)
+    check("an Actual endpoint is off on api-server without a bind naming it", e[2] == "0", str(e))
+    addon_store.apply_endpoint_instance(ACTUAL_M, root, "shared-c", ac_ep, "read", "trusted",
+                                        {"ro": "ro-fake-c"}, False, {"default": "rw"})
+    e = ac_rows("default", {})["budget-shared-c"]
+    check("a read endpoint bound rw is capped at ro",
+          e[5].endswith("shared-c.endpoint_ro") and "create-transaction" not in e[12].split(), str(e))
+    try:
+        addon_store.apply_endpoint_instance(ACTUAL_M, root, "shared-d", ac_ep, "read", "trusted",
+                                            {"ro": "x"}, False, {"nobody": "rw"})
+        check("connect --endpoint refuses a bind naming an unknown profile", False)
+    except addon_store.InputError as exc:
+        check("connect --endpoint refuses a bind naming an unknown profile", "bind" in str(exc), str(exc))
+    (st / "secrets" / "shared-c.endpoint_ro").unlink()
+    e = ac_rows("default", {})["budget-shared-c"]
+    check("an Actual endpoint with no stored key is off with a key reason",
+          e[2] == "0" and e[9].startswith("key endpoint_ro is missing"), str(e))
+    check("no plan line holds a credential", not any("fake" in ln for ln in am.instances_plan(ROOT / "addons", data, "default", {})))
+    view = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", {}, {})}
+    a = view.get("shared-a", {})
+    check("instances_view: an Actual endpoint has endpoint true, its access and both urls equal to url",
+          a.get("endpoint") is True and a.get("access") == "read" and a.get("on") is True
+          and a.get("url") == "http://127.0.0.1:45123" and a.get("urls") == {"ro": a.get("url"), "rw": a.get("url")}, str(a))
+    check("instances_view: an Actual endpoint's header and levels are the member's own",
+          a.get("header") == "Authorization" and a.get("scheme") == "Bearer"
+          and a.get("levels") == {"ro": True, "rw": False}
+          and view["shared-b"]["levels"] == {"ro": True, "rw": True} and view["shared-b"]["access"] == "write",
+          str({s: (v["levels"], v["access"]) for s, v in view.items()}))
+    check("instances_view holds no credential", "fake" not in json.dumps(view))
+    got = am.cron_fence(ROOT / "addons", {}, data)
+    check("cron_fence names the Actual endpoint and its URL",
+          "budget-shared-a" in got[0] and ac_ep in got[1], str(got))
+    addon_store.remove_instance(ACTUAL_M, root, "shared-b")
+    check("removing an Actual endpoint deletes its file and credentials",
+          not (st / "instances" / "shared-b.json").exists() and not list((st / "secrets").glob("shared-b.*")))
+
 if failures:
     print(f"{failures} failed")
     sys.exit(1)
