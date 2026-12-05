@@ -90,6 +90,7 @@ whether its profile is on.
 | **`crm`** | `TWENTY_LOCAL_ENABLED` | Local Twenty CRM (web app + built-in MCP), about 1.8 GiB of RAM. Remote Twenty workspaces need only `TWENTY_MCP_ENABLED` ([docs/crm.md](docs/crm.md)) |
 | **`budget`** | `ACTUAL_MCP_ENABLED` | Actual Budget files as Hermes tools, read-only until a budget is bound for writes ([docs/budget.md](docs/budget.md)) |
 | **`budget-local`** | `ACTUAL_LOCAL_ENABLED` | A local Actual Budget server for the `budget` add-on |
+| **`budget-share`** | `ACTUAL_HOST_PORTS_ENABLED` | Publishes the `budget` add-on's two MCP servers on loopback ports, each behind a bearer token, set with `addon.sh configure actual` ([docs/budget.md](docs/budget.md)) |
 | **`email`** | `EMAIL_ENABLED` | Read-only search over IMAP accounts, indexed in a container ([docs/email.md](docs/email.md)) |
 | **`email-drafts`** | `EMAIL_DRAFTS_ENABLED` | Hermes queues drafts that are saved to the account's Drafts mailbox over IMAP; nothing is sent |
 | **`mail`** | `MAIL_MCP_ENABLED` | Read-only search over Apple Mail, indexed on the host |
