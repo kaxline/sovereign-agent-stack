@@ -377,7 +377,7 @@ EOF
       username="${users#* }"
       note "Adopting the existing Vikunja account '${username}'"
     elif [[ "$count" -eq 0 ]]; then
-      username="$(id -un | tr -c 'A-Za-z0-9._-\n' '_')"
+      username="$(id -un | tr -c 'A-Za-z0-9._\n-' '_')"
     else
       jl_die "Vikunja has ${count} accounts; set VIKUNJA_USERNAME in .env to the one Hermes and /login-local should use" missing_settings
     fi
