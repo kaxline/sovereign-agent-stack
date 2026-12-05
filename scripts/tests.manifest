@@ -78,6 +78,7 @@ scripts/test-db-service-remove.sh               ci
 scripts/test-db-slug.sh                         ci
 scripts/test-detector.py                        ci
 scripts/test-digest-redaction.py                ci image
+scripts/test-doctor-addon.sh                    ci
 scripts/test-doctor-checks.py                   ci
 scripts/test-doctor-data-root.sh                ci
 scripts/test-doctor-kit.sh                      ci

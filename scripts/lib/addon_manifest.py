@@ -32,6 +32,10 @@ image's python3, mounted at /bootstrap/addon_manifest.py.
         have. Invalid manifests are reported on stderr and skipped. For a
         profile whose access is ro, tools and pins leave out the manifest's
         writeTools.
+    addon_manifest.py services <addons-dir> <short-id>
+        Print the compose name of each of the add-on's services, one per line,
+        in manifest order. Exits 1 with a message when the manifest is missing
+        or invalid.
     addon_manifest.py vault-plan <addons-dir> <profile>
         For each add-on with a `vaultBackend` block, print one line the
         bootstrap reads, fields separated by "|":
@@ -1763,6 +1767,18 @@ def mcp_keywords(addons_dir: Path, name: str) -> dict | None:
     return None
 
 
+def service_names(addons_dir: Path, short: str) -> tuple[list[str], str]:
+    """(compose names of services.*, in manifest order; problem). The problem
+    is empty unless the add-on's manifest is missing or invalid."""
+    for path, manifest, errors in checked_dir(addons_dir):
+        if path.parent.name != short:
+            continue
+        if errors:
+            return [], f"{path}: {errors[0]}"
+        return [svc["compose"] for svc in (manifest.get("services") or {}).values()], ""
+    return [], f"no manifest for add-on {short!r} in {addons_dir}"
+
+
 def mcp_urls(addons_dir: Path, environ=os.environ) -> list[str]:
     urls = []
     for _path, manifest, errors in checked_dir(addons_dir):
@@ -2333,6 +2349,14 @@ def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[0] == "instances-plan":
         for line in instances_plan(Path(argv[1]), Path(argv[2]), argv[3]):
             print(line)
+        return 0
+    if len(argv) == 3 and argv[0] == "services":
+        names, problem = service_names(Path(argv[1]), argv[2])
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+        for name in names:
+            print(name)
         return 0
     if len(argv) == 3 and argv[0] == "vault-plan":
         for line in vault_plan(Path(argv[1]), argv[2]):

@@ -2516,7 +2516,22 @@ def test_env_example_lists_addon_flags() -> None:
     check(".env.example has a line for every add-on flag", not missing, ", ".join(missing))
 
 
+def test_services_subcommand() -> None:
+    def run(short: str):
+        return subprocess.run([sys.executable, str(ROOT / "scripts/lib/addon_manifest.py"), "services",
+                               str(ROOT / "addons"), short], capture_output=True, text=True)
+    r = run("caldav")
+    check("services prints the compose names of an add-on", r.returncode == 0 and r.stdout == "caldav-mcp\n",
+          f"exit {r.returncode}: {r.stdout!r} {r.stderr.strip()[:200]}")
+    r = run("sql")
+    check("services keeps manifest order", r.stdout.splitlines() == ["sql-mcp-ro", "sql-mcp-rw"], repr(r.stdout))
+    r = run("nope")
+    check("services exits 1 for a missing manifest", r.returncode == 1 and r.stdout == "" and "nope" in r.stderr,
+          f"exit {r.returncode}: {r.stderr.strip()[:200]}")
+
+
 test_addon_table_matches_manifests()
+test_services_subcommand()
 test_env_example_lists_addon_flags()
 
 if failures:

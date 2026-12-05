@@ -13,6 +13,8 @@ WARN=0
 # sources lib/env.sh and lib/data-root.sh.
 # shellcheck source=lib/doctor-kit.sh
 source "$ROOT/scripts/lib/doctor-kit.sh"
+# shellcheck source=lib/doctor-addon.sh
+source "$ROOT/scripts/lib/doctor-addon.sh"
 # shellcheck source=lib/python.sh
 source "$ROOT/scripts/lib/python.sh"
 # shellcheck source=lib/projects.sh
@@ -488,18 +490,8 @@ if has_profile automation; then
     bad "LIGHTRAG_API_KEY is empty and automation is on — run ./scripts/setup.sh"
   fi
 fi
-if env_true GPTR_MCP_ENABLED; then gptr_on=1; else gptr_on=0; fi
-if [[ "$gptr_on" -eq 1 ]]; then
-  check_flag_profile GPTR_MCP_ENABLED research "GPTR_MCP_ENABLED=1 and COMPOSE_PROFILES includes research"
-  if docker info >/dev/null 2>&1; then
-    if svc_running gptr-mcp; then
-      ok "gptr-mcp container is running"
-    else
-      warn "gptr-mcp not running — make up"
-    fi
-  fi
-elif has_profile research; then
-  warn "research profile on but GPTR_MCP_ENABLED is not 1 — Hermes will not register the GPT Researcher tools"
+if env_true GPTR_MCP_ENABLED || has_profile research; then
+  doctor_addon_basics gptr "Hermes will not register the GPT Researcher tools"
 fi
 if has_profile coding; then
   check_port "$(env_get OPENCODE_PORT 4096)" "OpenCode"
@@ -710,8 +702,7 @@ if env_true CALDAV_MCP_ENABLED; then caldav_on=1; else caldav_on=0; fi
 if [[ "$caldav_on" -eq 1 ]] || has_profile calendar; then
   echo
   echo "--- CalDAV calendar ---"
-  check_flag_profile CALDAV_MCP_ENABLED calendar
-  check_flag_set CALDAV_MCP_ENABLED calendar "Hermes will skip CalDAV MCP registration"
+  doctor_addon_basics caldav "Hermes will skip CalDAV MCP registration"
   # Account files from before 0.3.15. Nothing reads them now.
   for acc in compose/caldav-mcp/accounts/*.env; do
     [[ -f "$acc" ]] || continue
@@ -749,13 +740,6 @@ if [[ "$caldav_on" -eq 1 ]] || has_profile calendar; then
       fi
     done
   done
-  if docker info >/dev/null 2>&1; then
-    if svc_running caldav-mcp; then
-      ok "caldav-mcp container is running"
-    else
-      warn "caldav-mcp not running — make up with calendar in COMPOSE_PROFILES"
-    fi
-  fi
 fi
 
 # --- Shared database (db) ---
@@ -768,15 +752,10 @@ fi
 if has_profile db || [[ "$sql_on" -eq 1 || "$db_running" -eq 1 ]]; then
   echo
   echo "--- Shared database ---"
-  check_flag_profile SQL_MCP_ENABLED db
   if ! has_profile db && [[ "$sql_on" -eq 0 ]] && has_profile todo; then
     ok "shared Postgres started by the todo profile"
   fi
-  if [[ "$sql_on" -eq 1 ]]; then
-    ok "SQL_MCP_ENABLED=1"
-  elif has_profile db; then
-    warn "SQL_MCP_ENABLED is not 1 — Postgres runs, but Hermes gets no SQL tools"
-  fi
+  doctor_addon_basics sql "Postgres runs, but Hermes gets no SQL tools"
   for key in DB_ADMIN_PASSWORD DB_AGENT_RO_PASSWORD DB_AGENT_RW_PASSWORD; do
     val="$(env_get "$key")"
     if [[ -z "$val" ]] || env_placeholder "$val"; then
