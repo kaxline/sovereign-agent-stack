@@ -32,6 +32,9 @@ the stack under another app.
 
 ### Changes
 
+- `data-dir.sh migrate <to>` copies from the root the stack uses: an exported
+  `ASSISTANT_DATA_ROOT` when set, else the one in `.env`. It used to read
+  `.env` only. `migrate <from> <to>` is unchanged.
 - `messages_search` with `unread_only` counts only unread messages from other
   people, as `messages_status` and `messages_chats` do; before, unread event
   and unsent rows raised its `total` above `messages_status`'s `unread`.

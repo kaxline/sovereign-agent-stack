@@ -147,7 +147,7 @@ running_user_data_services() {
 cmd_migrate() {
   local from_raw="" to_raw=""
   if [[ $# -eq 1 ]]; then
-    from_raw="$(data_root_env_get ASSISTANT_DATA_ROOT ./data)"
+    from_raw="$(data_root_raw)"
     to_raw="$1"
   elif [[ $# -eq 2 ]]; then
     from_raw="$1"
