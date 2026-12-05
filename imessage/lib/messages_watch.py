@@ -172,6 +172,7 @@ def new_message_events(index: Path, ids: list[int], notify: NotifyConfig, now: f
         rows = db.execute(
             "SELECT m.id, m.chat_guid, m.date, m.sender, m.sender_name, c.display_name, c.is_group,"
             f" c.participants FROM messages m JOIN chats c ON c.guid = m.chat_guid WHERE m.id IN ({marks})"
+            # Mirrors INCOMING in imessage/mcp/messages_query.py; this runs on the host, apart from it.
             " AND m.is_from_me = 0 AND m.kind = 'message' ORDER BY m.date, m.id", ids).fetchall()
     finally:
         db.close()

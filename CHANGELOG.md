@@ -35,6 +35,13 @@ the stack under another app.
 - `data-dir.sh migrate <to>` copies from the root the stack uses: an exported
   `ASSISTANT_DATA_ROOT` when set, else the one in `.env`. It used to read
   `.env` only. `migrate <from> <to>` is unchanged.
+- `messages_search` with `unread_only` counts only unread messages from other
+  people, as `messages_status` and `messages_chats` do; before, unread event
+  and unsent rows raised its `total` above `messages_status`'s `unread`.
+- `messages_chats` and `messages_search` answer a negative `offset` with
+  `{"error": "offset must be a non-negative integer"}`. Before,
+  `messages_chats` returned chats from the end of the list and
+  `messages_search` treated it as 0.
 - `HERMES_KANBAN_GUARDS` now turns the kanban guards off for `false`, `no`
   and `off` as well as `0`, in any case and with surrounding spaces, like the
   stack's other flags. Before, only `0` did; any other value left them on.
