@@ -144,22 +144,46 @@ stored instance:
 name|title|on|url|keyenv|keyfile|timeout|connect|pins|reason|header|scheme|tools|headers|trust
 ```
 
-The add-on's line has `name` `<prefix>*`, `on` from its flag and `reason` the
-flag's name. The identity's level is `ro` or `rw`, from the instance's `bind`
-when it has one, else from `mcp.profiles`; an `access` setting of `read` caps
-it at `ro`. The level fills `{access}` in the URL and picks the key. An
-instance line is on (`1`) when the flag is on, the identity has a level, the
-URL is http(s), the gate lets it through, the access setting (if any) is
-`read` or `write`, and the key file it needs (if any) holds one line.
-Otherwise `on` is `0` and `reason` says which check failed. `keyenv` is the
-variable name the key goes under (`crm-sales-eu` gives `CRM_SALES_EU_KEY`);
-`keyfile` is a path under `<data-dir>`. An entry without `auth` has empty
-`keyenv`, `keyfile`, `header` and `scheme`, and the adapter registers it with
-`tools`, which leaves out `writeTools` at `ro`. The plan never prints a key.
-`headers` is a JSON object of filled headers for an entry with
-`mcp.instances.headers`, else empty. `trust` is `untrusted` for an instance
-whose stored `trust` is `untrusted` and empty otherwise; an adapter makes the
-agent ask before each call that is not read-only on an untrusted instance.
+The add-on's line has `name` `<prefix>*`, `on` from its flag, `pins` the tool
+names to unpin once no entry with the prefix is left, and `reason` the flag's
+name. Its `keyenv` is empty, except for an entry with a secret in
+`mcp.instances.headers`, where it is the suffix of the instances' key names
+(`PASSWORD` for CalDAV), so the adapter can drop a removed instance's key.
+
+The identity's level is `ro` or `rw`, from the instance's `bind` when it has
+one, else from `mcp.profiles`; an `access` setting of `read` caps it at `ro`.
+The level fills `{access}` in the URL and picks the key. An instance line is
+on (`1`) when the flag is on, the identity has a level, the URL is http(s)
+without a user name or password, the gate lets it through, the access setting
+(if any) is `read` or `write`, each header fills to a value that is not empty
+and holds no control character, and the key file it needs (if any) holds one
+line. Otherwise `on` is `0` and `reason` says which check failed. `tools` is
+the entry's tool list, less `writeTools` at `ro`.
+
+`keyenv` is the variable name the key goes under and `keyfile` its path under
+`<data-dir>`. Both are set for an entry with `auth`, where `keyenv` is
+`<NAME>_KEY` (`crm-sales-eu` gives `CRM_SALES_EU_KEY`) and `header` and
+`scheme` come from `auth`, and for an entry whose `mcp.instances.headers`
+names a secret, where `keyenv` is `<NAME>_<SECRET>` (`caldav-personal` with
+the secret `password` gives `CALDAV_PERSONAL_PASSWORD`) and `header` and
+`scheme` are empty. For any other entry all four are empty. `headers` is a
+JSON object of the filled headers for an entry with `mcp.instances.headers`,
+with the secret written as `${<keyenv>}`, and empty otherwise. The plan never
+prints a key.
+
+An instance with a stored `endpoint` (`addon.sh connect --endpoint`) is served
+by another stack. It skips the flag check, so its line can be on while the
+add-on is off; on `api-server` it is off unless its `bind` names `api-server`.
+Its URL is the endpoint plus the query of the manifest's `url` template. Its
+stored `access` caps the level in place of the access setting, and the gate
+and `mcp.instances.headers` do not apply. Its `keyenv` is `<NAME>_KEY`, and
+its `header`, `scheme` and key file come from `mcp.instances.auth`, or for an
+add-on with `share.auth` instead (Actual) from `share.auth`, with the keys in
+`secrets/<slug>.endpoint_ro` and `secrets/<slug>.endpoint_rw`.
+
+`trust` is `untrusted` for an instance whose stored `trust` is `untrusted` and
+empty otherwise; an adapter makes the agent ask before each call that is not
+read-only on an untrusted instance.
 
 `addon_manifest.py vault-plan <addons-dir> <identity>` prints one line per
 add-on with a `vaultBackend`:
@@ -174,6 +198,11 @@ space-separated.
 `addon_manifest.py mcp-urls <addons-dir>` prints every fixed MCP URL of every
 add-on, one per line, whatever the flags and identities say. It registers
 nothing; it is for tuning entries that already exist.
+
+`addon_manifest.py mcp-keywords <addons-dir> <name>` prints the `mcp.keywords`
+of the valid entry named `<name>` as one line of JSON, or nothing when it has
+none. For an `mcp.instances` entry, `<name>` is any instance's server name:
+the prefix followed by a valid slug.
 
 `cron_fence(addons_dir, environ=os.environ, data_dir=None)` is a function, not
 a subcommand. It returns `(names, urls)`, the sorted MCP server names and URLs
