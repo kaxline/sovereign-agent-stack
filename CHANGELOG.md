@@ -30,6 +30,71 @@ the stack under another app.
   `vikunja-proxy` mounts `${ASSISTANT_DATA_ROOT}/addons/vikunja/proxy`
   read-only at `/etc/nginx/vikunja`.
 
+### Breaking
+
+`budget.sh`, `crm.sh`, `todo.sh` and `vault.sh` follow one host script
+protocol ([docs/extending.md#json-lines](docs/extending.md#json-lines)),
+implemented in `scripts/lib/json-lines.sh`. A script that reads their `--json`
+output needs these changes:
+
+- `budget.sh budgets --json` prints one line,
+  `{"phase":"done","budgets":[{"sync_id","name","encrypted"}]}`, in place of
+  one `{"phase":"budget",...}` line per budget plus a bare done line.
+- `budget.sh status --json` prints one line,
+  `{"phase":"done","instances":[{"slug","access","state"}]}` (`"instances":[]`
+  when none), in place of one `{"phase":"budget",...}` line per row.
+- `vault.sh status --json` prints one line,
+  `{"phase":"done","accounts":[...],"signer":"<state>"}`, in place of one line
+  per account plus a `{"signer":...}` line. Rows keep their fields.
+  `sync --json` prints `{"phase":"done","synced":[...]}` (plus `busy` and
+  `reason` when set) in place of the broker's bare object, and
+  `requests --json` prints `{"phase":"done","pending":[...],"recent":[...]}`.
+  `prepare --json` ends with `{"phase":"done"}`; it printed nothing.
+- `crm.sh key create|revoke|list` and `todo.sh key create|revoke|list` take
+  `--json`. `create --json` prints `{"phase":"done","id","token"}` (was
+  `{"id","token"}`); without `--json` it prints the token alone on stdout.
+  `list --json` prints `{"phase":"done","keys":[...]}` (was one line per key;
+  entries are `{"id","name","revoked"}` for crm.sh and `{"id","name"}` for
+  todo.sh); without `--json` it prints `id name` per line. `revoke --json`
+  prints `{"phase":"done"}`. The `share.memberKeys` argvs in
+  `addons/twenty/addon.json` and `addons/vikunja/addon.json` pass `--json`.
+- Every error line is
+  `{"phase":"error","error","step","message","logTail"}`: `step` is the setup
+  step that failed, or `null`; `logTail` is an array, empty where the script
+  keeps no log. Key command errors used the `{"error","message"}` shape on
+  stdout and now use this one.
+- `setup` lines in `crm.sh` and `todo.sh` carry `step`. `todo.sh init --json`
+  now prints setup lines (steps `migrate`, `account`, `tokens`, `store`,
+  `proxy`) before its done line; `todo.sh connect` steps are
+  `check-token-rw`, `check-token-ro`, `check-tools-ro` and `check-tools-rw`,
+  and `crm.sh connect` steps are `check-key-rw`, `check-key-ro` and
+  `check-tools`.
+- Error renames: `bad_value` is `bad_input` (the `instances.errors` lists of
+  Twenty and Vikunja are renamed too, so `addon.sh connect twenty|vikunja`
+  with bad input exits 2, not 4); `bad_access` is `bad_input` (`budget.sh
+  access`); `unreachable` is `server_unreachable`; `no_permission` is
+  `no_access`; `failed` is `command_failed`; a missing instance in
+  `todo.sh key` is `not_found`, not `bad_input`; `budget.sh` stdin that is
+  unreadable or not an object is `bad_input`, not `not_found`.
+- Exit codes follow the error name: 2 for `bad_input`, `bad_slug`, `exists`,
+  `not_found`, `not_allowed` and `use_addon_sh`; 3 for `missing_settings`; 1
+  for `busy` and `compose_failed`; 4 for every other name. Scripts that exited
+  1 for other failures now exit 4 (or 2 or 3 for the names above), including
+  usage errors. `coding-root.sh` `owner_mismatch`, `backup.sh`
+  `stack_running` and `sessions.sh` `hermes_not_running` exit 4, not 1.
+- Unknown commands and options under `--json` print a `bad_input` error line
+  and exit 2 in `crm.sh`, `todo.sh` and `vault.sh`. `vault.sh` rejects
+  `--json` on commands that don't support it (`init`, `open`, `backup`,
+  `restore`, `up-hook`, `pre-up`, `api-token`, `reload-plugins`, help) with
+  `bad_input`, exit 2.
+- Human-mode progress moved from stdout to stderr in the four scripts: `[crm]`,
+  `[todo]`, `[vault]` and `[budget]` log lines, the `Connected` and
+  `Disconnected` lines of `budget.sh` and `crm.sh`, and twenty_admin.py's
+  progress lines under `crm.sh`. Warnings read `[PREFIX] warning: text`, and
+  failures print `[PREFIX] ERROR: text`. Results (a token, a URL from `open`,
+  `sync` and `requests` text) stay on stdout. A tab in a message becomes a
+  space, and messages are cut at 500 bytes.
+
 ### Changes
 
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`

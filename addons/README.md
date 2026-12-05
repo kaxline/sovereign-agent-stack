@@ -211,6 +211,8 @@ except where noted:
   enable` runs `prepare` every time, before it sets the flag or starts
   anything, so it must be safe to re-run; it runs `init` once, after the
   services start. `connect` and `disconnect` come from `instances`.
+  A host script sources `scripts/lib/json-lines.sh` and follows the protocol in
+  [docs/extending.md#json-lines](../docs/extending.md#json-lines).
 - `data`: `{"paths": [{"env", "default"}], "volumes": [<compose volume>],
   "schemas": [<schema>]}`. `addon.sh remove --delete-data` deletes them. A
   path's `default` is `./data/...` and must be a bind-mount source in
