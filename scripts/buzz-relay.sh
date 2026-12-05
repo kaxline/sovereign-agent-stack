@@ -23,9 +23,9 @@ LOGFILE="${STATE_DIR}/relay.log"
 log() { printf '[buzz-relay] %s\n' "$*"; }
 die() { printf '[buzz-relay] ERROR: %s\n' "$*" >&2; exit 1; }
 
-# Return 0 if something is listening on TCP port (default 3000).
+# Return 0 if something is listening on TCP port PORT.
 port_listening() {
-  local port="${1:-3000}"
+  local port="$1"
   if command -v lsof >/dev/null 2>&1; then
     lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
     return $?
@@ -38,7 +38,7 @@ port_listening() {
 }
 
 listener_detail() {
-  local port="${1:-3000}"
+  local port="$1"
   if command -v lsof >/dev/null 2>&1; then
     lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $1,$2,$9}' | head -5 | tr '\n' ';'
   fi
@@ -106,16 +106,18 @@ cmd_status() {
   local pid=""
   local listening=0
   local listen_info=""
-  if port_listening 3000; then
+  local port
+  port="$(buzz_relay_port)"
+  if port_listening "$port"; then
     listening=1
-    listen_info="$(listener_detail 3000)"
+    listen_info="$(listener_detail "$port")"
   fi
   if pid="$(read_pid)" && is_alive "$pid"; then
     log "running (pid ${pid})"
     if [[ "$listening" -eq 1 ]]; then
-      log "listening on TCP 3000 (${listen_info})"
+      log "listening on TCP ${port} (${listen_info})"
     else
-      log "NOT listening on TCP 3000 yet (likely still compiling — see log)"
+      log "NOT listening on TCP ${port} yet (likely still compiling — see log)"
     fi
     log "log: ${LOGFILE}"
     return 0
@@ -127,7 +129,7 @@ cmd_status() {
     log "stopped"
   fi
   if [[ "$listening" -eq 1 ]]; then
-    log "NOTE: something else is listening on 3000 (${listen_info})"
+    log "NOTE: something else is listening on ${port} (${listen_info})"
   fi
   return 1
 }
@@ -156,15 +158,16 @@ cmd_start() {
 
   # Brief settle so we can detect immediate failure.
   sleep 1
-  local listening=0
-  port_listening 3000 && listening=1
+  local listening=0 port
+  port="$(buzz_relay_port)"
+  port_listening "$port" && listening=1
   if pid="$(read_pid)" && is_alive "$pid"; then
     log "started (pid ${pid})"
     log "log: ${LOGFILE}"
     if [[ "$listening" -eq 1 ]]; then
-      log "listening on TCP 3000 ($(listener_detail 3000))"
+      log "listening on TCP ${port} ($(listener_detail "$port"))"
     else
-      log "process up but NOT yet listening on TCP 3000 (cargo build may still be running)"
+      log "process up but NOT yet listening on TCP ${port} (cargo build may still be running)"
     fi
     log "BUZZ_RELAY_URL should point at this relay (often ws://localhost:3000)"
   else

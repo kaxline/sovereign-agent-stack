@@ -13,6 +13,8 @@ cd "$ROOT"
 source "${ROOT}/scripts/lib/env.sh"
 # shellcheck source=lib/data-root.sh
 source "${ROOT}/scripts/lib/data-root.sh"
+# shellcheck source=lib/buzz.sh
+source "${ROOT}/scripts/lib/buzz.sh"
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -92,22 +94,16 @@ elif isinstance(data, dict):
   return 1
 }
 
-relay_url_for_container() {
-  local url="$1"
-  url="${url//127.0.0.1/host.docker.internal}"
-  url="${url//localhost/host.docker.internal}"
-  printf '%s\n' "$url"
-}
-
 hermes_buzz() {
   local agent_key="$1"
   local relay_url="$2"
   shift 2
-  local container_relay
-  container_relay="$(relay_url_for_container "$relay_url")"
+  # The URL goes in unchanged: a Buzz community is keyed by the URL's host, and
+  # compose/hermes/06-buzz-localhost-proxy.sh makes loopback URLs reach the
+  # host's relay from inside the container.
   docker compose exec -T \
     -e "BUZZ_PRIVATE_KEY=${agent_key}" \
-    -e "BUZZ_RELAY_URL=${container_relay}" \
+    -e "BUZZ_RELAY_URL=${relay_url}" \
     hermes buzz "$@"
 }
 
@@ -305,7 +301,7 @@ ensure_agent_key() {
   local existing existing_pub
   existing="$(env_get_file "$profile_env" BUZZ_PRIVATE_KEY)"
   existing_pub="$(env_get_file "$profile_env" BUZZ_PUBLIC_KEY)"
-  if [[ -n "$existing" && "$existing" != "CHANGE_ME" ]]; then
+  if [[ "$(buzz_key_state "$profile_env")" == set ]]; then
     AGENT_SEC="$existing"
     log "Keeping existing BUZZ_PRIVATE_KEY in ${profile_env}"
     AGENT_PUB="$(normalize_pubkey_hex "$existing_pub" || true)"

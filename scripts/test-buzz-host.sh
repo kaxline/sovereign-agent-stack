@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Buzz host scripts against fake env files and stub binaries; nothing here
+# contacts a relay. Covers buzz_relay_port and buzz_key_state in lib/buzz.sh,
+# buzz-admin.sh reading the Buzz checkout's .env without running it, and
+# agent-attach-buzz.sh passing the relay URL to the container unchanged.
+#
+#   bash scripts/test-buzz-host.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+failed=0
+check() {
+  local label="$1" got="$2" want="$3"
+  if [[ "$got" == "$want" ]]; then
+    echo "ok: ${label}"
+  else
+    echo "FAIL: ${label}: got '${got}', want '${want}'"
+    failed=1
+  fi
+}
+
+# --- lib/buzz.sh ------------------------------------------------------------
+
+mkdir -p "${tmp}/stack/scripts"
+cp -R "${ROOT}/scripts/lib" "${tmp}/stack/scripts/lib"
+(
+  cd "${tmp}/stack"
+  # shellcheck disable=SC2329  # lib/buzz.sh calls die
+  die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+  # shellcheck source=lib/env.sh
+  source scripts/lib/env.sh
+  # shellcheck source=lib/buzz.sh
+  source scripts/lib/buzz.sh
+
+  check "port from ws://localhost:3000" "$(buzz_relay_port ws://localhost:3000)" 3000
+  check "port from ws://127.0.0.1:4100/" "$(buzz_relay_port ws://127.0.0.1:4100/)" 4100
+  check "port from wss://relay.example.com" "$(buzz_relay_port wss://relay.example.com)" 3000
+  check "port from empty URL" "$(buzz_relay_port '')" 3000
+  : > .env
+  check "port with BUZZ_RELAY_URL unset" "$(buzz_relay_port)" 3000
+  printf 'BUZZ_RELAY_URL=ws://localhost:3900\n' > .env
+  check "port from .env" "$(buzz_relay_port)" 3900
+
+  k="${tmp}/key.env"
+  check "key state, no file" "$(buzz_key_state "${tmp}/absent.env")" missing
+  printf 'OTHER=1\n' > "$k"
+  check "key state, no line" "$(buzz_key_state "$k")" missing
+  printf 'BUZZ_PRIVATE_KEY=\n' > "$k"
+  check "key state, empty" "$(buzz_key_state "$k")" placeholder
+  printf 'BUZZ_PRIVATE_KEY=""\n' > "$k"
+  check "key state, quoted empty" "$(buzz_key_state "$k")" placeholder
+  printf "BUZZ_PRIVATE_KEY=''\n" > "$k"
+  check "key state, single-quoted empty" "$(buzz_key_state "$k")" placeholder
+  printf 'BUZZ_PRIVATE_KEY=CHANGE_ME\n' > "$k"
+  check "key state, placeholder" "$(buzz_key_state "$k")" placeholder
+  printf 'BUZZ_PRIVATE_KEY="CHANGE_ME"\n' > "$k"
+  check "key state, quoted placeholder" "$(buzz_key_state "$k")" placeholder
+  printf 'BUZZ_PRIVATE_KEY=nsec1examplekey\n' > "$k"
+  check "key state, real" "$(buzz_key_state "$k")" set
+  [[ "$failed" -eq 0 ]]
+) || failed=1
+
+# --- buzz-admin.sh: reads the checkout's .env, never runs it ----------------
+
+stack="${tmp}/admin-stack"
+buzz="${tmp}/buzz"
+mkdir -p "${stack}/scripts" "${buzz}/crates/buzz-admin" "${buzz}/target/release"
+cp -R "${ROOT}/scripts/lib" "${stack}/scripts/lib"
+cp "${ROOT}/scripts/buzz-admin.sh" "${stack}/scripts/"
+: > "${buzz}/Cargo.toml"
+cat > "${buzz}/target/release/buzz-admin" <<'EOF'
+#!/bin/sh
+echo "DATABASE_URL=${DATABASE_URL:-}"
+echo "REDIS_URL=${REDIS_URL:-}"
+echo "BUZZ_RELAY_PRIVATE_KEY=${BUZZ_RELAY_PRIVATE_KEY:-}"
+echo "RELAY_URL=${RELAY_URL:-}"
+echo "UNRELATED=${UNRELATED:-}"
+EOF
+chmod +x "${buzz}/target/release/buzz-admin"
+printf 'BUZZ_LOCAL_DIR_PATH=%s\n' "$buzz" > "${stack}/.env"
+cat > "${buzz}/.env" <<EOF
+DATABASE_URL="postgres://buzz@localhost/buzz"
+REDIS_URL=redis://localhost:6379
+BUZZ_RELAY_PRIVATE_KEY='relay-secret'
+RELAY_URL=ws://127.0.0.1:4100
+UNRELATED=x
+TOUCHED=\$(touch ${tmp}/ran)
+EOF
+out="$(env -u DATABASE_URL -u REDIS_URL -u RELAY_URL REDIS_URL=redis://kept \
+  bash "${stack}/scripts/buzz-admin.sh" list-members 2>&1)" || {
+  echo "FAIL: buzz-admin.sh exited non-zero"
+  printf '%s\n' "$out"
+  failed=1
+}
+check "admin DATABASE_URL" "$(grep '^DATABASE_URL=' <<< "$out")" "DATABASE_URL=postgres://buzz@localhost/buzz"
+check "admin REDIS_URL" "$(grep '^REDIS_URL=' <<< "$out")" "REDIS_URL=redis://localhost:6379"
+check "admin BUZZ_RELAY_PRIVATE_KEY" "$(grep '^BUZZ_RELAY_PRIVATE_KEY=' <<< "$out")" "BUZZ_RELAY_PRIVATE_KEY=relay-secret"
+check "admin RELAY_URL" "$(grep '^RELAY_URL=' <<< "$out")" "RELAY_URL=ws://127.0.0.1:4100"
+check "admin leaves other keys" "$(grep '^UNRELATED=' <<< "$out")" "UNRELATED="
+check "admin does not run the .env" "$([[ -e "${tmp}/ran" ]] && echo ran || echo not-run)" not-run
+check "admin loopback note uses the URL's port" \
+  "$(grep -c "NOTE: 'localhost:4100' is a separate community" <<< "$out")" 1
+
+# A key the checkout's .env leaves empty keeps the exported value.
+printf 'RELAY_URL=\n' > "${buzz}/.env"
+out="$(RELAY_URL=ws://localhost:3000 bash "${stack}/scripts/buzz-admin.sh" list-members 2>&1)"
+check "admin keeps exported RELAY_URL" "$(grep '^RELAY_URL=' <<< "$out")" "RELAY_URL=ws://localhost:3000"
+check "admin loopback note at 3000" \
+  "$(grep -c "NOTE: '127.0.0.1:3000' is a separate community" <<< "$out")" 1
+
+# --- agent-attach-buzz.sh: hermes_buzz keeps the relay URL ------------------
+
+mkdir -p "${tmp}/bin"
+cat > "${tmp}/bin/docker" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$DOCKER_LOG"
+EOF
+chmod +x "${tmp}/bin/docker"
+fn="$(awk '/^hermes_buzz\(\) \{/ { on = 1 } on { print } on && /^\}/ { exit }' \
+  "${ROOT}/scripts/agent-attach-buzz.sh")"
+[[ -n "$fn" ]] || { echo "FAIL: hermes_buzz not found in agent-attach-buzz.sh"; failed=1; }
+(
+  eval "$fn"
+  export DOCKER_LOG="${tmp}/docker.log"
+  PATH="${tmp}/bin:${PATH}"
+  hermes_buzz key ws://localhost:3000 channels list
+  check "hermes_buzz relay URL" "$(grep -o 'BUZZ_RELAY_URL=[^ ]*' "$DOCKER_LOG")" "BUZZ_RELAY_URL=ws://localhost:3000"
+  [[ "$failed" -eq 0 ]]
+) || failed=1
+
+[[ "$failed" -eq 0 ]] || exit 1
+echo "ok buzz host scripts"

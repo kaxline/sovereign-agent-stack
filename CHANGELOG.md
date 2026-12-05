@@ -32,6 +32,24 @@ the stack under another app.
 
 ### Changes
 
+- `make doctor` reports an empty or quoted-empty `BUZZ_PRIVATE_KEY` in a Buzz
+  agent profile as needing a real key, as it already did for `CHANGE_ME`;
+  before, `BUZZ_PRIVATE_KEY=""` passed.
+
+- `agent-attach-buzz.sh` passes `BUZZ_RELAY_URL` to the hermes container
+  unchanged when there is no host `buzz` binary, so it joins channels and sets
+  the display name on the same Buzz community as the profile. It used to
+  rewrite `localhost` and `127.0.0.1` to `host.docker.internal`, which Buzz
+  treats as another community.
+
+- `buzz-relay.sh status` and `start` check the port in `BUZZ_RELAY_URL`
+  (3000 when it names none) instead of always 3000.
+
+- `buzz-admin.sh` reads `DATABASE_URL`, `REDIS_URL`, `BUZZ_RELAY_PRIVATE_KEY`
+  and `RELAY_URL` from the Buzz checkout's `.env` instead of sourcing the
+  file, so other keys in it no longer reach `buzz-admin`. Export any other
+  variable `buzz-admin` needs before running it.
+
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
   stdin takes `ro`, and `rw` for `write`; they are stored as

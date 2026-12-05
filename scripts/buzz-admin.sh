@@ -52,15 +52,18 @@ resolve_buzz_dir() {
   echo "$dir"
 }
 
-# Load Buzz checkout .env so DATABASE_URL / REDIS_URL / BUZZ_RELAY_PRIVATE_KEY apply.
+# Export DATABASE_URL, REDIS_URL, BUZZ_RELAY_PRIVATE_KEY and RELAY_URL from the
+# Buzz checkout's .env. The file is read, not sourced, so it never runs as
+# shell; a key it leaves empty keeps any value already exported.
 load_buzz_env() {
   local dir="$1"
   local envfile="${dir}/.env"
+  local key val
   if [[ -f "$envfile" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$envfile"
-    set +a
+    for key in DATABASE_URL REDIS_URL BUZZ_RELAY_PRIVATE_KEY RELAY_URL; do
+      val="$(env_get_file "$envfile" "$key")"
+      [[ -z "$val" ]] || export "${key}=${val}"
+    done
     log "loaded env from ${envfile}"
   else
     log "no ${envfile} — relying on exported env (member cmds need DATABASE_URL / REDIS_URL / BUZZ_RELAY_PRIVATE_KEY)"
@@ -96,9 +99,11 @@ log_tenant_context() {
   auth="$(relay_url_authority "$relay")"
   log "RELAY_URL=${relay:-<unset>} → community host authority '${auth}'"
 
-  if [[ "$auth" == "localhost:3000" || "$auth" == "127.0.0.1:3000" ]]; then
-    local other="127.0.0.1:3000"
-    [[ "$auth" == "127.0.0.1:3000" ]] && other="localhost:3000"
+  local port
+  port="$(buzz_relay_port "$relay")"
+  if [[ "$auth" == "localhost:${port}" || "$auth" == "127.0.0.1:${port}" ]]; then
+    local other="127.0.0.1:${port}"
+    [[ "$auth" == "127.0.0.1:${port}" ]] && other="localhost:${port}"
     log "NOTE: '${other}' is a separate community in Postgres — keep Desktop on the same host string as RELAY_URL."
   fi
 
