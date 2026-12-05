@@ -172,6 +172,17 @@ set_env_if_missing() {
   fi
 }
 
+# setup_addon_flag_defaults FILE: writes every add-on flag that FILE lacks as 0,
+# from the manifest table. A flag whose manifest seeds it on (research,
+# automation) is skipped: written as 0 it would turn its profile off.
+setup_addon_flag_defaults() {
+  local file="$1" flag _profile seed
+  while read -r flag _profile seed; do
+    [[ -n "$flag" && "$seed" == 0 ]] || continue
+    set_env_if_missing "$file" "$flag" 0
+  done < <("${ROOT}/scripts/sync-profiles.sh" --addon-table)
+}
+
 setup_rag_profile() {
   upsert_env .env LIGHTRAG_MCP_ENABLED 1
   log "Enabled LightRAG MCP registration (LIGHTRAG_MCP_ENABLED=1)"
@@ -510,45 +521,22 @@ ensure_hermes_env_files
 ensure_hermes_worker_key
 ensure_opencode_local_config
 
-# LightRAG MCP stays off until rag is enabled (avoids connect timeouts on core-only).
-set_env_if_missing .env LIGHTRAG_MCP_ENABLED 0
-
-# CalDAV MCP stays off until calendar is enabled.
-set_env_if_missing .env CALDAV_MCP_ENABLED 0
-
-# SQL MCP stays off until db is enabled.
-set_env_if_missing .env SQL_MCP_ENABLED 0
-
-# Vikunja MCP stays off until todo is enabled and make todo-init has run.
-set_env_if_missing .env VIKUNJA_MCP_ENABLED 0
 # The bundled Vikunja server starts with the todo profile only when this is on.
 # Before 0.3.21 VIKUNJA_MCP_ENABLED did both, so an existing install keeps its value.
+# This line comes before the loop below, which would write VIKUNJA_MCP_ENABLED as 0.
 set_env_if_missing .env VIKUNJA_LOCAL_ENABLED "$(env_get VIKUNJA_MCP_ENABLED 0)"
-
-# Twenty CRM stays off until crm is enabled (local) or a remote is added.
-set_env_if_missing .env TWENTY_LOCAL_ENABLED 0
-set_env_if_missing .env TWENTY_MCP_ENABLED 0
 set_env_if_missing .env TWENTY_MULTIWORKSPACE 0
 
-# Actual Budget stays off until budget is enabled (local) or a remote is added.
-set_env_if_missing .env ACTUAL_LOCAL_ENABLED 0
-set_env_if_missing .env ACTUAL_MCP_ENABLED 0
-
-# Mail MCP stays off until mail is enabled.
-set_env_if_missing .env MAIL_MCP_ENABLED 0
-set_env_if_missing .env MAIL_DRAFTS_ENABLED 0
-set_env_if_missing .env MESSAGES_MCP_ENABLED 0
-
 # OpenCode is part of the default stack: a missing flag is written as 1. An
-# install that set it to 0 keeps it off.
+# install that set it to 0 keeps it off. This comes before the loop below, which
+# would write the flag as 0.
 set_env_if_missing .env OPENCODE_MCP_ENABLED 1
 set_env_if_missing .env CODING_EXTRA_ROOTS ""
 set_env_if_missing .env CONTEXT_EXTRA_ROOTS ""
 set_env_if_missing .env HERMES_TERMINAL_BACKEND ssh
 
-# Signal and Buzz off by default; Buzz agents are operator-local under data/hermes/.
-set_env_if_missing .env HERMES_SIGNAL_ENABLED 0
-set_env_if_missing .env HERMES_BUZZ_ENABLED 0
+# Every other add-on flag stays off until its profile is enabled.
+setup_addon_flag_defaults .env
 
 # Bind-mount sources, tokens and the Signal, Buzz and terminal-backend syncs,
 # the same steps up.sh runs before every start.
