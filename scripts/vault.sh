@@ -17,6 +17,14 @@ source "${ROOT}/scripts/lib/data-root.sh"
 source "${ROOT}/scripts/lib/secret.sh"
 # shellcheck source=lib/python.sh
 source "${ROOT}/scripts/lib/python.sh"
+# shellcheck source=lib/json-lines.sh
+source "${ROOT}/scripts/lib/json-lines.sh"
+
+# JSON lines and stderr text follow docs/extending.md#json-lines.
+# shellcheck disable=SC2034  # read by lib/json-lines.sh
+JL_PREFIX=vault
+JL_JSON=0
+jl_init
 
 ENV_PATH="${ENV_FILE:-.env}"
 # Mounted at /opt/data in hermes (docker-compose.yml).
@@ -51,7 +59,8 @@ Usage: scripts/vault.sh <command> [options]
   add --slug S [--replace] --json
         For Boundary's connect: {mode, region, url, scope, unlock, client_id,
         client_secret, master_password} on stdin, unlock manual by default,
-        no --force or scope all. JSON lines out; a failed check keeps nothing.
+        no --force or scope all. JSON lines out (docs/extending.md#json-lines);
+        a failed check keeps nothing.
         --replace (addon.sh connect --force) replaces an existing account: its
         instance file and secrets stay as backups until the check passes, and
         a failed check puts them back.
@@ -61,7 +70,7 @@ Usage: scripts/vault.sh <command> [options]
   lock --slug S [--json]
                     Lock a manual account
   sync [--json]     Re-read every unlocked account's items now
-  status --json     One JSON line per account: state, error, retry_after
+  status --json     The accounts, with state, error and retry_after, and the signer
   requests [--json] The agent's pending access requests
   remove --slug S [--json]
                     Forget an account: its instance file, secrets and bw data
@@ -99,29 +108,17 @@ Test hook: VAULT_HERMES_DATA_DIR replaces data/hermes.
 EOF
 }
 
-# In --json mode stdout carries JSON lines only, so log goes to stderr.
-log() {
-  if [[ "$JSON" == 1 ]]; then printf '[vault] %s\n' "$1" >&2; else printf '[vault] %s\n' "$1"; fi
-}
-# With JSON_DIE=1 (add and remove --json) die prints a command_failed line
-# and exits 4.
-JSON_DIE=0
-die() {
-  if [[ "$JSON_DIE" == 1 ]]; then
-    JSON_DIE=0
-    emit_error command_failed "$1"
-  fi
-  printf '[vault] ERROR: %s\n' "$1" >&2
-  exit 1
-}
+# lib/secret.sh reports a failed write through warn (secret_file_fail).
+WARN_LAST=""
+warn() { WARN_LAST="$1"; return 0; }
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # A regex, not a glob: bash 3.2 bracket ranges follow the locale.
 valid_email() { [[ "$1" =~ $EMAIL_RE ]]; }
-need_slug() { valid_slug "$1" || die "$SLUG_RULE"; }
+need_slug() { valid_slug "$1" || jl_fail bad_slug "" "$SLUG_RULE"; }
 # Options that take a value: need_value "$@" before reading $2.
-need_value() { [[ $# -ge 2 ]] || emit_error bad_input "$1 needs a value"; }
+need_value() { [[ $# -ge 2 ]] || jl_fail bad_input "" "$1 needs a value"; }
 
 # One value from FILE_TEXT (see load_file), without sourcing anything: CR,
 # surrounding spaces and one pair of quotes dropped, as the broker's parser does.
@@ -165,83 +162,25 @@ instance_file() { printf '%s/instances/%s.json' "$(store_dir)" "$1"; }
 local_account_file() { printf '%s/broker/local-account.json' "$(data_dir)"; }
 
 need_account() {
-  [[ -f "$(instance_file "$1")" ]] || die "no account '$1' in the add-on store — make vault-add"
+  [[ -f "$(instance_file "$1")" ]] || jl_fail not_found "" "no account '$1' in the add-on store — make vault-add"
 }
 
 # --- JSON lines (--json) ---
 
-JSON=0
-
-json_escape() {
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '%s' "$s"
-}
-
-# json_str TEXT: TEXT as a JSON string. Control characters become spaces;
-# other characters, non-ASCII included, pass through.
-json_str() {
-  local s="$1"
-  s="$(printf '%s' "$s" | tr '\001-\037' ' ')"
-  printf '"%s"' "$(json_escape "$s")"
-}
-
-# emit_line JSON: one line on stdout in --json mode, nothing otherwise.
-emit_line() {
-  [[ "$JSON" == 1 ]] && printf '%s\n' "$1"
-  return 0
-}
-
-# emit_done [KEY JSON_VALUE]...: {"phase":"done",...}. VALUE is already JSON.
-# shellcheck disable=SC2120
-emit_done() {
-  local out='{"phase":"done"'
-  while [[ $# -ge 2 ]]; do
-    out="${out},$(json_str "$1"):$2"
-    shift 2
-  done
-  emit_line "${out}}"
-}
-
-# emit_error NAME MESSAGE [RETRY_AFTER]: the error line on stdout, "error:
-# MESSAGE" on stderr, then exit: 2 for bad_input, bad_slug, exists, not_found;
-# 4 for the rest. A positive integer RETRY_AFTER adds "retryAfter". Without
-# --json it is die.
-emit_error() {
-  if [[ "$JSON" != 1 ]]; then
-    die "$2"
-  fi
-  local retry=""
-  if [[ "${3:-}" =~ $RETRY_RE ]] && (( 10#$3 > 0 )); then
-    retry=",\"retryAfter\":$((10#$3))"
-  fi
-  printf '{"phase":"error","error":%s,"message":%s%s}\n' "$(json_str "$1")" "$(json_str "$2")" "$retry"
-  printf 'error: %s\n' "$2" >&2
-  case "$1" in
-    bad_input | bad_slug | exists | not_found) exit 2 ;;
-    *) exit 4 ;;
-  esac
-}
-
-# read_input KEY...: one JSON object from stdin into in_KEY variables. A
-# missing or non-string field is empty. The values come back shell-quoted by
-# python, never on an argv.
-read_input() {
-  local assigns
-  assigns="$(stack_python -c '
-import json, shlex, sys
+# members_of_object: the JSON object on stdin as the members of a done line
+# (no braces). A key named phase is dropped. Fails when stdin is not an object.
+members_of_object() {
+  stack_python -c '
+import json, sys
 try:
     d = json.load(sys.stdin)
-    if not isinstance(d, dict):
-        raise ValueError
 except ValueError:
-    sys.exit(3)
-for k in sys.argv[1:]:
-    v = d.get(k)
-    print("in_%s=%s" % (k, shlex.quote(v if isinstance(v, str) else "")))
-' "$@")" || emit_error bad_input "stdin is not a JSON object"
-  eval "$assigns"
+    sys.exit(1)
+if not isinstance(d, dict):
+    sys.exit(1)
+d.pop("phase", None)
+sys.stdout.write(json.dumps(d, separators=(",", ":"))[1:-1])
+'
 }
 
 # --- Docker ---------------------------------------------------------------
@@ -252,7 +191,7 @@ broker_running() {
 }
 
 require_broker() {
-  broker_running || die "the Bitwarden broker is not running — set BITWARDEN_ENABLED=1, then make up"
+  broker_running || jl_die "the Bitwarden broker is not running — set BITWARDEN_ENABLED=1, then make up"
 }
 
 broker_exec() { compose_with_profile bitwarden exec -T bitwarden-broker "$@"; }
@@ -385,12 +324,12 @@ load_file() {
   if [[ -r "$path" ]]; then
     FILE_TEXT="$(cat "$path")"
   elif [[ ! -e "$path" && ( ! -e "$parent" || -x "$parent" ) ]]; then
-    [[ -n "$optional" ]] || die "no such file: ${path}"
+    [[ -n "$optional" ]] || jl_die "no such file: ${path}"
     FILE_TEXT=""
   else
     FILE_TEXT=""
     LOADED=""
-    die "cannot read ${path}; it belongs to another user. Run once: $(own_fix)"
+    jl_die "cannot read ${path}; it belongs to another user. Run once: $(own_fix)"
   fi
   LOADED="$path"
 }
@@ -416,7 +355,7 @@ slug_op() {
   local slug="$1" script="$2" sdir
   shift 2
   sdir="$(data_dir)/secrets/${slug}"
-  [[ -w "$sdir" && -x "$sdir" ]] || die "cannot write ${sdir}; it belongs to another user. Run once: $(own_fix)"
+  [[ -w "$sdir" && -x "$sdir" ]] || jl_die "cannot write ${sdir}; it belongs to another user. Run once: $(own_fix)"
   sh -c "$script" sh "$sdir" "$@"
 }
 
@@ -431,7 +370,7 @@ remove_secrets() {
   sdir="$(data_dir)/secrets/$1"
   [[ -d "$sdir" ]] || return 0
   rm -rf "${sdir:?}" 2>/dev/null || true
-  [[ ! -e "$sdir" ]] || log "Could not remove ${sdir}; run once: $(own_fix), then remove it"
+  [[ ! -e "$sdir" ]] || jl_log "Could not remove ${sdir}; run once: $(own_fix), then remove it"
 }
 
 # Sets a mode only on a path you own.
@@ -447,11 +386,11 @@ ensure_dirs() {
   shift
   for d in "$@"; do
     if [[ -e "${data}/${d}" && ! -d "${data}/${d}" ]]; then
-      die "${data}/${d} exists and is not a folder"
+      jl_die "${data}/${d} exists and is not a folder"
     fi
     if [[ ! -d "${data}/${d}" ]]; then
       (umask 077 && mkdir -p "${data}/${d}") 2>/dev/null \
-        || die "could not create ${data}/${d}; run once: $(own_fix)"
+        || jl_die "could not create ${data}/${d}; run once: $(own_fix)"
       printf '%s\n' "${data}/${d}"
     fi
   done
@@ -463,7 +402,7 @@ ensure_store_dir() {
   local d
   d="$(store_dir)/instances"
   [[ -d "$d" ]] && return 0
-  (umask 077 && mkdir -p "$d") || die "could not create ${d}"
+  (umask 077 && mkdir -p "$d") || jl_die "could not create ${d}"
 }
 
 # --- The add-on store -------------------------------------------------------
@@ -481,7 +420,7 @@ ensure_store_dir() {
 # object. A cloud server gives region us or eu, a selfhosted one url.
 store_values() {
   local out
-  out="{\"mode\":$(json_str "$1")"
+  out="{\"mode\":$(jl_value "$1")"
   case "$1" in
     cloud)
       case "$2" in
@@ -489,9 +428,9 @@ store_values() {
         https://vault.bitwarden.eu) out="${out},\"region\":\"eu\"" ;;
       esac
       ;;
-    selfhosted) out="${out},\"url\":$(json_str "$2")" ;;
+    selfhosted) out="${out},\"url\":$(jl_value "$2")" ;;
   esac
-  out="${out},\"scope\":$(json_str "$3"),\"unlock\":$(json_str "$4")"
+  out="${out},\"scope\":$(jl_value "$3"),\"unlock\":$(jl_value "$4")"
   printf '%s}' "$out"
 }
 
@@ -518,7 +457,7 @@ store_write() {
   local root
   root="$(data_root)"
   stack_python --mount "$root" - "$ROOT" "$root" "$1" "$2" <<< "$STORE_WRITE_PY" \
-    || die "could not write $(instance_file "$1") through scripts/lib/addon_store.py"
+    || jl_die "could not write $(instance_file "$1") through scripts/lib/addon_store.py"
 }
 
 # --- add ------------------------------------------------------------------
@@ -528,7 +467,7 @@ REPLY_SECRET=""
 ask_hidden() {
   REPLY_SECRET=""
   printf '%s' "$1" >&2
-  IFS= read -rs REPLY_SECRET || { printf '\n' >&2; die "no input for: ${1%: }"; }
+  IFS= read -rs REPLY_SECRET || { printf '\n' >&2; jl_fail bad_input "" "no input for: ${1%: }"; }
   printf '\n' >&2
   REPLY_SECRET="${REPLY_SECRET%$'\r'}"
 }
@@ -542,20 +481,14 @@ lets Bitwarden enforce the limit instead (docs/bitwarden.md)."
 # or offers bitwarden-setup. scope defaults to folder:Agent and unlock to manual.
 # Any outcome but a sign-in the broker confirms removes what it wrote.
 cmd_add() {
-  local slug="" mode="" region="" url="" scope="folder:Agent" unlock="stored" force="" replace="" a
-  for a in "$@"; do
-    if [[ "$a" == --json ]]; then
-      JSON=1
-      JSON_DIE=1
-      unlock=manual
-    fi
-  done
+  local slug="" mode="" region="" url="" scope="folder:Agent" unlock="stored" force="" replace=""
+  [[ "$JL_JSON" != 1 ]] || unlock=manual
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --json) shift ;;
       --slug) need_value "$@"; slug="$2"; shift 2 ;;
       --mode | --region | --url | --scope | --unlock)
-        [[ "$JSON" != 1 ]] || emit_error bad_input "add --json reads $1 from stdin"
+        [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "add --json reads $1 from stdin"
         need_value "$@"
         case "$1" in
           --mode) mode="$2" ;;
@@ -567,23 +500,19 @@ cmd_add() {
         shift 2
         ;;
       --force)
-        [[ "$JSON" != 1 ]] || emit_error bad_input "--force does not work with --json; use --replace"
+        [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "--force does not work with --json; use --replace"
         force=1; shift ;;
       --replace)
-        [[ "$JSON" == 1 ]] || emit_error bad_input "--replace is for add --json; use --force"
+        [[ "$JL_JSON" == 1 ]] || jl_fail bad_input "" "--replace is for add --json; use --force"
         replace=1; shift ;;
-      *) emit_error bad_input "unknown option for add: $1" ;;
+      *) jl_fail bad_input "" "unknown option for add: $1" ;;
     esac
   done
-  if [[ "$JSON" == 1 ]]; then
-    valid_slug "$slug" || emit_error bad_slug "$SLUG_RULE"
-  else
-    need_slug "$slug"
-  fi
-  [[ "$slug" != local ]] || emit_error bad_input "the slug local belongs to make vault-init"
+  need_slug "$slug"
+  [[ "$slug" != local ]] || jl_fail bad_input "" "the slug local belongs to make vault-init"
   local in_mode="" in_region="" in_url="" in_scope="" in_unlock="" in_client_id="" in_client_secret="" in_master_password=""
-  if [[ "$JSON" == 1 ]]; then
-    read_input mode region url scope unlock client_id client_secret master_password
+  if [[ "$JL_JSON" == 1 ]]; then
+    jl_read_input mode region url scope unlock client_id client_secret master_password
     mode="$in_mode"
     region="$in_region"
     url="$in_url"
@@ -593,56 +522,56 @@ cmd_add() {
   local server
   case "$mode" in
     cloud)
-      [[ -z "$url" ]] || emit_error bad_input "--url is for --mode selfhosted; cloud takes --region us or eu"
+      [[ -z "$url" ]] || jl_fail bad_input "" "--url is for --mode selfhosted; cloud takes --region us or eu"
       case "$(lower "$region")" in
         "" | us) server="https://vault.bitwarden.com" ;;
         eu) server="https://vault.bitwarden.eu" ;;
-        *) emit_error bad_input "--region must be us or eu" ;;
+        *) jl_fail bad_input "" "--region must be us or eu" ;;
       esac
       ;;
     selfhosted)
-      [[ -z "$region" ]] || emit_error bad_input "--region is for --mode cloud"
+      [[ -z "$region" ]] || jl_fail bad_input "" "--region is for --mode cloud"
       while [[ "$url" == */ ]]; do url="${url%/}"; done
       [[ "$url" =~ $URL_RE ]] \
-        || emit_error bad_input "--url must be an https:// URL with no user, query or fragment"
+        || jl_fail bad_input "" "--url must be an https:// URL with no user, query or fragment"
       server="$url"
       ;;
-    local) emit_error bad_input "local accounts come from make vault-init" ;;
-    *) emit_error bad_input "--mode must be cloud or selfhosted" ;;
+    local) jl_fail bad_input "" "local accounts come from make vault-init" ;;
+    *) jl_fail bad_input "" "--mode must be cloud or selfhosted" ;;
   esac
   case "$scope" in
     all)
-      [[ "$JSON" != 1 ]] \
-        || emit_error bad_input "scope all lets the agent reach every item in the vault; it is only available from make vault-add with CONFIRM_SCOPE_ALL=1"
+      [[ "$JL_JSON" != 1 ]] \
+        || jl_fail bad_input "" "scope all lets the agent reach every item in the vault; it is only available from make vault-add with CONFIRM_SCOPE_ALL=1"
       # A separate variable: make vault-add SCOPE=all exports SCOPE, so SCOPE itself confirms nothing.
       [[ "${CONFIRM_SCOPE_ALL:-}" == 1 ]] \
-        || die "--scope all lets the agent reach every item in the vault; set CONFIRM_SCOPE_ALL=1 (make vault-add SCOPE=all CONFIRM_SCOPE_ALL=1) to confirm"
+        || jl_fail bad_input "" "--scope all lets the agent reach every item in the vault; set CONFIRM_SCOPE_ALL=1 (make vault-add SCOPE=all CONFIRM_SCOPE_ALL=1) to confirm"
       ;;
     folder:*)
       local name="${scope#folder:}"
-      [[ -n "$name" && "$name" != " "* && "$name" != *" " ]] || emit_error bad_input "--scope folder:NAME needs a name without spaces at either end"
-      [[ "$name" != *\"* && "$name" =~ $NO_CNTRL_RE ]] || emit_error bad_input "the folder name must not contain \" or control characters"
+      [[ -n "$name" && "$name" != " "* && "$name" != *" " ]] || jl_fail bad_input "" "--scope folder:NAME needs a name without spaces at either end"
+      [[ "$name" != *\"* && "$name" =~ $NO_CNTRL_RE ]] || jl_fail bad_input "" "the folder name must not contain \" or control characters"
       ;;
     collection:*)
-      [[ "${scope#collection:}" =~ $ID_RE ]] || emit_error bad_input "--scope collection:ID needs a Bitwarden collection id"
+      [[ "${scope#collection:}" =~ $ID_RE ]] || jl_fail bad_input "" "--scope collection:ID needs a Bitwarden collection id"
       ;;
-    *) emit_error bad_input "--scope must be folder:<name>, collection:<id> or all" ;;
+    *) jl_fail bad_input "" "--scope must be folder:<name>, collection:<id> or all" ;;
   esac
   case "$unlock" in
     stored | manual) ;;
-    *) emit_error bad_input "--unlock must be stored or manual" ;;
+    *) jl_fail bad_input "" "--unlock must be stored or manual" ;;
   esac
   local file
   file="$(instance_file "$slug")"
-  if [[ "$JSON" == 1 && -e "$file" && -z "$replace" ]]; then
-    emit_error exists "an account named ${slug} exists"
+  if [[ "$JL_JSON" == 1 && -e "$file" && -z "$replace" ]]; then
+    jl_fail exists "" "an account named ${slug} exists"
   fi
   if [[ -e "$file" && -z "$force" && -z "$replace" ]]; then
-    die "${file} exists; pass --force (make vault-add FORCE=1) to replace it"
+    jl_fail exists "" "${file} exists; pass --force (make vault-add FORCE=1) to replace it"
   fi
 
   local client_id secret="" password=""
-  if [[ "$JSON" == 1 ]]; then
+  if [[ "$JL_JSON" == 1 ]]; then
     client_id="$in_client_id"
     secret="$in_client_secret"
     [[ "$unlock" == stored ]] && password="$in_master_password"
@@ -650,31 +579,31 @@ cmd_add() {
     in_client_secret=""
     in_master_password=""
   else
-    log "The agent signs in with this account's personal API key (web vault: Settings > Security > Keys > API key)."
+    jl_log "The agent signs in with this account's personal API key (web vault: Settings > Security > Keys > API key)."
     ask_hidden "client_id: "
     client_id="$REPLY_SECRET"
   fi
-  [[ "$client_id" =~ $NO_SPACE_RE ]] || emit_error bad_input "the client_id must not be empty or contain spaces"
-  if [[ "$JSON" != 1 ]]; then
+  [[ "$client_id" =~ $NO_SPACE_RE ]] || jl_fail bad_input "" "the client_id must not be empty or contain spaces"
+  if [[ "$JL_JSON" != 1 ]]; then
     ask_hidden "client_secret: "
     secret="$REPLY_SECRET"
   fi
-  [[ -n "$secret" ]] || emit_error bad_input "the client_secret must not be empty"
+  [[ -n "$secret" ]] || jl_fail bad_input "" "the client_secret must not be empty"
   if [[ "$unlock" == stored ]]; then
-    if [[ "$JSON" != 1 ]]; then
+    if [[ "$JL_JSON" != 1 ]]; then
       ask_hidden "Master password (stored for the broker): "
       password="$REPLY_SECRET"
     fi
-    [[ -n "$password" ]] || emit_error bad_input "the master password must not be empty with --unlock stored"
+    [[ -n "$password" ]] || jl_fail bad_input "" "the master password must not be empty with --unlock stored"
   fi
   REPLY_SECRET=""
   if [[ "$unlock" == stored && "$scope" != collection:* ]]; then
-    printf '[vault] Warning: %s\n' "$UNLOCK_WARNING" >&2
+    jl_log "Warning: ${UNLOCK_WARNING}"
   fi
-  if [[ "$JSON" == 1 ]]; then
+  if [[ "$JL_JSON" == 1 ]]; then
     require_broker_json
     empty_bw_dir "$slug"
-    emit_line '{"phase":"setup","step":"write","status":"running","message":"writing the instance file and secrets"}'
+    jl_setup write running ',"message":"writing the instance file and secrets"'
   fi
 
   local data sdir new
@@ -693,9 +622,9 @@ cmd_add() {
     # broker was down) hold the last account known to work, so they stay.
     if [[ ! -e "$(instance_backup "$slug")" ]]; then
       cp -p "$file" "$(instance_backup "$slug")"
-      slug_op "$slug" "$SECRET_BACKUP" < /dev/null || die "could not back up secrets/${slug}/"
+      slug_op "$slug" "$SECRET_BACKUP" < /dev/null || jl_die "could not back up secrets/${slug}/"
     else
-      log "Keeping the backups of ${slug} from an earlier make vault-add FORCE=1 that was not checked yet"
+      jl_log "Keeping the backups of ${slug} from an earlier make vault-add FORCE=1 that was not checked yet"
     fi
     ADD_STAGE=backed
   fi
@@ -714,15 +643,15 @@ cmd_add() {
   ADD_WRITING=1
   store_write "$slug" "$(store_values "$mode" "$server" "$scope" "$unlock")"
   [[ "$ADD_STAGE" == backed ]] && ADD_STAGE=replaced || ADD_STAGE=written
-  log "Wrote ${file} and secrets/${slug}/"
-  if [[ "$JSON" == 1 ]]; then
-    emit_line '{"phase":"setup","step":"write","status":"done"}'
+  jl_log "Wrote ${file} and secrets/${slug}/"
+  if [[ "$JL_JSON" == 1 ]]; then
+    jl_setup write "done"
     check_account_json "$slug" "$unlock"
     return 0
   fi
   if ! env_true BITWARDEN_ENABLED; then
     upsert_env "$ENV_PATH" BITWARDEN_ENABLED 1
-    log "Set BITWARDEN_ENABLED=1"
+    jl_log "Set BITWARDEN_ENABLED=1"
   fi
 
   if [[ "$scope" != all ]]; then
@@ -755,7 +684,7 @@ restore_backup() {
   else
     rm -f "$file"
   fi
-  slug_op "$1" "$SECRET_RESTORE" < /dev/null || log "Could not restore secrets/$1/ from its .bak files"
+  slug_op "$1" "$SECRET_RESTORE" < /dev/null || jl_log "Could not restore secrets/$1/ from its .bak files"
 }
 
 drop_backup() {
@@ -768,7 +697,7 @@ drop_backup() {
 # check passed (bitwarden-setup failing, say) puts the old files back. With --json, any exit before the check passed (an error,
 # SIGTERM) removes the instance file, secrets/<slug>/ and bw/<slug>/.
 add_cleanup() {
-  if [[ "$JSON" == 1 ]]; then
+  if [[ "$JL_JSON" == 1 ]]; then
     [[ "$ADD_STAGE" == finished ]] || add_rollback "$ADD_SLUG"
     return 0
   fi
@@ -785,7 +714,7 @@ add_cleanup() {
 # login as success, so a leftover one would skip the check of the new key.
 empty_bw_dir() {
   remove_bw_dir "$1" \
-    || emit_error command_failed "could not empty $(data_dir)/bw/$1; run once: $(own_fix), then connect again"
+    || jl_fail command_failed "" "could not empty $(data_dir)/bw/$1; run once: $(own_fix), then connect again"
 }
 
 # Removes bw/<slug>/ and returns 0 only once it is confirmed gone; 1 when a
@@ -822,10 +751,10 @@ add_rollback() {
   esac
   if [[ "$ADD_RESTARTED" == 1 ]]; then
     ADD_RESTARTED=0
-    restart_broker 2>/dev/null || log "The broker did not restart; it holds ${slug} until make up"
+    restart_broker 2>/dev/null || jl_log "The broker did not restart; it holds ${slug} until make up"
   fi
   remove_bw_dir "$slug" \
-    || log "Could not remove $(data_dir)/bw/${slug}; run once: $(own_fix), then remove it"
+    || jl_log "Could not remove $(data_dir)/bw/${slug}; run once: $(own_fix), then remove it"
   return 0
 }
 
@@ -841,11 +770,11 @@ check_account_json() {
       kept_s="The previous account is back in place"
       ;;
   esac
-  emit_line '{"phase":"setup","step":"check","status":"running","message":"the broker is signing in"}'
+  jl_setup check running ',"message":"the broker is signing in"'
   ADD_RESTARTED=1
   if ! restart_broker; then
     add_rollback "$slug"
-    emit_error command_failed "the broker did not restart (docker compose --profile core --profile bitwarden up -d --no-deps bitwarden-broker); ${kept}"
+    jl_fail command_failed "" "the broker did not restart (docker compose --profile core --profile bitwarden up -d --no-deps bitwarden-broker); ${kept}"
   fi
   wait_for_account "$slug" "$unlock" || timed_out=1
   if [[ "$timed_out" == 0 && -z "$A_CLASS" ]]; then
@@ -853,7 +782,7 @@ check_account_json() {
       || [[ "$unlock" == manual && "$A_STATE" == locked && "$A_LOGGED" == 1 ]]; then
       [[ "$ADD_STAGE" != replaced ]] || drop_backup "$slug"
       ADD_STAGE=finished
-      emit_line '{"phase":"setup","step":"check","status":"done"}'
+      jl_setup check "done"
       LOCKED_MANUAL=""
       note_locked_manual "$slug"
       local msg
@@ -863,25 +792,25 @@ check_account_json() {
         msg="${slug} is signed in and stays locked until you unlock it."
       fi
       [[ -z "$LOCKED_MANUAL" ]] || msg="${msg} $(locked_sentence)"
-      emit_done account "$(json_str "$slug")" message "$(json_str "$msg")"
+      jl_done "\"account\":$(jl_value "$slug"),\"message\":$(jl_str "$msg")"
       return 0
     fi
   fi
   add_rollback "$slug"
   case "$A_CLASS" in
-    auth) emit_error login_refused "Bitwarden refused the API key or master password for ${slug}; ${kept}" ;;
-    network) emit_error server_unreachable "the broker could not reach the Bitwarden server for ${slug}; ${kept}" ;;
+    auth) jl_fail login_refused "" "Bitwarden refused the API key or master password for ${slug}; ${kept}" ;;
+    network) jl_fail server_unreachable "" "the broker could not reach the Bitwarden server for ${slug}; ${kept}" ;;
     rate_limited)
-      if [[ "$A_RETRY" =~ $RETRY_RE ]]; then
-        emit_error rate_limited "Bitwarden is limiting sign-ins for ${slug}; try again in ${A_RETRY} s. ${kept_s}" "$A_RETRY"
+      if [[ "$A_RETRY" =~ $RETRY_RE ]] && (( 10#$A_RETRY > 0 )); then
+        jl_fail rate_limited "" "Bitwarden is limiting sign-ins for ${slug}; try again in $((10#$A_RETRY)) s. ${kept_s}" "" ",\"retryAfter\":$((10#$A_RETRY))"
       fi
-      emit_error rate_limited "Bitwarden is limiting sign-ins for ${slug}; try again later. ${kept_s}"
+      jl_fail rate_limited "" "Bitwarden is limiting sign-ins for ${slug}; try again later. ${kept_s}"
       ;;
   esac
   if [[ "$timed_out" == 1 ]]; then
-    emit_error timeout "the broker did not finish signing in to ${slug} within ${wait} s; ${kept}"
+    jl_fail timeout "" "the broker did not finish signing in to ${slug} within ${wait} s; ${kept}"
   fi
-  emit_error command_failed "the broker reports ${slug} as ${A_STATE:-not loaded}${A_CLASS:+ (${A_CLASS})}; ${kept}"
+  jl_fail command_failed "" "the broker reports ${slug} as ${A_STATE:-not loaded}${A_CLASS:+ (${A_CLASS})}; ${kept}"
 }
 
 # Creating the folder or collection and moving items into it need your own
@@ -890,34 +819,34 @@ offer_setup() {
   local slug="$1" scope="$2" extra=""
   [[ "$scope" == collection:* ]] && extra=" --agent-email AGENT_EMAIL [--org ORG_ID]"
   if [[ ! -t 0 || ! -t 1 ]]; then
-    log "If ${scope} does not exist yet, create it and choose its items with bitwarden-setup:"
-    log "  docker compose run --rm bitwarden-setup create --slug ${slug} --email YOUR_EMAIL${extra}"
-    log "  docker compose run --rm bitwarden-setup seed --slug ${slug} --email YOUR_EMAIL"
+    jl_log "If ${scope} does not exist yet, create it and choose its items with bitwarden-setup:"
+    jl_log "  docker compose run --rm bitwarden-setup create --slug ${slug} --email YOUR_EMAIL${extra}"
+    jl_log "  docker compose run --rm bitwarden-setup seed --slug ${slug} --email YOUR_EMAIL"
     return 0
   fi
   local answer email agent="" org=""
-  printf 'Create %s if it does not exist yet, and choose the items the agent can use, with bitwarden-setup? It asks for your own master password. [y/N] ' "$scope"
+  printf 'Create %s if it does not exist yet, and choose the items the agent can use, with bitwarden-setup? It asks for your own master password. [y/N] ' "$scope" >&2
   IFS= read -r answer || answer=""
   case "$(lower "$answer")" in y | yes) ;; *) return 0 ;; esac
-  printf 'Your Bitwarden email: '
+  printf 'Your Bitwarden email: ' >&2
   IFS= read -r email
-  valid_email "$email" || die "not an email address: ${email}"
+  valid_email "$email" || jl_die "not an email address: ${email}" bad_input
   local args=(create --slug "$slug" --email "$email")
   if [[ "$scope" == collection:* ]]; then
-    printf "The agent member account's email: "
+    printf "The agent member account's email: " >&2
     IFS= read -r agent
-    valid_email "$agent" || die "not an email address: ${agent}"
-    printf 'Organization id (only when the collection does not exist yet; Enter to skip): '
+    valid_email "$agent" || jl_die "not an email address: ${agent}" bad_input
+    printf 'Organization id (only when the collection does not exist yet; Enter to skip): ' >&2
     IFS= read -r org
     args+=(--agent-email "$agent")
     [[ -z "$org" ]] || args+=(--org "$org")
   fi
   if ! setup_run "${args[@]}"; then
     [[ "$ADD_STAGE" != replaced ]] \
-      || die "bitwarden-setup create failed; the previous account is back. make vault-add FORCE=1 again when ready"
-    die "bitwarden-setup create failed; the account is kept, run it again when ready"
+      || jl_die "bitwarden-setup create failed; the previous account is back. make vault-add FORCE=1 again when ready"
+    jl_die "bitwarden-setup create failed; the account is kept, run it again when ready"
   fi
-  setup_run seed --slug "$slug" --email "$email" || log "bitwarden-setup seed stopped; move items into the agent's folder or collection in a Bitwarden app"
+  setup_run seed --slug "$slug" --email "$email" || jl_log "bitwarden-setup seed stopped; move items into the agent's folder or collection in a Bitwarden app"
 }
 
 # With the broker up, restart it so it loads the new instance, and report what it
@@ -925,14 +854,14 @@ offer_setup() {
 check_account() {
   local slug="$1" unlock="$2" state class
   if ! broker_running; then
-    log "The broker checks the API key when it starts: make up, then make doctor"
+    jl_log "The broker checks the API key when it starts: make up, then make doctor"
     if [[ "$ADD_STAGE" == replaced ]]; then
-      log "The previous instance file is kept as $(instance_backup "$slug") (and secrets/${slug}/*.bak) until a check passes; make vault-add FORCE=1 again keeps them"
+      jl_log "The previous instance file is kept as $(instance_backup "$slug") (and secrets/${slug}/*.bak) until a check passes; make vault-add FORCE=1 again keeps them"
       ADD_STAGE=finished
     fi
     return 0
   fi
-  log "Restarting the broker so it loads ${slug}"
+  jl_log "Restarting the broker so it loads ${slug}"
   restart_broker
   wait_for_account "$slug" "$unlock" || true
   # The row's own "-" for no error class, as these messages have always shown it.
@@ -940,12 +869,12 @@ check_account() {
   class="${A_CLASS:--}"
   note_locked_manual "$slug"
   case "$state" in
-    unlocked) log "${slug}: signed in and unlocked" ;;
+    unlocked) jl_log "${slug}: signed in and unlocked" ;;
     locked)
       if [[ "$unlock" == manual ]]; then
-        log "${slug}: added; it stays locked until make vault-unlock SLUG=${slug}"
+        jl_log "${slug}: added; it stays locked until make vault-unlock SLUG=${slug}"
       else
-        log "${slug}: still locked; make doctor shows whether the unlock finished"
+        jl_log "${slug}: still locked; make doctor shows whether the unlock finished"
       fi
       ;;
     error)
@@ -954,18 +883,18 @@ check_account() {
           restore_backup "$slug"
           ADD_STAGE=finished
           restart_broker
-          die "Bitwarden refused the API key or master password for ${slug} (auth); the previous instance file and secrets are back"
+          jl_die "Bitwarden refused the API key or master password for ${slug} (auth); the previous instance file and secrets are back"
         fi
         rm -f "$(instance_file "$slug")"
         remove_secrets "$slug"
         ADD_STAGE=finished
         restart_broker
-        die "Bitwarden refused the API key or master password for ${slug} (auth); nothing was kept"
+        jl_die "Bitwarden refused the API key or master password for ${slug} (auth); nothing was kept"
       fi
-      log "${slug}: the broker reports an error (${class}); make doctor"
+      jl_log "${slug}: the broker reports an error (${class}); make doctor"
       ;;
-    offline) log "${slug}: the server is not reachable from the broker (${class}); make doctor" ;;
-    *) log "${slug}: the broker has not loaded it; make doctor shows why" ;;
+    offline) jl_log "${slug}: the server is not reachable from the broker (${class}); make doctor" ;;
+    *) jl_log "${slug}: the broker has not loaded it; make doctor shows why" ;;
   esac
   if [[ "$ADD_STAGE" == replaced ]]; then
     drop_backup "$slug"
@@ -988,7 +917,7 @@ note_locked_manual() {
     [[ -n "$s" && "$s" != "$skip" && "$s" != local ]] || continue
     account_row "$s" && [[ "$A_STATE" == locked ]] || continue
     if [[ "$(instance_unlock "$s")" == manual ]]; then
-      log "${s} is locked after the restart: make vault-unlock SLUG=${s}"
+      jl_log "${s} is locked after the restart: make vault-unlock SLUG=${s}"
       LOCKED_MANUAL="${LOCKED_MANUAL} ${s}"
     fi
   done <<< "$(account_slugs)"
@@ -1008,44 +937,43 @@ instance_unlock() {
 }
 
 need_manual() {
-  valid_slug "$1" || emit_error bad_slug "$SLUG_RULE"
-  [[ "$1" != local ]] || emit_error bad_input "local uses stored unlock; the broker unlocks it by itself"
+  valid_slug "$1" || jl_fail bad_slug "" "$SLUG_RULE"
+  [[ "$1" != local ]] || jl_fail bad_input "" "local uses stored unlock; the broker unlocks it by itself"
   [[ -f "$(instance_file "$1")" ]] \
-    || emit_error not_found "no account '$1' in the add-on store — make vault-add"
+    || jl_fail not_found "" "no account '$1' in the add-on store — make vault-add"
   [[ "$(instance_unlock "$1")" == manual ]] \
-    || emit_error bad_input "$1 uses stored unlock; the broker unlocks it by itself"
+    || jl_fail bad_input "" "$1 uses stored unlock; the broker unlocks it by itself"
 }
 
 # require_broker for --json: the broker_down error line.
 require_broker_json() {
-  broker_running || emit_error broker_down "the Bitwarden broker is not running"
+  broker_running || jl_fail broker_down "" "the Bitwarden broker is not running"
 }
 
 # unlock --json reads {"master_password"} from stdin and makes one attempt.
 cmd_unlock() {
-  local slug="" json=0
+  local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --slug) need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      *) die "unknown option for unlock: $1" ;;
+      --json) shift ;;
+      *) jl_die "unknown option for unlock: $1" bad_input ;;
     esac
   done
-  [[ "$json" == 1 ]] && JSON=1
   need_manual "$slug"
-  if [[ "$JSON" == 1 ]]; then
+  if [[ "$JL_JSON" == 1 ]]; then
     local in_master_password=""
-    read_input master_password
-    [[ -n "$in_master_password" ]] || emit_error bad_input "master_password is empty"
+    jl_read_input master_password
+    [[ -n "$in_master_password" ]] || jl_fail bad_input "" "master_password is empty"
     require_broker_json
     local jrc=0
     printf '%s\n' "$in_master_password" | broker_exec python3 -m broker.unlock "$slug" >/dev/null 2>&1 || jrc=$?
     in_master_password=""
     case "$jrc" in
-      0) emit_done; return 0 ;;
-      2) emit_error login_refused "the master password was refused" ;;
-      3) emit_error not_found "the broker has no manual account ${slug}; it reads the instance store when it starts (make up)" ;;
-      *) emit_error command_failed "the broker could not unlock ${slug}; make doctor" ;;
+      0) jl_done ""; return 0 ;;
+      2) jl_fail login_refused "" "the master password was refused" ;;
+      3) jl_fail not_found "" "the broker has no manual account ${slug}; it reads the instance store when it starts (make up)" ;;
+      *) jl_fail command_failed "" "the broker could not unlock ${slug}; make doctor" ;;
     esac
   fi
   require_broker
@@ -1055,32 +983,31 @@ cmd_unlock() {
     ask_hidden "Master password for ${slug}: "
     password="$REPLY_SECRET"
     REPLY_SECRET=""
-    [[ -n "$password" ]] || die "no password entered"
+    [[ -n "$password" ]] || jl_die "no password entered" bad_input
     rc=0
     printf '%s\n' "$password" | broker_exec python3 -m broker.unlock "$slug" >/dev/null 2>&1 || rc=$?
     password=""
     case "$rc" in
-      0) log "${slug} is unlocked until the broker restarts or make vault-lock SLUG=${slug}"; return 0 ;;
-      2) printf '[vault] Wrong master password.\n' >&2 ;;
-      3) die "the broker has no manual account ${slug}; it reads the instance store when it starts (make up)" ;;
-      *) die "the broker could not unlock ${slug}; make doctor" ;;
+      0) jl_log "${slug} is unlocked until the broker restarts or make vault-lock SLUG=${slug}"; return 0 ;;
+      2) jl_log "Wrong master password." ;;
+      3) jl_die "the broker has no manual account ${slug}; it reads the instance store when it starts (make up)" not_found ;;
+      *) jl_die "the broker could not unlock ${slug}; make doctor" ;;
     esac
   done
-  die "${slug} is still locked"
+  jl_die "${slug} is still locked"
 }
 
 cmd_lock() {
-  local slug="" json=0
+  local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --slug) need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      *) die "unknown option for lock: $1" ;;
+      --json) shift ;;
+      *) jl_die "unknown option for lock: $1" bad_input ;;
     esac
   done
-  [[ "$json" == 1 ]] && JSON=1
   need_manual "$slug"
-  if [[ "$JSON" == 1 ]]; then
+  if [[ "$JL_JSON" == 1 ]]; then
     require_broker_json
   else
     require_broker
@@ -1088,34 +1015,38 @@ cmd_lock() {
   local rc=0
   broker_exec python3 -m broker.unlock --lock "$slug" >/dev/null 2>&1 || rc=$?
   case "$rc" in
-    0) if [[ "$JSON" == 1 ]]; then emit_done; else log "${slug} is locked"; fi ;;
-    3) emit_error not_found "the broker has no manual account ${slug}" ;;
-    *) emit_error command_failed "the broker could not lock ${slug}; make doctor" ;;
+    0) if [[ "$JL_JSON" == 1 ]]; then jl_done ""; else jl_log "${slug} is locked"; fi ;;
+    3) jl_fail not_found "" "the broker has no manual account ${slug}" ;;
+    *) jl_fail command_failed "" "the broker could not lock ${slug}; make doctor" ;;
   esac
 }
 
-# sync --json: the broker's reply on one line. With the broker down it exits
-# 1 with stderr only, as requests --json does.
+# sync --json: the broker's reply (synced, and busy or reason when it sets
+# them) as the members of the done line.
 cmd_sync() {
   if [[ $# -eq 1 && "$1" == --json ]]; then
-    broker_running || { printf '[vault] ERROR: the Bitwarden broker is not running\n' >&2; exit 1; }
-    broker_cli sync --json
-    return
+    require_broker_json
+    local reply members
+    reply="$(broker_cli sync --json)" || jl_fail command_failed "" "the broker could not sync; make doctor"
+    members="$(printf '%s' "$reply" | members_of_object)" \
+      || jl_fail command_failed "" "the broker's sync reply is not a JSON object"
+    jl_done "$members"
+    return 0
   fi
-  [[ $# -eq 0 ]] || die "sync takes no options"
+  [[ $# -eq 0 ]] || jl_die "sync takes no options" bad_input
   require_broker
   broker_cli sync
 }
 
-# status --json: one line per account, sorted by slug, for Boundary: each
-# instance file in the add-on store, and local when make vault-init wrote
+# status --json: the done line's accounts array, sorted by slug, for Boundary:
+# each instance file in the add-on store, and local when make vault-init wrote
 # broker/local-account.json. An account the broker refused (or that cannot be
 # read, or whose file name breaks the slug rule) is
 # {"file","slug","state":"refused","error"} with error bad_file, bad_slug or
 # missing_client_id; slug is null when the file name gives none.
 #
-# A last line, {"signer":"<state>"}, carries the sign-in signer's state from
-# the broker: ready, busy, sandbox_unavailable, or down when the broker is not
+# The done line's signer member carries the sign-in signer's state from the
+# broker: ready, busy, sandbox_unavailable, or down when the broker is not
 # running, does not answer or reports anything else.
 cmd_status() {
   local json=0
@@ -1126,7 +1057,6 @@ cmd_status() {
     esac
   done
   [[ "$json" == 1 ]] || { usage >&2; exit 1; }
-  JSON=1
   local up=0
   if broker_running && load_accounts; then
     up=1
@@ -1141,14 +1071,15 @@ cmd_status() {
   if [[ -e "$lf" ]]; then
     list="${list}local"$'\t'"broker/local-account.json"$'\n'
   fi
-  local slug name sj cause text mode scope unlock st ec retry err
+  local slug name sj cause text mode scope unlock st ec retry err rows="" row
   while IFS=$'\t' read -r slug name; do
     [[ -n "$slug" ]] || continue
     cause=""
-    sj="$(json_str "$slug")"
+    sj="$(jl_value "$slug")"
     if [[ "$name" == */* ]]; then
-      # load_file dies on a file it cannot read, so a subshell.
-      if ! text="$(JSON_DIE=0; load_file "$lf" optional 2>/dev/null && printf '%s' "$FILE_TEXT")"; then
+      # load_file dies on a file it cannot read, so a subshell that prints no
+      # error line.
+      if ! text="$(JL_JSON=0 load_file "$lf" optional 2>/dev/null && printf '%s' "$FILE_TEXT")"; then
         cause=bad_file
       elif [[ -z "$text" ]]; then
         continue
@@ -1174,7 +1105,7 @@ cmd_status() {
       esac
     fi
     if [[ -n "$cause" ]]; then
-      emit_line "{\"file\":$(json_str "$name"),\"slug\":${sj},\"state\":\"refused\",\"error\":\"${cause}\"}"
+      rows="${rows:+${rows},}{\"file\":$(jl_value "$name"),\"slug\":${sj},\"state\":\"refused\",\"error\":\"${cause}\"}"
       continue
     fi
     scope="$(json_get scope "$text")"
@@ -1194,7 +1125,8 @@ cmd_status() {
       if [[ "$up" == 1 ]]; then err='"not_loaded"'; else err='"broker_down"'; fi
     fi
     # mode, scope and unlock are JSON string contents already (json_get).
-    emit_line "{\"slug\":${sj},\"mode\":\"${mode}\",\"scope\":\"${scope}\",\"unlock\":\"${unlock}\",\"state\":$(json_str "$st"),\"error\":${err},\"retry_after\":${retry}}"
+    row="{\"slug\":${sj},\"mode\":\"${mode}\",\"scope\":\"${scope}\",\"unlock\":\"${unlock}\",\"state\":$(jl_value "$st"),\"error\":${err},\"retry_after\":${retry}}"
+    rows="${rows:+${rows},}${row}"
   done <<< "$(printf '%s' "$list" | LC_ALL=C sort -t $'\t' -k1,1)"
   local signer=down
   if [[ "$up" == 1 ]]; then
@@ -1204,22 +1136,27 @@ cmd_status() {
       *) signer=down ;;
     esac
   fi
-  emit_line "{\"signer\":\"${signer}\"}"
+  jl_done "\"accounts\":[${rows}],\"signer\":\"${signer}\""
   return 0
 }
 
-# --json is for Boundary: the broker's JSON on stdout and nothing else.
+# requests --json: the broker's pending and recent lists as the members of
+# the done line.
 cmd_requests() {
-  local form=""
+  local json=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --json) form="--json"; shift ;;
-      *) die "unknown option for requests: $1" ;;
+      --json) json=1; shift ;;
+      *) jl_die "unknown option for requests: $1" bad_input ;;
     esac
   done
-  if [[ -n "$form" ]]; then
-    broker_running || { printf '[vault] ERROR: the Bitwarden broker is not running\n' >&2; exit 1; }
-    broker_cli requests --json
+  if [[ "$json" == 1 ]]; then
+    require_broker_json
+    local reply members
+    reply="$(broker_cli requests --json)" || jl_fail command_failed "" "the broker could not list the requests; make doctor"
+    members="$(printf '%s' "$reply" | members_of_object)" \
+      || jl_fail command_failed "" "the broker's requests reply is not a JSON object"
+    jl_done "$members"
   else
     require_broker
     broker_cli requests
@@ -1241,32 +1178,22 @@ REVOKE_REMINDER="The API key still exists in Bitwarden; revoke it there (Setting
 # remove --json: the same removal, ending with a done line whose message is
 # the revoke reminder.
 cmd_remove() {
-  local slug="" a
-  for a in "$@"; do
-    if [[ "$a" == --json ]]; then
-      JSON=1
-      JSON_DIE=1
-    fi
-  done
+  local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --json) shift ;;
       --slug) need_value "$@"; slug="$2"; shift 2 ;;
-      *) emit_error bad_input "unknown option for remove: $1" ;;
+      *) jl_fail bad_input "" "unknown option for remove: $1" ;;
     esac
   done
-  if [[ "$JSON" == 1 ]]; then
-    valid_slug "$slug" || emit_error bad_slug "$SLUG_RULE"
-  else
-    need_slug "$slug"
-  fi
+  need_slug "$slug"
   [[ "$slug" != local ]] \
-    || emit_error bad_input "the local account is part of make vault-init; BITWARDEN_LOCAL_ENABLED=0 and make up turn local mode off"
+    || jl_fail bad_input "" "the local account is part of make vault-init; BITWARDEN_LOCAL_ENABLED=0 and make up turn local mode off"
   # --json with no instance file: removes what is left and ends with done.
   local data had_file=1
   data="$(data_dir)"
   if [[ ! -f "$(instance_file "$slug")" ]]; then
-    [[ "$JSON" == 1 ]] || need_account "$slug"
+    [[ "$JL_JSON" == 1 ]] || need_account "$slug"
     had_file=0
   fi
   # Aside before the restart, so the broker no longer loads the account. A
@@ -1282,34 +1209,34 @@ cmd_remove() {
   rm -f "$(instance_backup "$slug")"
   remove_secrets "$slug"
   if [[ "$had_file" == 1 ]]; then
-    log "Removed ${slug}: its instance file and secrets"
+    jl_log "Removed ${slug}: its instance file and secrets"
   else
-    log "${slug} has no instance file; removing its secrets and bw/${slug} if they are left"
+    jl_log "${slug} has no instance file; removing its secrets and bw/${slug} if they are left"
   fi
   if broker_running && { [[ "$had_file" == 1 ]] || broker_may_hold "$slug"; }; then
-    if [[ "$JSON" == 1 ]]; then
+    if [[ "$JL_JSON" == 1 ]]; then
       if ! restart_broker; then
         remove_bw_dir "$slug" \
-          || log "Could not remove ${data}/bw/${slug}; run once: $(own_fix), then remove it"
-        emit_error command_failed "removed the secrets of ${slug}, but the broker did not restart; disconnect ${slug} again to finish"
+          || jl_log "Could not remove ${data}/bw/${slug}; run once: $(own_fix), then remove it"
+        jl_fail command_failed "" "removed the secrets of ${slug}, but the broker did not restart; disconnect ${slug} again to finish"
       fi
     else
-      restart_broker || die "removed the secrets of ${slug}, but the broker did not restart; make vault-remove SLUG=${slug} again finishes"
+      restart_broker || jl_die "removed the secrets of ${slug}, but the broker did not restart; make vault-remove SLUG=${slug} again finishes"
     fi
-    log "Restarted the broker, which no longer holds ${slug}"
+    jl_log "Restarted the broker, which no longer holds ${slug}"
     note_locked_manual "$slug"
   fi
   rm -f "$(instance_aside "$slug")"
   REMOVE_SLUG=""
   # After the restart, so the broker no longer writes there.
   remove_bw_dir "$slug" \
-    || log "Could not remove ${data}/bw/${slug}; run once: $(own_fix), then remove it"
-  log "$REVOKE_REMINDER"
-  if [[ "$JSON" == 1 ]]; then
+    || jl_log "Could not remove ${data}/bw/${slug}; run once: $(own_fix), then remove it"
+  jl_log "$REVOKE_REMINDER"
+  if [[ "$JL_JSON" == 1 ]]; then
     local msg="${REVOKE_REMINDER}."
     [[ "$had_file" == 1 ]] || msg="${slug} had no instance file; removed its secrets and bw/${slug} if they were left. ${msg}"
     [[ -z "$LOCKED_MANUAL" ]] || msg="${msg} $(locked_sentence)"
-    emit_done account "$(json_str "$slug")" message "$(json_str "$msg")"
+    jl_done "\"account\":$(jl_value "$slug"),\"message\":$(jl_str "$msg")"
   fi
 }
 
@@ -1351,8 +1278,8 @@ hosts_hint() {
   if [[ -n "$addrs" ]] && ! printf '%s\n' "$addrs" | grep -qvE '^(127\.|::1$)'; then
     return 0
   fi
-  log "${BROWSER_HOST} does not resolve to this machine, so your browser cannot reach $(local_url). Add it to /etc/hosts once:"
-  log "  echo '127.0.0.1 ${BROWSER_HOST}' | sudo tee -a /etc/hosts"
+  jl_log "${BROWSER_HOST} does not resolve to this machine, so your browser cannot reach $(local_url). Add it to /etc/hosts once:"
+  jl_log "  echo '127.0.0.1 ${BROWSER_HOST}' | sudo tee -a /etc/hosts"
 }
 
 # How to trust the local CA in the browser, which the user does once before
@@ -1360,19 +1287,19 @@ hosts_hint() {
 trust_hint() {
   local ca
   ca="$(data_dir)/secrets/local/tls/ca.crt"
-  log "Before you open $(local_url), trust the local CA in your browser once. It covers only vaultwarden.vault.internal and ${BROWSER_HOST}."
+  jl_log "Before you open $(local_url), trust the local CA in your browser once. It covers only vaultwarden.vault.internal and ${BROWSER_HOST}."
   if [[ "$(uname -s)" == Darwin ]]; then
-    log "  security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db '${ca}'"
-    log "  (Safari, Chrome and other browsers that use the macOS keychain; Firefox imports it under Settings > Privacy & Security > View Certificates > Authorities.)"
+    jl_log "  security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db '${ca}'"
+    jl_log "  (Safari, Chrome and other browsers that use the macOS keychain; Firefox imports it under Settings > Privacy & Security > View Certificates > Authorities.)"
   else
-    log "  Import ${ca} as a certificate authority in your browser's certificate settings."
+    jl_log "  Import ${ca} as a certificate authority in your browser's certificate settings."
   fi
 }
 
 cmd_open() {
-  [[ $# -eq 0 ]] || die "open takes no options"
+  [[ $# -eq 0 ]] || jl_die "open takes no options" bad_input
   env_true BITWARDEN_LOCAL_ENABLED \
-    || die "local mode is off (BITWARDEN_LOCAL_ENABLED=0); make vault-init sets it up"
+    || jl_die "local mode is off (BITWARDEN_LOCAL_ENABLED=0); make vault-init sets it up"
   local url
   url="$(local_url)"
   if command -v open >/dev/null 2>&1; then
@@ -1409,11 +1336,12 @@ cmd_pre_up() {
 cmd_prepare() {
   case "${1:-}" in
     "") ;;
-    --json) JSON=1; JSON_DIE=1 ;;
+    --json) ;;
     *) usage >&2; exit 1 ;;
   esac
   broker_dirs
   cmd_api_token
+  jl_done ""
 }
 
 # The bearer token for the broker's API, in its own folder under the add-on's
@@ -1427,8 +1355,8 @@ cmd_api_token() {
   file="$(data_dir)/broker-api/api-token"
   # shellcheck disable=SC2034 # read by lib/secret.sh
   SECRET_FILE_FIX="run once: $(own_fix)"
-  ensure_secret_file "$file" die
-  [[ "$SECRET_FILE_CREATED" == 0 ]] || log "Created the broker API token (${file})"
+  ensure_secret_file "$file" warn || jl_die "$WARN_LAST"
+  [[ "$SECRET_FILE_CREATED" == 0 ]] || jl_log "Created the broker API token (${file})"
   if [[ "${1:-}" == "--print" ]]; then printf '%s\n' "$file"; fi
 }
 
@@ -1474,14 +1402,14 @@ for home in homes:
         print(f"fail\t{name}\t{(answer or {}).get('error') or 'no gateway answered'}")
 PY
 )"; then
-    log "Could not ask the gateway to reload its plugins; make restart applies the add-on change"
+    jl_log "Could not ask the gateway to reload its plugins; make restart applies the add-on change"
     return 0
   fi
   local status name reason
   while IFS=$'\t' read -r status name reason; do
     case "$status" in
-      ok) log "Reloaded plugins for the ${name} profile" ;;
-      fail) log "The gateway did not reload plugins for ${name} (${reason}); make restart applies the add-on change" ;;
+      ok) jl_log "Reloaded plugins for the ${name} profile" ;;
+      fail) jl_log "The gateway did not reload plugins for ${name} (${reason}); make restart applies the add-on change" ;;
     esac
   done <<< "$result"
 }
@@ -1498,7 +1426,7 @@ cmd_init() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --owner) need_value "$@"; owner="$2"; shift 2 ;;
-      *) die "unknown option for init: $1" ;;
+      *) jl_die "unknown option for init: $1" bad_input ;;
     esac
   done
   local data new
@@ -1522,17 +1450,17 @@ cmd_init() {
   recorded="$(lower "$STATE_VALUE")"
   if ! env_true BITWARDEN_LOCAL_ENABLED; then
     upsert_env "$ENV_PATH" BITWARDEN_LOCAL_ENABLED 1
-    log "Set BITWARDEN_LOCAL_ENABLED=1"
+    jl_log "Set BITWARDEN_LOCAL_ENABLED=1"
   fi
   if [[ "$step" == role ]]; then
-    log "Local mode is already set up for ${recorded:-its owner}."
+    jl_log "Local mode is already set up for ${recorded:-its owner}."
     local lf
     lf="$(local_account_file)"
     # Set up before the broker read the local account from broker/local-account.json:
     # local-init writes it from local/state without signing in.
     if [[ -n "$recorded" ]] && { [[ ! -e "$lf" ]] || [[ ! -e "$(data_dir)/secrets/local/client_id" ]]; }; then
       setup_run local-init --owner "$recorded" --signup-url "$(local_url)" \
-        || die "bitwarden-setup local-init could not write the local account; make vault-init again retries it"
+        || jl_die "bitwarden-setup local-init could not write the local account; make vault-init again retries it"
     fi
     finish_init
     return 0
@@ -1541,26 +1469,26 @@ cmd_init() {
   [[ -n "$owner" ]] || owner="${VAULT_OWNER_EMAIL:-$(env_get VAULT_OWNER_EMAIL)}"
   [[ -n "$owner" ]] || owner="$recorded"
   if [[ -z "$owner" ]]; then
-    [[ -t 0 ]] || die "pass --owner or set VAULT_OWNER_EMAIL: the address you will sign in to the web vault with"
-    printf 'Your email address for the web vault (it becomes the organization Owner): '
+    [[ -t 0 ]] || jl_die "pass --owner or set VAULT_OWNER_EMAIL: the address you will sign in to the web vault with" bad_input
+    printf 'Your email address for the web vault (it becomes the organization Owner): ' >&2
     IFS= read -r owner
   fi
   owner="$(lower "$owner")"
-  valid_email "$owner" || die "not an email address: ${owner}"
+  valid_email "$owner" || jl_die "not an email address: ${owner}" bad_input
   if [[ -n "$recorded" && "$owner" != "$recorded" ]]; then
-    die "make vault-init already invited ${recorded}; run it with VAULT_OWNER_EMAIL=${recorded}"
+    jl_die "make vault-init already invited ${recorded}; run it with VAULT_OWNER_EMAIL=${recorded}"
   fi
-  docker info >/dev/null 2>&1 || die "Docker daemon is not running"
+  docker info >/dev/null 2>&1 || jl_die "Docker daemon is not running"
 
   local url
   url="$(local_url)"
   if [[ "$step" != confirmed ]]; then
-    setup_run tls || die "bitwarden-setup tls failed"
-    setup_run admin-token || die "bitwarden-setup admin-token failed"
+    setup_run tls || jl_die "bitwarden-setup tls failed"
+    setup_run admin-token || jl_die "bitwarden-setup admin-token failed"
   fi
-  log "Starting the local Vaultwarden"
+  jl_log "Starting the local Vaultwarden"
   docker compose --profile vault up -d --wait vaultwarden vaultwarden-tls \
-    || die "Vaultwarden did not become healthy — docker compose logs vaultwarden vaultwarden-tls"
+    || jl_die "Vaultwarden did not become healthy — docker compose logs vaultwarden vaultwarden-tls"
 
   if [[ "$step" != confirmed ]]; then
     trust_hint
@@ -1568,25 +1496,25 @@ cmd_init() {
     setup_run local-init --owner "$owner" --signup-url "$url" --wait "$wait" || rc=$?
     case "$rc" in
       0) ;;
-      4) die "Register ${owner} at ${url}, then run make vault-init again; it picks up from here" ;;
-      *) die "bitwarden-setup local-init stopped (see above); make vault-init again picks up from the last finished step" ;;
+      4) jl_die "Register ${owner} at ${url}, then run make vault-init again; it picks up from here" ;;
+      *) jl_die "bitwarden-setup local-init stopped (see above); make vault-init again picks up from the last finished step" ;;
     esac
   fi
 
-  log "Last step: you sign in once so the agent account becomes a plain User with access to the Agent collection only"
+  jl_log "Last step: you sign in once so the agent account becomes a plain User with access to the Agent collection only"
   setup_run role --slug local --email "$owner" \
-    || die "bitwarden-setup role failed; make vault-init again retries this step"
-  log "Local mode is set up."
+    || jl_die "bitwarden-setup role failed; make vault-init again retries this step"
+  jl_log "Local mode is set up."
   finish_init
 }
 
 finish_init() {
   if ! env_true BITWARDEN_ENABLED; then
     upsert_env "$ENV_PATH" BITWARDEN_ENABLED 1
-    log "Set BITWARDEN_ENABLED=1"
+    jl_log "Set BITWARDEN_ENABLED=1"
   fi
-  log "The local Vaultwarden holds what you store in local mode, and nothing else has a copy unless you back it up: scripts/vault.sh backup DIR."
-  log "Web vault: $(local_url) (make vault-open). Next: make up"
+  jl_log "The local Vaultwarden holds what you store in local mode, and nothing else has a copy unless you back it up: scripts/vault.sh backup DIR."
+  jl_log "Web vault: $(local_url) (make vault-open). Next: make up"
 }
 
 # --- backup and restore -------------------------------------------------------
@@ -1624,9 +1552,9 @@ os.chown("/backup/db.sqlite3", int(os.environ["OWNER_UID"]), int(os.environ["OWN
 
 cmd_backup() {
   local dir="${1:-}"
-  [[ -n "$dir" && $# -eq 1 ]] || die "usage: scripts/vault.sh backup DIR"
+  [[ -n "$dir" && $# -eq 1 ]] || jl_die "usage: scripts/vault.sh backup DIR" bad_input
   if [[ -d "$dir" && -n "$(ls -A "$dir" 2>/dev/null)" ]]; then
-    die "${dir} is not empty; back up into a new folder"
+    jl_die "${dir} is not empty; back up into a new folder" bad_input
   fi
   (umask 077 && mkdir -p "$dir")
   dir="$(cd "$dir" && pwd -P)"
@@ -1635,7 +1563,7 @@ cmd_backup() {
   vw="${data}/vaultwarden"
   mkdir -p "${dir}/vaultwarden"
   if [[ -f "${vw}/db.sqlite3" ]]; then
-    backup_db "$vw" "${dir}/vaultwarden" || die "the database backup failed"
+    backup_db "$vw" "${dir}/vaultwarden" || jl_die "the database backup failed"
     for f in "${vw}"/rsa_key* "${vw}/config.json"; do
       [[ -e "$f" ]] && cp -p "$f" "${dir}/vaultwarden/"
     done
@@ -1643,7 +1571,7 @@ cmd_backup() {
       [[ -d "${vw}/${f}" ]] && cp -Rp "${vw}/${f}" "${dir}/vaultwarden/"
     done
   else
-    log "No local Vaultwarden database; copying the secrets, the local account and the instance files only"
+    jl_log "No local Vaultwarden database; copying the secrets, the local account and the instance files only"
   fi
   for f in secrets local; do
     [[ -d "${data}/${f}" ]] && cp -Rp "${data}/${f}" "${dir}/"
@@ -1653,7 +1581,7 @@ cmd_backup() {
     cp -p "$(local_account_file)" "${dir}/broker/"
   fi
   [[ -d "$(store_dir)/instances" ]] && cp -Rp "$(store_dir)/instances" "${dir}/instances"
-  log "Backed up to ${dir}. It holds master passwords and API keys; keep it as safe as the vault."
+  jl_log "Backed up to ${dir}. It holds master passwords and API keys; keep it as safe as the vault."
 }
 
 cmd_restore() {
@@ -1661,14 +1589,14 @@ cmd_restore() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --force) force=1; shift ;;
-      -*) die "unknown option for restore: $1" ;;
-      *) [[ -z "$dir" ]] || die "usage: scripts/vault.sh restore DIR [--force]"; dir="$1"; shift ;;
+      -*) jl_die "unknown option for restore: $1" bad_input ;;
+      *) [[ -z "$dir" ]] || jl_die "usage: scripts/vault.sh restore DIR [--force]" bad_input; dir="$1"; shift ;;
     esac
   done
-  [[ -n "$dir" ]] || die "usage: scripts/vault.sh restore DIR [--force]"
-  [[ -d "${dir}/vaultwarden" || -d "${dir}/secrets" ]] || die "${dir} is not a scripts/vault.sh backup"
+  [[ -n "$dir" ]] || jl_die "usage: scripts/vault.sh restore DIR [--force]" bad_input
+  [[ -d "${dir}/vaultwarden" || -d "${dir}/secrets" ]] || jl_die "${dir} is not a scripts/vault.sh backup" bad_input
   [[ -z "$(vaultwarden_cid)" ]] \
-    || die "stop Vaultwarden first: docker compose stop vaultwarden vaultwarden-tls"
+    || jl_die "stop Vaultwarden first: docker compose stop vaultwarden vaultwarden-tls"
   local data vw existing="" f
   data="$(data_dir)"
   vw="${data}/vaultwarden"
@@ -1678,7 +1606,7 @@ cmd_restore() {
   [[ -e "$(local_account_file)" ]] && existing="${existing} broker/local-account.json"
   [[ -n "$(ls -A "$(store_dir)/instances" 2>/dev/null)" ]] && existing="${existing} instances/"
   if [[ -n "$existing" && -z "$force" ]]; then
-    die "restoring would overwrite${existing}; pass --force to replace them"
+    jl_die "restoring would overwrite${existing}; pass --force to replace them" exists
   fi
   mkdir -p "$vw"
   if [[ -f "${dir}/vaultwarden/db.sqlite3" ]]; then
@@ -1703,8 +1631,12 @@ cmd_restore() {
     ensure_store_dir
     cp -Rp "${dir}/instances/." "$(store_dir)/instances/"
   fi
-  log "Restored from ${dir}. Next: make up"
+  jl_log "Restored from ${dir}. Next: make up"
 }
+
+for _arg in "$@"; do
+  [[ "$_arg" != --json ]] || JL_JSON=1
+done
 
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;

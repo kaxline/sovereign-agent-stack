@@ -402,18 +402,20 @@ them in the web vault:
 ## Boundary
 
 Boundary adds and removes accounts and reads their state through `scripts/vault.sh` and
-`scripts/addon.sh`. In `--json` mode stdout carries JSON lines only; everything else goes to
-stderr. No command takes the API key or master password as an argument. Add reads
+`scripts/addon.sh`. Output and exit codes follow [JSON lines](extending.md#json-lines): with
+`--json` stdout carries JSON lines ending in one `done` or `error` line, and everything else goes
+to stderr. No command takes the API key or master password as an argument. Add reads
 `{mode, region, url, scope, unlock, client_id, client_secret, master_password}` from stdin, and
 unlock reads `{master_password}`.
 
 | Command | Output |
 |---|---|
-| `status --json` | One line per account (each instance file, and `local`), sorted by slug: `slug`, `mode`, `scope`, `unlock`, `state`, `error`, `retry_after`. A refused account is `file`, `slug`, `state`, `error` instead. A last line, `{"signer":"<state>"}`, carries the sign-in signer's state |
+| `status --json` | One `done` line. `accounts` has one row per account (each instance file, and `local`), sorted by slug: `slug`, `mode`, `scope`, `unlock`, `state`, `error`, `retry_after`. A refused account's row is `file`, `slug`, `state`, `error` instead. `signer` carries the sign-in signer's state |
 | `unlock --slug S --json` | `{"phase":"done"}`, or an error line; one attempt, no prompt |
 | `lock --slug S --json` | `{"phase":"done"}`, or an error line |
-| `sync --json` | The broker's reply on one line: `synced` (slugs), and `busy` or `reason` (`busy`, `recent`) when set |
-| `requests --json` | `pending` and `recent` (below) |
+| `sync --json` | `done` with the broker's reply: `synced` (slugs), and `busy` or `reason` (`busy`, `recent`) when set |
+| `requests --json` | `done` with `pending` and `recent` (below) |
+| `prepare --json` | `{"phase":"done"}` once the folders and the API token exist |
 | `add --json`, `remove --json` | `setup` lines, then `done` with `account` and `message` |
 
 `add --json` refuses an existing slug with `exists`. `add --replace --json`, which `addon.sh
@@ -435,11 +437,16 @@ running or does not answer for it.
 
 - `pending[]`: `request_id`, `account`, `site`, `reason` (the agent's text), `created` (Unix seconds)
 
-`sync` and `requests` exit 1 with a message on stderr when the broker is not running; `status`
-reports `broker_down` per account and exits 0. The error lines of the other commands use the exit
-codes of `addon.sh`: 2 for `bad_input`, `bad_slug`, `exists` and `not_found`, 4 for the rest
-(`login_refused`, `server_unreachable`, `rate_limited`, `timeout`, `broker_down`,
-`command_failed`). A `rate_limited` line carries `retryAfter` when the broker knows it.
+`status` reports `broker_down` per account and exits 0 when the broker is not running. Every
+other command that needs the broker ends with a `broker_down` error and exit 4. Errors use the
+shared names and exit codes in [JSON lines](extending.md#json-lines); `vault.sh` adds these:
+
+| Error | Meaning |
+|---|---|
+| `broker_down` | The broker is not running |
+| `rate_limited` | Bitwarden is limiting sign-ins. The line carries `retryAfter` (whole seconds) when the broker knows it |
+
+Both exit 4.
 
 `addon.sh connect bitwarden --instance S --json` runs `vault.sh add --json` and `disconnect` runs
 `vault.sh remove --json`. `addon.sh` writes the instance file only after the hook, and the broker

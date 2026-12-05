@@ -15,6 +15,9 @@ tmp="$(mktemp -d)"
 # Some cases leave folders unreadable on purpose.
 trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
+# shellcheck source=lib/testkit.sh
+. "${ROOT}/scripts/lib/testkit.sh"
+
 export ENV_FILE="$tmp/.env"
 # The add-on store: <data root>/addons/bitwarden/instances.
 export ASSISTANT_DATA_ROOT="$tmp/root"
@@ -106,6 +109,7 @@ jget() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.arg
 # inst SLUG JSON: an instance file as addon_store writes it (indent 2).
 inst() { mkdir -p "$INST"; python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]), indent=2))' "$2" > "$INST/$1.json"; }
 
+# Shadows testkit's fail to show the last output too.
 fail() {
   printf 'FAIL %s\n' "$1" >&2
   [ -f "$out" ] && sed 's/^/  | /' "$out" >&2
@@ -113,6 +117,23 @@ fail() {
 }
 out="$tmp/out"
 run() { "$vault" "$@" < /dev/null > "$out" 2>&1; }
+# runj ARGS: stdout alone in $out (stderr in $tmp/jerr), as the protocol keeps
+# them apart; a --json run must pass assert_json_lines.
+runj() {
+  local rc=0
+  "$vault" "$@" < /dev/null > "$out" 2> "$tmp/jerr" || rc=$?
+  json_ends "$rc"
+  return "$rc"
+}
+# json_ends RC: stdout holds JSON lines ending in done (RC 0) or error (a
+# plain failure); a run stopped by a signal has no final line to check.
+json_ends() {
+  if [ "$1" = 0 ]; then assert_json_lines "$out" "done"
+  elif [ "$1" -lt 128 ]; then assert_json_lines "$out" error; fi
+}
+# accts: the accounts array of the done line in $out, field IDX KEY.
+acct() { tail -1 "$out" | python3 -c "import json,sys; v=json.load(sys.stdin)['accounts'][$1-1].get('$2','MISSING'); print('null' if v is None else v)"; }
+dfield() { tail -1 "$out" | python3 -c "import json,sys; v=json.load(sys.stdin).get('$1','MISSING'); print('null' if v is None else json.dumps(v) if isinstance(v,(list,dict)) else v)"; }
 # Runs with stdin from a string (the masked prompts read it).
 run_in() { local input="$1"; shift; printf '%s' "$input" | "$vault" "$@" > "$out" 2>&1; }
 reset_stub() { rm -f "$STUB"/* 2>/dev/null || true; }
@@ -331,16 +352,20 @@ reset_stub
 touch "$STUB/broker-running"
 printf '{"pending": [{"request_id": "r1", "account": "personal", "site": "www.example.com", "reason": "sign in", "created": 1, "status": "pending", "done_at": null}], "recent": []}\n' \
   > "$STUB/requests.json"
-"$vault" requests --json < /dev/null > "$tmp/req.json" 2> "$tmp/req.err" || fail "requests --json"
-cmp -s "$tmp/req.json" "$STUB/requests.json" || fail "requests --json adds to the broker's JSON"
-if command -v python3 >/dev/null 2>&1; then
-  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$tmp/req.json" || fail "requests --json is not JSON"
-fi
+runj requests --json || fail "requests --json"
+[ "$(wc -l < "$out" | tr -d ' ')" = 1 ] || fail "requests --json is one done line"
+[ "$(dfield phase)" = "done" ] || fail "requests --json ends in done"
+python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); p=d["pending"][0]; assert p["request_id"]=="r1" and p["site"]=="www.example.com" and d["recent"]==[], d' < "$out" \
+  || fail "requests --json carries the broker's pending and recent lists"
+python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert set(d)=={"phase","pending","recent"}, sorted(d)' < "$out" \
+  || fail "requests --json has keys other than phase, pending and recent"
 run requests || fail "requests"
 run sync || fail "sync"
 logged "broker.cli sync" || fail "sync calls the broker"
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"pending","recent"}, sorted(d)' "$tmp/req.json" \
-  || fail "requests --json has keys other than pending and recent"
+rm -f "$STUB/broker-running"
+rc=0; runj requests --json || rc=$?
+[ "$rc" = 4 ] && [ "$(dfield error)" = broker_down ] || fail "requests --json with the broker down is a broker_down error, exit 4"
+touch "$STUB/broker-running"
 run grant --site www.example.com --slug personal --email owner@example.com && fail "grant must be an unknown command"
 logged "bitwarden-setup grant" && fail "grant must not reach bitwarden-setup"
 
@@ -534,7 +559,7 @@ reset_stub
 inst old '{"mode":"cloud","unlock":"manual","secrets_item_scope":"folder:Stack"}'
 touch "$STUB/broker-running"
 printf 'old\tcloud\tfolder\tlocked\t-\n' > "$STUB/accounts"
-run status --json || fail "status --json with an unknown key"
+runj status --json || fail "status --json with an unknown key"
 said '"slug":"old"' || fail "status --json does not list the account with the unknown key"
 said refused && fail "status --json reports the unknown key as refused"
 rm -f "$INST/old.json"
@@ -572,14 +597,10 @@ mv "$INST" "$tmp/inst-kept" 2>/dev/null || true
 mkdir -p "$INST"
 rm -f "$D/broker/local-account.json"
 st_inst() { inst "$1" "{\"mode\":\"$2\",\"scope\":\"$3\",\"unlock\":\"$4\"}"; }
-js() { python3 -c 'import json,sys
-for l in sys.stdin: json.loads(l)' < "$out"; }
-jfield() { sed -n "${1}p" "$out" | python3 -c "import json,sys; v=json.load(sys.stdin).get('$2','MISSING'); print('null' if v is None else v)"; }
 run status && fail "status without --json is a usage error"
 touch "$STUB/broker-running"
-run status --json || fail "status --json with no accounts"
-# The signer line is the only one with no accounts.
-[ "$(cat "$out")" = '{"signer":"down"}' ] || fail "no accounts gives the signer line alone"
+runj status --json || fail "status --json with no accounts"
+[ "$(cat "$out")" = '{"phase":"done","accounts":[],"signer":"down"}' ] || fail "no accounts gives an empty accounts array and the signer"
 st_inst work cloud folder:Work stored
 st_inst home selfhosted collection:abc manual
 printf '{\n  "scope": "collection:c-agent"\n}\n' > "$D/broker/local-account.json"
@@ -588,33 +609,32 @@ st_inst broken cloud folder:Agent manual
 printf 'BW_MODE=cloud\n' > "$INST/stray.env"
 printf 'work\tcloud\tfolder\tunlocked\t-\t1\t\nhome\tselfhosted\tcollection\tlocked\t-\t0\t\nlocal\tlocal\tcollection\tunlocked\t-\t1\t\nbad\tcloud\tfolder\terror\tauth\t0\t12\nrefused\tbroken.json: client_id: secrets/broken/client_id is missing; connect the account again\tmissing_client_id\n' > "$STUB/accounts"
 st_inst Bad_File cloud folder:Agent manual
-run status --json || fail "status --json"
-js || fail "status lines parse as JSON"
-[ "$(wc -l < "$out" | tr -d ' ')" = 7 ] || fail "one line per account plus the signer line, the .env file left out"
-[ "$(jfield 1 slug)" = null ] && [ "$(jfield 1 file)" = Bad_File.json ] || fail "a file name outside the slug rule"
-[ "$(jfield 1 state)" = refused ] && [ "$(jfield 1 error)" = bad_slug ] || fail "a bad slug is refused as bad_slug"
-[ "$(jfield 2 slug)" = bad ] && [ "$(jfield 2 error)" = login_refused ] && [ "$(jfield 2 retry_after)" = 12 ] || fail "auth maps to login_refused with retry_after"
-[ "$(jfield 3 slug)" = broken ] && [ "$(jfield 3 file)" = broken.json ] && [ "$(jfield 3 state)" = refused ] \
-  && [ "$(jfield 3 error)" = missing_client_id ] || fail "the broker's refusal cause is passed on"
-[ "$(jfield 4 slug)" = home ] && [ "$(jfield 4 unlock)" = manual ] && [ "$(jfield 4 state)" = locked ] && [ "$(jfield 4 error)" = null ] || fail "manual locked account"
-[ "$(jfield 4 scope)" = collection:abc ] && [ "$(jfield 4 mode)" = selfhosted ] || fail "scope and mode come from the instance file"
-[ "$(jfield 5 slug)" = local ] && [ "$(jfield 5 mode)" = local ] && [ "$(jfield 5 scope)" = collection:c-agent ] \
-  && [ "$(jfield 5 unlock)" = stored ] || fail "the local account from broker/local-account.json"
-[ "$(jfield 6 slug)" = work ] && [ "$(jfield 6 state)" = unlocked ] && [ "$(jfield 6 unlock)" = stored ] && [ "$(jfield 6 retry_after)" = null ] || fail "stored account unlocked"
+runj status --json || fail "status --json"
+[ "$(wc -l < "$out" | tr -d ' ')" = 1 ] || fail "status --json is one done line"
+[ "$(tail -1 "$out" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["accounts"]))')" = 6 ] || fail "one row per account, the .env file left out"
+[ "$(acct 1 slug)" = null ] && [ "$(acct 1 file)" = Bad_File.json ] || fail "a file name outside the slug rule"
+[ "$(acct 1 state)" = refused ] && [ "$(acct 1 error)" = bad_slug ] || fail "a bad slug is refused as bad_slug"
+[ "$(acct 2 slug)" = bad ] && [ "$(acct 2 error)" = login_refused ] && [ "$(acct 2 retry_after)" = 12 ] || fail "auth maps to login_refused with retry_after"
+[ "$(acct 3 slug)" = broken ] && [ "$(acct 3 file)" = broken.json ] && [ "$(acct 3 state)" = refused ] \
+  && [ "$(acct 3 error)" = missing_client_id ] || fail "the broker's refusal cause is passed on"
+[ "$(acct 4 slug)" = home ] && [ "$(acct 4 unlock)" = manual ] && [ "$(acct 4 state)" = locked ] && [ "$(acct 4 error)" = null ] || fail "manual locked account"
+[ "$(acct 4 scope)" = collection:abc ] && [ "$(acct 4 mode)" = selfhosted ] || fail "scope and mode come from the instance file"
+[ "$(acct 5 slug)" = local ] && [ "$(acct 5 mode)" = local ] && [ "$(acct 5 scope)" = collection:c-agent ] \
+  && [ "$(acct 5 unlock)" = stored ] || fail "the local account from broker/local-account.json"
+[ "$(acct 6 slug)" = work ] && [ "$(acct 6 state)" = unlocked ] && [ "$(acct 6 unlock)" = stored ] && [ "$(acct 6 retry_after)" = null ] || fail "stored account unlocked"
 rm -f "$INST/Bad_File.json" "$INST/broken.json" "$INST/stray.env"
 for e in network:server_unreachable rate_limited:rate_limited unknown:unknown locked:null; do
   printf 'bad\tcloud\tfolder\terror\t%s\t0\t\n' "${e%%:*}" > "$STUB/accounts"
-  run status --json || fail "status --json $e"
-  [ "$(jfield 1 error)" = "${e#*:}" ] || fail "error_class ${e%%:*} mapping"
+  runj status --json || fail "status --json $e"
+  [ "$(acct 1 error)" = "${e#*:}" ] || fail "error_class ${e%%:*} mapping"
 done
 # A scope with quotes and non-ASCII stays valid JSON; an instance named local is refused beside the real one;
 # an instance without unlock is manual.
 inst esc '{"mode":"cloud","scope":"folder:Team \"2\" é"}'
 st_inst local cloud folder:Agent stored
 printf 'esc\tcloud\tfolder\tlocked\t-\t1\t\nlocal\tlocal\tcollection\tunlocked\t-\t1\t\n' > "$STUB/accounts"
-run status --json || fail "status --json with an escaped scope"
-js || fail "an escaped scope breaks the JSON"
-grep '"slug":"esc"' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["scope"]=="folder:Team \"2\" é" and d["unlock"]=="manual", d' \
+runj status --json || fail "status --json with an escaped scope"
+python3 -c 'import json,sys; d=[a for a in json.loads(sys.stdin.read())["accounts"] if a["slug"]=="esc"][0]; assert d["scope"]=="folder:Team \"2\" é" and d["unlock"]=="manual", d' < "$out" \
   || fail "the escaped scope or the default unlock"
 grep -q '"file":"local.json","slug":null,"state":"refused","error":"bad_slug"' "$out" || fail "an instance named local is refused"
 grep -q '"slug":"local","mode":"local"' "$out" || fail "the local account is listed beside a refused local.json"
@@ -622,39 +642,36 @@ rm -f "$INST/esc.json" "$INST/local.json"
 st_inst fresh cloud folder:Work stored
 printf 'work\tcloud\tfolder\tunlocked\t-\t1\t\n' > "$STUB/accounts"
 chmod 000 "$INST/home.json"
-run status --json || fail "status --json with an unreadable file and an unloaded file"
-js || fail "unreadable-file lines parse as JSON"
-[ "$(grep -c '^{' "$out")" = 6 ] || fail "one line per account plus the signer line despite an unreadable one"
+runj status --json || fail "status --json with an unreadable file and an unloaded file"
+[ "$(tail -1 "$out" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["accounts"]))')" = 5 ] || fail "one row per account despite an unreadable one"
 grep -q '"slug":"fresh".*"state":"offline","error":"not_loaded","retry_after":null' "$out" || fail "an instance the running broker has not loaded is not_loaded"
 grep -q '"file":"home.json","slug":"home","state":"refused","error":"bad_file"' "$out" || fail "an unreadable file is reported as bad_file"
 chmod 644 "$INST/home.json"
 rm -f "$INST/fresh.json"
 rm -f "$STUB/broker-running"
-run status --json || fail "status --json with the broker down exits 0"
-js || fail "broker-down lines parse as JSON"
-[ "$(wc -l < "$out" | tr -d ' ')" = 5 ] || fail "broker down: one line per account plus the signer line"
-[ "$(jfield 1 state)" = offline ] && [ "$(jfield 1 error)" = broker_down ] && [ "$(jfield 1 retry_after)" = null ] || fail "broker down fields"
+runj status --json || fail "status --json with the broker down exits 0"
+[ "$(tail -1 "$out" | python3 -c 'import json,sys; a=json.load(sys.stdin)["accounts"]; print(len(a), all(r["error"]=="broker_down" for r in a))')" = "4 True" ] \
+  || fail "broker down: every account carries broker_down"
+[ "$(acct 1 state)" = offline ] && [ "$(acct 1 error)" = broker_down ] && [ "$(acct 1 retry_after)" = null ] || fail "broker down fields"
 
 # --- status --json: the signer line ----------------------------------------------
 # The state comes from broker.cli signer; down with no broker, and for anything
 # but the four states the broker reports.
-grep -q '^{"signer":"down"}$' "$out" || fail "the signer is down with the broker down"
+[ "$(dfield signer)" = down ] || fail "the signer is down with the broker down"
 touch "$STUB/broker-running"
 printf 'work\tcloud\tfolder\tunlocked\t-\t1\t\n' > "$STUB/accounts"
 printf 'busy\n' > "$STUB/signer"
-run status --json || fail "status --json with a signer state"
-js || fail "the signer line parses as JSON"
-grep -q '^{"signer":"busy"}$' "$out" || fail "status --json does not carry the signer state"
-[ "$(tail -n 1 "$out")" = '{"signer":"busy"}' ] || fail "the signer line is not last"
+runj status --json || fail "status --json with a signer state"
+[ "$(dfield signer)" = busy ] || fail "status --json does not carry the signer state"
 printf 'sandbox_unavailable\n' > "$STUB/signer"
-run status --json || fail "status --json with sandbox_unavailable"
-grep -q '^{"signer":"sandbox_unavailable"}$' "$out" || fail "sandbox_unavailable is not passed on"
+runj status --json || fail "status --json with sandbox_unavailable"
+[ "$(dfield signer)" = sandbox_unavailable ] || fail "sandbox_unavailable is not passed on"
 printf 'nonsense\n' > "$STUB/signer"
-run status --json || fail "status --json with an unknown signer state"
-grep -q '^{"signer":"down"}$' "$out" || fail "an unknown signer state is not reported as down"
+runj status --json || fail "status --json with an unknown signer state"
+[ "$(dfield signer)" = down ] || fail "an unknown signer state is not reported as down"
 echo 1 > "$STUB/rc.signer"
-run status --json || fail "status --json with broker.cli signer failing"
-grep -q '^{"signer":"down"}$' "$out" || fail "a failing broker.cli signer is not down"
+runj status --json || fail "status --json with broker.cli signer failing"
+[ "$(dfield signer)" = down ] || fail "a failing broker.cli signer is not down"
 rm -f "$STUB/rc.signer" "$STUB/signer" "$STUB/broker-running"
 
 rm -rf "$INST"
@@ -667,7 +684,7 @@ mv "$INST" "$tmp/inst-kept2" 2>/dev/null || true
 mkdir -p "$INST"
 st_agent_file() { inst "$1" "{\"mode\":\"cloud\",\"scope\":\"folder:Agent\",\"unlock\":\"$2\"}"; }
 jj() { STACK_PYTHON=host "$vault" "$@" > "$out" 2> "$tmp/jerr"; }
-jerrcode() { local rc=0; printf '%s' "$1" | jj "${@:2}" || rc=$?; echo "$rc"; }
+jerrcode() { local rc=0; printf '%s' "$1" | jj "${@:2}" || rc=$?; json_ends "$rc"; echo "$rc"; }
 jline() { python3 -c "import json,sys; d=json.loads(sys.stdin.read()); print(d.get('$1'))" < "$out"; }
 st_agent_file man manual
 st_agent_file sto stored
@@ -704,12 +721,20 @@ echo 3 > "$STUB/rc.unlock"
 rm -f "$STUB/rc.unlock"
 for body in '{"synced":["a"],"busy":[]}' '{"synced":[],"reason":"busy"}' '{"synced":["a"],"reason":"recent"}' '{"synced":[],"busy":["b"]}'; do
   printf '%s\n' "$body" > "$STUB/sync.json"
-  rc=0; STACK_PYTHON=host "$vault" sync --json < /dev/null > "$out" 2> "$tmp/jerr" || rc=$?
-  [ "$rc" = 0 ] && [ "$(cat "$out")" = "$body" ] || fail "sync --json passes $body through"
+  rc=0; runj sync --json || rc=$?
+  want="$(printf '%s' "$body" | sed 's/^{/{"phase":"done",/')"
+  [ "$rc" = 0 ] && [ "$(cat "$out")" = "$want" ] || fail "sync --json puts $body in the done line"
 done
+echo 1 > "$STUB/rc.sync"
+rc=0; runj sync --json || rc=$?
+[ "$rc" = 4 ] && [ "$(dfield error)" = command_failed ] || fail "sync --json when the broker call fails"
+rm -f "$STUB/rc.sync"
+printf 'not json\n' > "$STUB/sync.json"
+rc=0; runj sync --json || rc=$?
+[ "$rc" = 4 ] && [ "$(dfield error)" = command_failed ] || fail "sync --json with a reply that is not JSON"
 rm -f "$STUB/broker-running"
-rc=0; STACK_PYTHON=host "$vault" sync --json < /dev/null > "$out" 2> "$tmp/jerr" || rc=$?
-[ "$rc" = 1 ] && [ ! -s "$out" ] && grep -q "not running" "$tmp/jerr" || fail "sync --json with the broker down"
+rc=0; runj sync --json || rc=$?
+[ "$rc" = 4 ] && [ "$(dfield error)" = broker_down ] && grep -q "not running" "$tmp/jerr" || fail "sync --json with the broker down"
 rm -rf "$INST"
 [ ! -d "$tmp/inst-kept2" ] || mv "$tmp/inst-kept2" "$INST"
 
@@ -719,8 +744,8 @@ mv "$INST" "$tmp/inst-kept3" 2>/dev/null || true
 mkdir -p "$INST"
 D="$BITWARDEN_HOST_DATA_DIR"
 # ja PAYLOAD SLUG [ARGS...]: add --json with PAYLOAD on stdin; prints the exit code.
-ja() { local rc=0; printf '%s' "$1" | STACK_PYTHON=host "$vault" add --slug "$2" --json "${@:3}" > "$out" 2> "$tmp/jerr" || rc=$?; echo "$rc"; }
-jr() { local rc=0; STACK_PYTHON=host "$vault" remove "$@" < /dev/null > "$out" 2> "$tmp/jerr" || rc=$?; echo "$rc"; }
+ja() { local rc=0; printf '%s' "$1" | STACK_PYTHON=host "$vault" add --slug "$2" --json "${@:3}" > "$out" 2> "$tmp/jerr" || rc=$?; json_ends "$rc"; echo "$rc"; }
+jr() { local rc=0; STACK_PYTHON=host "$vault" remove "$@" < /dev/null > "$out" 2> "$tmp/jerr" || rc=$?; json_ends "$rc"; echo "$rc"; }
 jlast() { tail -1 "$out" | python3 -c "import json,sys; v=json.load(sys.stdin).get('$1'); print('null' if v is None else v)"; }
 only_json() {
   python3 -c 'import json,sys
@@ -903,6 +928,19 @@ echo jp > "$STUB/bw-at-up"
 check_fail jp "$MANUAL" "$(printf 'jp\tcloud\tfolder\terror\tauth\t0\t')" login_refused
 rm -f "$STUB/bw-at-up"
 
+# A failure inside a captured helper (ensure_dirs runs in $(...)): one error
+# line, the right exit code, nothing left behind.
+rm -rf "$D/broker"
+: > "$D/broker"
+: > "$STUB/log"
+[ "$(ja "$MANUAL" jc)" = 4 ] && [ "$(jlast error)" = command_failed ] || fail "add --json with a failing captured helper"
+[ "$(grep -c '"phase":"error"' "$out")" = 1 ] || fail "a failure in a captured helper printed more than one error line"
+jlast message | grep -qF "exists and is not a folder" || fail "the captured helper's message reached the error line"
+gone jc "captured helper failure"
+[ "$(recreates)" = 0 ] || fail "a failed add --json restarted the broker"
+rm -f "$D/broker"
+mkdir -p "$D/broker"
+
 # bw/ the host cannot search (left by uid 10001): command_failed with the
 # chown, before anything is written or restarted.
 mkdir -p "$D/bw/jv"
@@ -1023,10 +1061,10 @@ rm -f "$BITWARDEN_HOST_DATA_DIR/broker/local-account.json"
 inst refused '{"mode":"cloud","unlock":"stored"}'
 inst nocause '{"mode":"cloud","unlock":"manual"}'
 printf 'refused\tcloud\tfolder\tunlocked\t-\t1\t\nrefused\tnocause.json: unreadable\t\n' > "$STUB/accounts"
-run status --json || fail "status --json with a slug named refused"
-grep -q '^{"slug":"refused","mode":"cloud","scope":"folder:Agent","unlock":"stored","state":"unlocked","error":null,"retry_after":null}$' "$out" \
+runj status --json || fail "status --json with a slug named refused"
+grep -qF '{"slug":"refused","mode":"cloud","scope":"folder:Agent","unlock":"stored","state":"unlocked","error":null,"retry_after":null}' "$out" \
   || fail "status --json reads the account named refused"
-grep -q '^{"file":"nocause.json","slug":"nocause","state":"refused","error":"bad_file"}$' "$out" \
+grep -qF '{"file":"nocause.json","slug":"nocause","state":"refused","error":"bad_file"}' "$out" \
   || fail "a refusal row with no cause is bad_file"
 rm -rf "$INST"
 mv "$tmp/inst-rows" "$INST" 2>/dev/null || mkdir -p "$INST"
