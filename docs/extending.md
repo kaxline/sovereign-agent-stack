@@ -386,7 +386,7 @@ give-ups leave `retryable` out; treat a missing key as retryable. When the
 task was filed by another task's worker, the creator task also gets a comment
 from `kanban-dispatcher` that names the task and its error.
 
-`HERMES_KANBAN_GUARDS=0` turns all of this off. The error text, payload fields
+`HERMES_KANBAN_GUARDS` set to `0`, `false`, `no` or `off` (any case) turns all of this off. The error text, payload fields
 and comment author stay stable across pin moves. Changes are additive.
 
 ### Changing a task's workspace
