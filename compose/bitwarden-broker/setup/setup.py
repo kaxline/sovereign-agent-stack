@@ -742,10 +742,11 @@ def local_main(argv: list[str]) -> int:
     parser.add_argument("--name")
     parser.add_argument("--rotate", action="store_true")
     args = parser.parse_args(argv)
+    out_dir = args.dir
     try:
         if args.command == "tls":
             import tls
-            tls_dir = args.dir or Path(LOCAL_DIR) / "tls"
+            tls_dir = out_dir = args.dir or Path(LOCAL_DIR) / "tls"
             ca_copy = args.ca_copy or Path(CA_COPY)
             try:
                 tls.make_local_tls(tls_dir, args.name or tls.LOCAL_NAME, rotate=args.rotate)
@@ -757,12 +758,13 @@ def local_main(argv: list[str]) -> int:
         else:
             if args.name or args.ca_copy:
                 raise SetupError("--name and --ca-copy apply to tls only.")
-            print(make_admin_token(args.dir or Path(LOCAL_DIR), rotate=args.rotate))
+            out_dir = args.dir or Path(LOCAL_DIR)
+            print(make_admin_token(out_dir, rotate=args.rotate))
     except SetupError as exc:
         print(exc)
         return EXIT_FAILED
     except OSError as exc:
-        print(f"Could not write the files in {args.dir} ({exc.strerror or 'error'}).")
+        print(f"Could not write the files in {out_dir} ({exc.strerror or 'error'}).")
         return EXIT_FAILED
     return 0
 

@@ -122,6 +122,10 @@ the stack under another app.
   `VIKUNJA_LOCAL_ENABLED` with profile `todo` and `VIKUNJA_MCP_ENABLED` with
   `todo-mcp`.
 
+- `bitwarden-setup admin-token` and `tls` without `--dir` name the directory
+  they wrote to (`/local`, or `/local/tls`) when a write fails, instead of
+  "None". Exit codes and other output are unchanged.
+
 ## v0.3.20 — 2026-12-03
 
 ### Upgrade steps

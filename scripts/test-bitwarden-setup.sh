@@ -822,6 +822,31 @@ with _tf.TemporaryDirectory() as ld:
     (ld / "state").write_text("STEP=invited\n")
     mod.mark_role_done(ld)
     check((ld / "state").read_text().splitlines() == ["STEP=invited"], "mark_role_done moved STEP forward early")
+    # admin-token without --dir names the default directory when the write fails, not "None".
+    # A stub argon2 stands in when the host has none; the write fails before any hashing.
+    import contextlib, io, types
+    stubs = {}
+    if importlib.util.find_spec("argon2") is None:
+        a2, a2x = types.ModuleType("argon2"), types.ModuleType("argon2.exceptions")
+        a2.PasswordHasher = lambda **kw: types.SimpleNamespace(hash=lambda s: "stub")
+        a2.Type = types.SimpleNamespace(ID=2)
+        a2x.InvalidHash = a2x.VerificationError = type("StubError", (Exception,), {})
+        stubs = {"argon2": a2, "argon2.exceptions": a2x}
+        sys.modules.update(stubs)
+    blocker = ld / "not-a-dir"
+    blocker.write_text("")
+    saved_local_dir, mod.LOCAL_DIR = mod.LOCAL_DIR, str(blocker / "local")
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = mod.local_main(["admin-token"])
+    finally:
+        mod.LOCAL_DIR = saved_local_dir
+        for name in stubs:
+            sys.modules.pop(name, None)
+    out = buf.getvalue()
+    check(rc == mod.EXIT_FAILED and f"Could not write the files in {blocker / 'local'} (" in out,
+          f"admin-token without --dir: exit {rc}, output {out!r}")
 ip_items = [{"uris": [{"uri": "https://10.0.0.1/", "match": None}]},
             {"uris": [{"uri": "https://192.168.0.1/", "match": None}]}]
 check(len(mod.match_items(ip_items, "10.0.0.1")) == 1, "ip: exact IP did not match")
