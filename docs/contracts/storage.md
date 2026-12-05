@@ -27,8 +27,10 @@ changes only the host side:
 | `<data root>/rag_storage/` | LightRAG `/app/data/rag_storage` | LightRAG vector and key-value storage |
 | `<data root>/corpora/` | (host scripts only) | corpus registry, `registry.json` |
 | `<data root>/addons/<short id>/` | per add-on, see below | add-on store directories |
+| `<data root>/web-browser/secrets/` | `web-browser` `/run/secrets` (ro); one token file each to the Hermes bootstraps and the Bitwarden broker | the `web-browser` service's client tokens (`agent`, `credentials`, `viewer`) |
+| `<data root>/coding-roots/<id>/` | the container path the client named, on the terminal backend and `opencode` (`docker-compose.override.yml`) | synced coding roots, written by `scripts/coding-root.sh` |
 
-These subdirectories, without `addons/`, are the ones `make data-dir-migrate` copies. It also leaves `web-browser/` and `coding-roots/` in place and names what it left.
+These subdirectories, without `addons/`, `web-browser/` and `coding-roots/`, are the ones `make data-dir-migrate` copies. It leaves those three in place and names what it left.
 [User data directory](../data-dir.md) has the commands.
 
 Some data stays outside the data root:
@@ -40,12 +42,19 @@ Some data stays outside the data root:
 | `DB_BACKUP_DIR` | `./data/db-backups` | `make db-backup` output |
 | `TWENTY_DATA_DIR` | `./data/twenty` | Twenty's own Postgres (`db/`) and file storage (`storage/`) |
 | `ACTUAL_DATA_DIR` | `./data/actual/server` | Actual Budget server data |
+| `VIKUNJA_FILES_DIR` | `./data/vikunja/files` | task attachments of the bundled Vikunja |
+| `MAIL_INDEX_DIR` | `./data/mail` | the local mail index, mounted read-only into `mail-mcp` |
+| `MAIL_DRAFTS_DIR` | `./data/mail-drafts` | drafts the agent queues through `mail-drafts-mcp`, which `scripts/mail-drafts.py` saves to Mail on the host |
+| `MESSAGES_INDEX_DIR` | `./data/messages` | the Messages index, mounted read-only into `messages-mcp` |
+| `MESSAGES_EVENTS_DIR` | `./data/messages-events` | the Messages watcher's outbox of new-message events |
 | `BITWARDEN_HOST_DATA_DIR` | `./data/addons/bitwarden` | the Bitwarden add-on's `secrets/`, `bw/`, `broker/` and `broker-api/` |
 | `SIGNAL_CLI_DATA_DIR` | set by the user | Signal session store; see [Signal](../signal.md) |
 
 Named Docker volumes hold the rest: `neo4j_data` and `neo4j_logs`, `n8n_storage` (n8n's SQLite
 database), `opencode_config` and `opencode_data`, `search_gate_data`, `gptr_outputs`,
-`valkey_data`, `ollama_data`, the email add-on's `email_index` and `email_drafts`, and caches.
+`valkey_data`, `ollama_data`, the email add-on's `email_index` and `email_drafts`,
+`web_browser_profile` (the `web-browser` service's Chromium profile), `bitwarden_signin` (the
+sign-in signer's socket, shared with the Bitwarden broker), and caches.
 
 ### Add-on store
 
@@ -134,6 +143,6 @@ alone.
 | Store | Used by |
 |---|---|
 | Data root files | Hermes and `hermes-worker` (projects, voice, memory), Hermes WebUI, LightRAG, n8n, GPT Researcher |
-| Add-on store | each add-on's services through their mounts; the Hermes bootstraps read Twenty's and Actual's |
+| Add-on store | each add-on's services through their mounts; the Hermes bootstraps read Twenty's, CalDAV's and Vikunja's stores, and Actual's `instances/` without `secrets/` |
 | Shared Postgres | Hermes through the SQL MCP sidecars, Vikunja (`todo` profile), integrations with a schema |
 | Neo4j | LightRAG; n8n has `NEO4J_HTTP_URL=http://neo4j:7474` in its environment |
