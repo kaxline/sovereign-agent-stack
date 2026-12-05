@@ -167,7 +167,7 @@ cmd_use() {
 
 cmd_ingest() {
   local slug="${1:-}"
-  local active port key resp track_id status
+  local active port key
   require_rag_profile
   refuse_backend_workspace_overrides
   active="$(env_get WORKSPACE)"
@@ -186,37 +186,10 @@ cmd_ingest() {
   [[ -n "$key" ]] || die "LIGHTRAG_API_KEY is unset"
 
   log "Scanning ${DATA_ROOT}/inputs/${slug}/ via LightRAG"
-  resp="$(curl -sf -X POST -H "X-API-Key: ${key}" "http://127.0.0.1:${port}/documents/scan" || true)"
-  if [[ -z "$resp" ]]; then
-    die "Scan request failed (is LightRAG up? try: make corpus-use SLUG=${slug})"
-  fi
-  log "Scan response: ${resp}"
-
-  track_id="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("track_id") or d.get("tracking_id") or "")' "$resp" 2>/dev/null || true)"
-  if [[ -z "$track_id" ]]; then
-    log "No track_id in response — assuming scan accepted; check LightRAG UI / pipeline status"
-    return 0
-  fi
-
-  log "Polling track_status/${track_id}"
-  for _ in $(seq 1 180); do
-    status="$(curl -sf -H "X-API-Key: ${key}" "http://127.0.0.1:${port}/documents/track_status/${track_id}" 2>/dev/null || true)"
-    if [[ -z "$status" ]]; then
-      sleep 2
-      continue
-    fi
-    local rc=0
-    python3 "${ROOT}/scripts/lib/lightrag_client.py" verdict "$status" || rc=$?
-    if [[ $rc -eq 0 ]]; then
-      log "Ingest finished for track ${track_id}"
-      return 0
-    fi
-    if [[ $rc -eq 2 ]]; then
-      die "Ingest failed for track ${track_id}"
-    fi
-    sleep 2
-  done
-  die "Timed out waiting for ingest track ${track_id}"
+  local result
+  result="$(python3 "${ROOT}/scripts/lib/lightrag_client.py" ingest --port "$port" --key "$key")" \
+    || die "Ingest did not finish (is LightRAG up? try: make corpus-use SLUG=${slug})"
+  log "Ingest finished: ${result}"
 }
 
 cmd_destroy() {

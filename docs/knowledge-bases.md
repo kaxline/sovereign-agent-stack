@@ -55,7 +55,7 @@ Neo4j stays shared. LightRAG isolates workspaces with a per-slug node label plus
 | `make corpus-create SLUG=…` | Create dirs + registry; seed `getting-started.md`; **no** switch |
 | `make corpus-use SLUG=…` | Set hot `WORKSPACE`; recreate `lightrag` + `lightrag-mcp`; recreate `hermes` only when the slug changes |
 | `make corpus-list` | List corpora; `*` marks active |
-| `make corpus-ingest` | `POST /documents/scan` for the **active** corpus (optional `SLUG=` must match active) |
+| `make corpus-ingest` | `POST /documents/scan` for the **active** corpus (optional `SLUG=` must match active), then waits up to 30 minutes until the scan finishes and its documents are processed; prints progress per document status, and "no new files" when the scan found none |
 | `make corpus-destroy SLUG=…` | Delete dirs + Neo4j label nodes + registry row; **refuses** if active |
 
 Existing installs: the first `list`/`create` **backfills** the current `WORKSPACE` into the registry if `$ASSISTANT_DATA_ROOT/inputs/<WORKSPACE>/` already exists.

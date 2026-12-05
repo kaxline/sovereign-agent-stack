@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """scripts/lib/lightrag_client.py against a fake LightRAG on 127.0.0.1.
 
-Covers track_verdict and its CLI exit codes, and the kb-eval fixture's
-status, insert (fresh, reused, leftover cleanup, failed track) and delete
-(busy retry, already gone), including the X-API-Key header.
+Covers track_verdict, ingest (scan and wait, on v1.5 and older track
+replies), and the kb-eval fixture's status, insert (fresh, reused, leftover
+cleanup, failed track) and delete (busy retry, already gone), including the X-API-Key header and paging
+through POST /documents/paginated (GET /documents answers 405, as in v1.5).
 """
 
 from __future__ import annotations
@@ -34,8 +35,12 @@ class Fake:
     """The fake server's documents and what it answers next."""
     docs: dict[str, dict] = {}
     calls: list[str] = []
+    pages: list[int] = []  # pages asked of /documents/paginated
     ingest_status = "processed"  # status a newly inserted document gets
-    track_reply: dict = {"status": "running"}
+    track_reply: dict | list = {"status": "running"}  # a list answers in turn, then repeats its last
+    scan_start: dict = {"status": "scanning_started", "track_id": "scan_1"}
+    scan_status: list | None = None  # replies to /documents/scan/status; None answers 404
+    busy = False  # pipeline_status busy
     busy_deletes = 0  # delete_document answers busy this many times first
     seq = 0
 
@@ -43,9 +48,20 @@ class Fake:
     def reset(cls) -> None:
         cls.docs = {}
         cls.calls = []
+        cls.pages = []
         cls.ingest_status = "processed"
         cls.track_reply = {"status": "running"}
+        cls.scan_start = {"status": "scanning_started", "track_id": "scan_1"}
+        cls.scan_status = None
+        cls.busy = False
         cls.busy_deletes = 0
+
+
+def answer(reply):
+    """reply itself, or a list's next item (its last once used up)."""
+    if isinstance(reply, list):
+        return reply.pop(0) if len(reply) > 1 else reply[0]
+    return reply
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -74,14 +90,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         if self.path == "/documents":
-            groups: dict[str, list] = {}
-            for doc in Fake.docs.values():
-                groups.setdefault(doc["status"], []).append(doc)
-            self._json(200, {"statuses": groups})
+            self._json(405, {"detail": "Method Not Allowed"})  # gone in v1.5
         elif self.path == "/documents/pipeline_status":
-            self._json(200, {"busy": False})
+            self._json(200, {"busy": Fake.busy})
         elif self.path.startswith("/documents/track_status/"):
-            self._json(200, Fake.track_reply)
+            self._json(200, answer(Fake.track_reply))
+        elif self.path.startswith("/documents/scan/status/") and Fake.scan_status is not None:
+            self._json(200, answer(Fake.scan_status))
         else:
             self._json(404, {"detail": "not found"})
 
@@ -89,6 +104,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         body = self._body()
+        if self.path == "/documents/scan":
+            self._json(200, Fake.scan_start)
+            return
+        if self.path == "/documents/paginated":
+            docs = list(Fake.docs.values())
+            size, page = body["page_size"], body["page"]
+            Fake.pages.append(page)
+            self._json(200, {
+                "documents": docs[(page - 1) * size:page * size],
+                "pagination": {"page": page, "has_next": page * size < len(docs)},
+            })
+            return
         if self.path != "/documents/text":
             self._json(404, {"detail": "not found"})
             return
@@ -167,17 +194,102 @@ for payload, want in cases:
     got = lc.track_verdict(payload)
     c.expect(got == want, f"track_verdict({payload}) = {got}, want {want}")
 
-for raw, code, out in [
-    ('{"status": "completed"}', 0, "status=completed"),
-    ('{"status": "processing"}', 1, "status=processing"),
-    ('{"status": "failed"}', 2, "status=failed"),
-    ("<html>", 1, "<html>"),
+# --- ingest (scan and wait) ---------------------------------------------------
+
+def docs(*states: str) -> dict:
+    """A v1.5 track_status reply holding documents in these states."""
+    return {
+        "track_id": "scan_1",
+        "documents": [{"status": st, "track_id": "scan_1", "error_msg": None} for st in states],
+        "total_count": len(states),
+        "status_summary": {f"DocStatus.{st.upper()}": 1 for st in states},
+    }
+
+
+def scan(timeout: int = 5) -> tuple[lc.Scan, list[str]]:
+    lines: list[str] = []
+    sc = lc.Scan(lc.Client(PORT, KEY), timeout=timeout, out=lines.append)
+    sc.pause = 0.01
+    return sc, lines
+
+
+c.expect(lc.doc_counts(docs("processed", "processing", "processed")) == {"processed": 2, "processing": 1},
+         "doc_counts should count documents by status")
+
+# v1.5: the scan job runs, its document is processed, then the job completes.
+Fake.reset()
+Fake.scan_status = [{"status": "running"}, {"status": "running"}, {"status": "completed"}]
+Fake.track_reply = [docs(), docs("processing"), docs("processed")]
+sc, lines = scan()
+got = sc.run()
+c.expect(got == "1 document processed", f"v1.5 ingest summary: {got!r}")
+c.expect(lines == ["  track scan_1", "  scan=running no documents yet", "  scan=running processing=1",
+                   "  scan=completed processed=1"], f"v1.5 progress lines: {lines}")
+
+# v1.5: a scan with no new files completes with an empty track.
+Fake.reset()
+Fake.scan_status = [{"status": "running"}, {"status": "completed"}]
+Fake.track_reply = docs()
+got = scan()[0].run()
+c.expect(got == "no new files", f"empty v1.5 scan: {got!r}")
+
+# v1.5: the job completes before its documents finish; wait for them.
+Fake.reset()
+Fake.scan_status = {"status": "completed"}
+Fake.track_reply = [docs("processing", "processed"), docs("processed", "processed")]
+got = scan()[0].run()
+c.expect(got == "2 documents processed", f"documents still processing after completion: {got!r}")
+
+# A failed document or a failed scan job fails the ingest.
+for label, scan_status, track in [
+    ("failed document", {"status": "running"}, docs("processed", "failed")),
+    ("abandoned job", {"status": "abandoned", "message": "owner died"}, docs()),
 ]:
-    r = cli("verdict", raw)
-    c.expect(r.returncode == code, f"verdict {raw}: exit {r.returncode}, want {code}")
-    c.expect(out in r.stdout, f"verdict {raw}: stdout {r.stdout!r} lacks {out!r}")
-r = cli("verdict", '{"status": "failed"}')
-c.expect('"failed"' in r.stderr, f"failed verdict should echo the reply on stderr: {r.stderr!r}")
+    Fake.reset()
+    Fake.scan_status = scan_status
+    Fake.track_reply = track
+    try:
+        scan()[0].run()
+        c.fail(f"{label} should fail the ingest")
+    except lc.LightRAGError as e:
+        c.expect("failed" in str(e) or "abandoned" in str(e), f"{label} message: {e}")
+
+# LightRAG refuses the scan while busy.
+Fake.reset()
+Fake.scan_start = {"status": "scanning_skipped_pipeline_busy", "message": "pipeline busy", "track_id": "scan_1"}
+try:
+    scan()[0].run()
+    c.fail("a skipped scan should fail")
+except lc.LightRAGError as e:
+    c.expect("busy" in str(e), f"skipped scan message: {e}")
+
+# Before v1.5 (no /scan/status): an empty track counts as no new files only once
+# the pipeline is idle, and a track whose documents are all done finishes.
+Fake.reset()
+Fake.track_reply = docs()
+Fake.busy = True
+try:
+    scan(timeout=1)[0].run()
+    c.fail("an empty track should keep waiting while the pipeline is busy")
+except lc.LightRAGError as e:
+    c.expect("timed out" in str(e), f"busy empty track: {e}")
+Fake.busy = False
+got = scan()[0].run()
+c.expect(got == "no new files", f"pre-1.5 empty idle track: {got!r}")
+Fake.track_reply = [docs("processing"), docs("processed")]
+got = scan()[0].run()
+c.expect(got == "1 document processed", f"pre-1.5 processed track: {got!r}")
+
+# Through the CLI: progress on stderr, the summary alone on stdout.
+Fake.reset()
+Fake.scan_status = {"status": "completed"}
+Fake.track_reply = docs("processed")
+r = cli("ingest", "--port", str(PORT), "--key", KEY, "--timeout", "5")
+c.expect(r.returncode == 0 and r.stdout == "1 document processed\n", f"ingest CLI stdout: {r.returncode} {r.stdout!r}")
+c.expect("scan=completed processed=1" in r.stderr, f"ingest CLI progress: {r.stderr!r}")
+Fake.scan_status = {"status": "failed", "message": "boom"}
+r = cli("ingest", "--port", str(PORT), "--key", KEY, "--timeout", "5")
+c.expect(r.returncode == 1 and "boom" in r.stderr, f"failed ingest CLI: {r.returncode} {r.stderr!r}")
 
 
 # --- fixture through the CLI ------------------------------------------------
@@ -259,6 +371,15 @@ try:
     c.fail("delete should give up after eight busy answers")
 except lc.LightRAGError as e:
     c.expect("stayed busy" in str(e), f"busy message: {e}")
+
+# The document list is read across every page.
+Fake.reset()
+for i in range(lc.PAGE_SIZE + 5):
+    Fake.docs[f"n{i}"] = {"id": f"n{i}", "file_path": f"notes-{i}.md", "status": "processed"}
+Fake.docs["mine"] = {"id": "mine", "file_path": FILE_SOURCE, "status": "processed"}
+st = fixture().status()
+c.expect([d["id"] for d in st["docs"]] == ["mine"], f"second page not read: {st}")
+c.expect(Fake.pages == [1, 2], f"pages asked: {Fake.pages}")
 
 # Only documents named for the fixture count.
 Fake.reset()
