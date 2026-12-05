@@ -32,6 +32,13 @@ the stack under another app.
 
 ### Changes
 
+- `messages_search` with `unread_only` counts only unread messages from other
+  people, as `messages_status` and `messages_chats` do; before, unread event
+  and unsent rows raised its `total` above `messages_status`'s `unread`.
+- `messages_chats` and `messages_search` answer a negative `offset` with
+  `{"error": "offset must be a non-negative integer"}`. Before,
+  `messages_chats` returned chats from the end of the list and
+  `messages_search` treated it as 0.
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
   stdin takes `ro`, and `rw` for `write`; they are stored as
