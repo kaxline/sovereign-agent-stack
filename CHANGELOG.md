@@ -50,6 +50,8 @@ output needs these changes:
   `reason` when set) in place of the broker's bare object, and
   `requests --json` prints `{"phase":"done","pending":[...],"recent":[...]}`.
   `prepare --json` ends with `{"phase":"done"}`; it printed nothing.
+  `todo.sh prepare --json` and `migrate --json` end with
+  `{"phase":"done"}` too.
 - `crm.sh key create|revoke|list` and `todo.sh key create|revoke|list` take
   `--json`. `create --json` prints `{"phase":"done","id","token"}` (was
   `{"id","token"}`); without `--json` it prints the token alone on stdout.
@@ -62,7 +64,8 @@ output needs these changes:
   `{"phase":"error","error","step","message","logTail"}`: `step` is the setup
   step that failed, or `null`; `logTail` is an array, empty where the script
   keeps no log. Key command errors used the `{"error","message"}` shape on
-  stdout and now use this one.
+  stdout and now use this one. A message is cut at 500 bytes, a tab in it
+  becomes a space and other control characters are dropped.
 - `setup` lines in `crm.sh` and `todo.sh` carry `step`. `todo.sh init --json`
   now prints setup lines (steps `migrate`, `account`, `tokens`, `store`,
   `proxy`) before its done line; `todo.sh connect` steps are
@@ -83,19 +86,34 @@ output needs these changes:
   usage errors. `coding-root.sh` `owner_mismatch`, `backup.sh`
   `stack_running` and `sessions.sh` `hermes_not_running` exit 4, not 1.
 - Unknown commands and options under `--json` print a `bad_input` error line
-  and exit 2 in `crm.sh`, `todo.sh` and `vault.sh`. `vault.sh` rejects
-  `--json` on commands that don't support it (`init`, `open`, `backup`,
-  `restore`, `up-hook`, `pre-up`, `api-token`, `reload-plugins`, help) with
-  `bad_input`, exit 2.
+  and exit 2 in `budget.sh`, `crm.sh`, `todo.sh` and `vault.sh`, wherever
+  `--json` sits in the arguments. Each script rejects `--json` on commands
+  that print no done line with `bad_input`, exit 2: `vault.sh` on `init`,
+  `open`, `backup`, `restore`, `up-hook`, `pre-up`, `api-token`,
+  `reload-plugins` and help; `budget.sh` on `open`, `ensure`, `connect-cli`,
+  `disconnect-cli` and help; `crm.sh` on `add`, `remove`, `access`, `open`,
+  `login-link`, `mode`, `ensure`, `grant-admin` and help; `todo.sh` on `open`
+  and `ensure`. An option given without its value is `bad_input` in `crm.sh`,
+  `todo.sh` and `vault.sh`.
+- Without `--json`, a usage error (unknown command or option, no command) exits
+  2 in all four scripts; `vault.sh` and `budget.sh` exited 1, and `todo.sh`
+  with no command exited 0.
 - Human-mode progress moved from stdout to stderr in the four scripts: `[crm]`,
   `[todo]`, `[vault]` and `[budget]` log lines, the `Connected` and
   `Disconnected` lines of `budget.sh` and `crm.sh`, and twenty_admin.py's
   progress lines under `crm.sh`. Warnings read `[PREFIX] warning: text`, and
   failures print `[PREFIX] ERROR: text`. Results (a token, a URL from `open`,
-  `sync` and `requests` text) stay on stdout. A tab in a message becomes a
-  space, and messages are cut at 500 bytes.
+  `sync` and `requests` text) stay on stdout.
 
 ### Changes
+
+- `setup.sh` writes `FLAG=0` for add-on flags that are absent from `.env`,
+  from the manifests: `ACTUAL_HOST_PORTS_ENABLED`, `BITWARDEN_ENABLED`,
+  `BITWARDEN_LOCAL_ENABLED`, `DETECTOR_ENABLED`, `DETECTOR_AGENT_ENABLED`,
+  `EMAIL_ENABLED` and `EMAIL_DRAFTS_ENABLED` were not written before. If you
+  added one of those profiles to `COMPOSE_PROFILES` by hand,
+  `sync-profiles.sh` now warns that the profile is in `COMPOSE_PROFILES` but
+  its flag is not 1. It removes nothing.
 
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).

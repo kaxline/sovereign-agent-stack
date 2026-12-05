@@ -1114,20 +1114,23 @@ result.
 20 lines of the failing step's output. `rolledBack` appears when `enable`
 restored the flags. `target` names the service, volume or path when the
 failure has one. Every line is valid JSON: control characters other than tab
-are dropped, a tab becomes a space, and a log line is cut to 500 characters.
+are dropped, a tab becomes a space, and a message is cut to 500 bytes.
 
 #### Rules for every host script
 
-Every host script with `--json` (`env.sh`, `backup.sh`, `sessions.sh`,
-`credentials.sh`, `coding-root.sh`, `budget.sh`, `crm.sh`, `todo.sh`,
-`vault.sh`) follows the rules below, as does `addon.sh`. An add-on's doc page links
+Every host script with `--json` (`env.sh`, `backup.sh`, `upgrade.sh`,
+`sessions.sh`, `credentials.sh`, `coding-root.sh`, `budget.sh`, `crm.sh`,
+`todo.sh`, `vault.sh`) follows the rules below, as does `addon.sh`. An add-on's doc page links
 here instead of restating these rules. `scripts/lib/json-lines.sh` implements them.
 
 Streams. stdout carries only the result. With `--json` that is JSON lines;
 without it, the plain result or nothing. Progress and log text go to stderr as
-`[<prefix>] text`, where the prefix is the script's name without `.sh`, for example `[budget]`
-(`addon.sh` prints bare `error:` lines, as above). A failure without `--json`
-prints `[<prefix>] ERROR: text` on stderr and nothing on stdout.
+`[<prefix>] text`, where the prefix is the script's name without `.sh`, for example `[budget]`.
+`budget.sh`, `crm.sh`, `todo.sh` and `vault.sh` set a prefix. `env.sh`,
+`backup.sh`, `upgrade.sh`, `sessions.sh`, `credentials.sh`, `coding-root.sh`
+and `addon.sh` set none and print a bare `error: text` line on a failure. A
+failure without `--json` prints `[<prefix>] ERROR: text` (or `error: text`) on
+stderr and nothing on stdout.
 
 Lines. Progress is `{"phase":"setup","step":S,"status":"running"|"done"}`,
 with more members when a step has something to report. The run ends with
@@ -1159,7 +1162,7 @@ name exits 4.
 | `compose_failed` | 1 | A `docker compose` call failed (pull, start, stop, recreate, delete, a bootstrap) |
 | `busy` | 1 | Another change holds the lock |
 | `command_failed` | 4 | A hook, `vault.sh reload-plugins` or `addon_cli.py` failed, the run was signalled, or the script exited unexpectedly (`enable` rolls back first). `addon.sh` exits 1 instead when the data root is invalid |
-| an add-on's own name | 4 | A hook's name, for example `login_refused` (see [Hooks](#hooks)). Every other name not listed above, such as `owner_mismatch`, `stack_running` or `hermes_not_running`, exits 4 too |
+| an add-on's own name | 4 | A hook's name, for example `encryption_password` (see [Hooks](#hooks)). Every other name not listed above, such as `owner_mismatch`, `stack_running` or `hermes_not_running`, exits 4 too |
 
 ### Lock and rollback
 
