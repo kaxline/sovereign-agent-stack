@@ -2480,6 +2480,36 @@ with tempfile.TemporaryDirectory() as tmp:
     check("removing an Actual endpoint deletes its file and credentials",
           not (st / "instances" / "shared-b.json").exists() and not list((st / "secrets").glob("shared-b.*")))
 
+# sync-profiles.sh --addon-table (read by setup.sh and doctor.sh) lists the same
+# flag rows the manifests declare: builtin first, then its gates.
+def manifest_flag_rows() -> list[str]:
+    rows = []
+    # The shell glob sorts whole path strings, Path sorts by component.
+    for path in sorted((ROOT / "addons").glob("*/addon.json"), key=str):
+        m = json.loads(path.read_text())
+        for b in [m["builtin"], *m.get("gates", [])]:
+            rows.append(f"{b['flag']} {b['profile']} {1 if b['seed'] else 0}")
+    return rows
+
+
+def test_addon_table_matches_manifests() -> None:
+    r = subprocess.run(["bash", str(ROOT / "scripts" / "sync-profiles.sh"), "--addon-table"],
+                       capture_output=True, text=True, cwd=ROOT)
+    check("sync-profiles.sh --addon-table lists the manifests' flag rows",
+          r.returncode == 0 and r.stdout.splitlines() == manifest_flag_rows(),
+          f"exit {r.returncode}: {r.stderr.strip()[:200]}")
+
+
+def test_env_example_lists_addon_flags() -> None:
+    text = (ROOT / ".env.example").read_text()
+    missing = [row.split()[0] for row in manifest_flag_rows()
+               if not re.search(rf"^#? ?{re.escape(row.split()[0])}=", text, re.M)]
+    check(".env.example has a line for every add-on flag", not missing, ", ".join(missing))
+
+
+test_addon_table_matches_manifests()
+test_env_example_lists_addon_flags()
+
 if failures:
     print(f"{failures} failed")
     sys.exit(1)

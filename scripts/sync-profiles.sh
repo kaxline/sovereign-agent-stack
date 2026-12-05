@@ -6,6 +6,7 @@
 #   scripts/sync-profiles.sh          sync, printing what changed
 #   scripts/sync-profiles.sh --list   print each service's flag and state
 #   scripts/sync-profiles.sh --table  print the flag, profile and seed table
+#   scripts/sync-profiles.sh --addon-table  print only the add-on rows of that table
 #
 # A flag set to 1 adds its profile. A flag set to 0 removes the profile only if
 # this script added or adopted it, which it records in COMPOSE_PROFILES_MANAGED.
@@ -115,6 +116,11 @@ dup="$(printf '%s\n' "$SERVICES" | cut -d' ' -f1 | sort | uniq -d | paste -sd, -
 
 if [[ "${1:-}" == "--table" ]]; then
   printf '%s\n' "$SERVICES"
+  exit 0
+fi
+
+if [[ "${1:-}" == "--addon-table" ]]; then
+  printf '%s\n' "$ADDON_ROWS"
   exit 0
 fi
 
