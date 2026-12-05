@@ -19,3 +19,26 @@ one JSON-RPC message per text frame; sessions are routed by `sessionId` in the b
 
 Drafts implemented early under `_io.github.kaxline.stack/` names are listed in `schema/stack.json`
 as they land, each with the RFD it mirrors.
+
+## Stack extensions
+
+`schema/stack.json` describes the extensions the gateway sends and accepts: the
+`_io.github.kaxline.stack/tool.generating` notification, the error `data` object, and the
+`_meta["io.github.kaxline.stack"]` objects on session setup params and responses, prompt
+responses and `session/list` rows. Only `tool.generating` is listed in `x-methods`, so it is the
+only one `client_gateway/validate.py` checks, and only the test client checks it (the gateway
+validates incoming request params, and only when `CLIENT_GATEWAY_VALIDATE=1`, which is off in
+production). The other definitions are documentation only.
+
+## session/list
+
+`session/list` returns one page of the identity's sessions with no `nextCursor`. The gateway does
+not read the request's `cwd` or `cursor`, so every call returns the same list whatever they say.
+It asks Hermes for 200 sessions and then drops every row whose stored source is not empty or
+`"boundary"`, so the reply can hold fewer than 200 sessions while more exist, and a client cannot
+page to them.
+
+The source comes from `_meta["io.github.kaxline.stack"].source` on `session/new` (default
+`"boundary"`). A session created with any other source is never listed but still loads and resumes
+by `sessionId`. Resume always sends Hermes the source `"boundary"`, whatever the session was
+created with.

@@ -1,16 +1,29 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "io.github.kaxline.stack ACP extensions",
-  "description": "Methods are _io.github.kaxline.stack/<name>; _meta keys sit under \"io.github.kaxline.stack\". Definitions share one namespace with schema/acp-v1.json, so they may $ref ACP definitions by name. x-methods maps each extension method to its params and result definitions.",
-  "x-methods": {},
+  "description": "Methods are _io.github.kaxline.stack/<name>; _meta keys sit under \"io.github.kaxline.stack\". Definitions share one namespace with schema/acp-v1.json, so they may $ref ACP definitions by name. x-methods maps each extension method to its params and result definitions; client_gateway/validate.py checks those methods' frames. The gateway validates incoming request params only when CLIENT_GATEWAY_VALIDATE=1, which defaults to off and is off in production; the test client validates every frame it receives. The other definitions (StackErrorData and the Stack*Meta objects) are documentation only: no method references them, so nothing validates them.",
+  "x-methods": {
+    "_io.github.kaxline.stack/tool.generating": {"params": "StackToolGeneratingNotification"}
+  },
   "$defs": {
+    "StackToolGeneratingNotification": {
+      "description": "Notification sent while the model is still writing a tool call's arguments, before its tool_call update. Not sent for a turn the client cancelled.",
+      "type": "object",
+      "properties": {
+        "sessionId": {"type": "string"},
+        "name": {"type": ["string", "null"], "description": "The tool's name, null when Hermes sends none."}
+      },
+      "required": ["sessionId", "name"]
+    },
     "StackErrorData": {
       "description": "data[\"io.github.kaxline.stack\"] on every gateway error.",
       "type": "object",
       "properties": {
         "reason": {"type": "string"},
-        "runtime_code": {"type": "integer", "description": "The runtime's own code, only with reason runtime_error."},
-        "details": {"type": "array", "items": {"type": "string"}}
+        "runtime_code": {"type": "integer", "description": "The runtime's own code, only with reason runtime_error or runtime_busy."},
+        "details": {"type": "array", "items": {"type": "string"}, "description": "Up to five schema errors, only with reason invalid_params."},
+        "failureReason": {"type": ["string", "null"], "description": "Hermes' failure reason, only with reason turn_failed when the turn ended with status error."},
+        "type": {"type": "string", "description": "The exception class name, only with reason internal_error."}
       },
       "required": ["reason"]
     },
@@ -19,8 +32,39 @@
       "type": "object",
       "properties": {
         "historyBudget": {"type": "integer", "minimum": 0},
-        "omitMessages": {"type": "boolean"},
-        "source": {"type": "string"}
+        "omitMessages": {"type": "boolean", "description": "session/load only: skip the history replay."},
+        "source": {"type": "string", "description": "session/new only. Stored as the Hermes session's source (default \"boundary\"). session/list returns only sessions whose source is empty or \"boundary\", so a session created with any other source is hidden from session/list but still loads by id."},
+        "title": {"type": "string", "description": "session/new only: the session's initial title."}
+      }
+    },
+    "StackSessionSetupResponseMeta": {
+      "description": "_meta[\"io.github.kaxline.stack\"] on session/new, session/load and session/resume responses. Each key is present only when it applies.",
+      "type": "object",
+      "properties": {
+        "mcpServers": {"$ref": "#/$defs/StackMcpServersMeta"},
+        "cwd": {
+          "description": "session/new only, when cwd is set and is not \"/\": whether Hermes applied it.",
+          "type": "object",
+          "properties": {"applied": {"type": "boolean"}, "reason": {"type": "string", "description": "The error reason, only when applied is false."}},
+          "required": ["applied"]
+        },
+        "messagesOmitted": {"type": "boolean", "description": "session/load and session/resume: true when Hermes left the stored messages out of its reply."}
+      }
+    },
+    "StackPromptResponseMeta": {
+      "description": "_meta[\"io.github.kaxline.stack\"] on session/prompt responses. Each key is present only when it applies.",
+      "type": "object",
+      "properties": {
+        "queued": {"const": true, "description": "The prompt waited behind another turn in the same session."},
+        "usage": {"type": "object", "description": "Hermes' usage object from message.complete, passed through unchanged (snake_case keys such as input, output, context_used, context_max)."}
+      }
+    },
+    "StackSessionInfoMeta": {
+      "description": "_meta[\"io.github.kaxline.stack\"] on each session/list row. Each key is present only when Hermes sends it.",
+      "type": "object",
+      "properties": {
+        "preview": {"type": "string"},
+        "messageCount": {"type": "integer", "minimum": 0}
       }
     },
     "StackMcpServersMeta": {

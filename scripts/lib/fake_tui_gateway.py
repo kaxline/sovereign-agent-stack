@@ -282,7 +282,7 @@ class FakeTuiGateway:
                 {"id": s.stored_id, "title": s.title, "preview": "", "started_at": 1762948800.0,
                  "message_count": len(s.messages), "source": s.source}
                 for s in self.sessions.values() if s.profile == profile
-            ]
+            ][: p.get("limit") or None]
         }
 
     async def _m_session_close(self, ws, p):

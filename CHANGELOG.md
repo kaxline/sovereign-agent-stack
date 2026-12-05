@@ -32,6 +32,14 @@ the stack under another app.
 
 ### Changes
 
+- The client gateway's `compose/client-gateway/ACP.md` now documents what
+  `session/list` already does: it ignores `cwd` and `cursor`, returns no
+  `nextCursor`, asks Hermes for 200 sessions and then hides every session whose
+  stored source is not empty or `"boundary"` (a `session/new` `_meta` `source`
+  sets it), so the reply can be short while more exist. `schema/stack.json` now describes the extensions the gateway sends:
+  `tool.generating`, `title` on session setup `_meta`, `failureReason` and
+  `type` in error data, and the response `_meta` keys `queued`, `usage`, `cwd`,
+  `messagesOmitted`, `preview` and `messageCount`. Nothing on the wire changed.
 - `data-dir.sh migrate <to>` copies from the root the stack uses: an exported
   `ASSISTANT_DATA_ROOT` when set, else the one in `.env`. It used to read
   `.env` only. `migrate <from> <to>` is unchanged.
