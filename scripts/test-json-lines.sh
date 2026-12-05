@@ -65,8 +65,8 @@ eq "jl_fail no prefix" "$(cat "$tmp/err")" 'error: boom'
 # --- jl_log ------------------------------------------------------------------
 eq "jl_log" "$(jl_log hello 2>&1 > /dev/null)" '[t] hello'
 
-# in_KEY variables are set by jl_read_input.
 # --- jl_read_input -----------------------------------------------------------
+# The in_KEY variables are set by jl_read_input.
 # shellcheck disable=SC2154
 got="$(printf '{"a":"1","b":2}' | { jl_read_input a b; echo "$in_a|$in_b"; })"
 eq "jl_read_input" "$got" '1|'

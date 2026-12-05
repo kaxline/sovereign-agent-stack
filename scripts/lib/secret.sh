@@ -92,7 +92,8 @@ write_secret_value() {
 write_secret_file() {
   local path="$1" mode="${2:-die}" end="${3:-newline}" value
   SECRET_FILE_CREATED=0
-  # Check the folder first so a bad folder is reported before urandom is read.
+  # Runs again inside write_secret_value; here it makes a bad folder the first
+  # error reported, before urandom is read.
   ensure_secret_dir "$(dirname "$path")" "$mode" || return 1
   if ! value="$(random_value hex 32)"; then
     secret_file_fail "$mode" "could not read /dev/urandom for ${path}"

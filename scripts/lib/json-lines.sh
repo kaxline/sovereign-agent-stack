@@ -24,9 +24,13 @@ jl_init() { exec 3>&1; }
 # invalid UTF-8 dropped, backslash and quote escaped, no surrounding quotes.
 # CUT=1 cuts to 500 bytes first, without leaving half a UTF-8 character.
 _jl_clean() {
-  local s cut=cat
-  [[ "$2" != 1 ]] || cut='cut -b1-500'
-  s="$(printf '%s' "$1" | LC_ALL=C tr '\t' ' ' | LC_ALL=C tr -d '\000-\010\012-\037\177' | LC_ALL=C $cut | { iconv -c -f UTF-8 -t UTF-8 2> /dev/null || cat; })"
+  local s
+  s="$(printf '%s' "$1" | LC_ALL=C tr '\t' ' ' | LC_ALL=C tr -d '\000-\010\012-\037\177')"
+  if [[ "$2" == 1 ]]; then
+    s="$(printf '%s' "$s" | LC_ALL=C cut -b1-500 | { iconv -c -f UTF-8 -t UTF-8 2> /dev/null || cat; })"
+  else
+    s="$(printf '%s' "$s" | { iconv -c -f UTF-8 -t UTF-8 2> /dev/null || cat; })"
+  fi
   s="${s//\\/\\\\}"
   s="${s//\"/\\\"}"
   printf '%s' "$s"

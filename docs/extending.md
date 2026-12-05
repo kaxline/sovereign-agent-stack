@@ -1120,12 +1120,12 @@ are dropped, a tab becomes a space, and a log line is cut to 500 characters.
 
 Every host script with `--json` (`env.sh`, `backup.sh`, `sessions.sh`,
 `credentials.sh`, `coding-root.sh`, `budget.sh`, `crm.sh`, `todo.sh`,
-`vault.sh`) follows the rules below, as does `addon.sh`. Their doc pages link
-here instead of restating them. `scripts/lib/json-lines.sh` implements them.
+`vault.sh`) follows the rules below, as does `addon.sh`. An add-on's doc page links
+here instead of restating these rules. `scripts/lib/json-lines.sh` implements them.
 
 Streams. stdout carries only the result. With `--json` that is JSON lines;
 without it, the plain result or nothing. Progress and log text go to stderr as
-`[<prefix>] text`, where the prefix is the script's own tag
+`[<prefix>] text`, where the prefix is the script's name without `.sh`, for example `[budget]`
 (`addon.sh` prints bare `error:` lines, as above). A failure without `--json`
 prints `[<prefix>] ERROR: text` on stderr and nothing on stdout.
 
@@ -1141,8 +1141,12 @@ than tab are dropped, a tab becomes a space, invalid UTF-8 is dropped, and the
 cut never splits a character. A data value (a key, a URL, a name) gets the
 same cleaning and no cut.
 
-Error names and exit codes. An error name not in the table is an add-on's or
-script's own name and exits 4. The table lists every name with a fixed status.
+Error names. These names are shared by all host scripts: `bad_input`,
+`bad_slug`, `exists`, `not_found`, `login_refused`, `token_expired`,
+`no_access`, `timeout`, `server_unreachable` and `command_failed`. A script
+may add names specific to its add-on, each listed in the add-on's doc page.
+The table gives the exit code of every name with a fixed status; any other
+name exits 4.
 
 | `error` | Exit | Cause |
 |---|---|---|
