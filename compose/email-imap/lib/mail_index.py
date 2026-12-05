@@ -30,7 +30,6 @@ import shutil
 import sqlite3
 import tempfile
 import time
-import tomllib
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from email.message import EmailMessage
@@ -56,8 +55,9 @@ FLAG_FLAGGED = 1 << 4
 ATTACHMENT_COUNT_SHIFT = 10
 
 
-class ConfigError(ValueError):
-    pass
+# One class for config errors, defined where the drafts bundle (which has no
+# mail_index) can reach it.
+ConfigError = mail_imap_conn.ConfigError
 
 
 class LayoutError(RuntimeError):
@@ -95,16 +95,7 @@ class Config:
 
 def load_config(path: Path) -> Config:
     path = Path(path)
-    try:
-        raw = tomllib.loads(path.read_text())
-    except FileNotFoundError:
-        raise ConfigError(f"config not found: {path}") from None
-    except UnicodeDecodeError:
-        raise ConfigError(f"config is not valid UTF-8: {path}") from None
-    except OSError as exc:
-        raise ConfigError(f"config can't be read ({type(exc).__name__}): {path}") from None
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"config is not valid TOML: {exc}") from None
+    raw = mail_imap_conn.read_config_toml(path)
     base = path.resolve().parent
     unknown = set(raw) - {"source", "store", "index", "since", "bodies", "attachments",
                           "max_body_chars", "script_timeout", "accounts"}
@@ -124,11 +115,8 @@ def load_config(path: Path) -> Config:
             raise ConfigError("`store` is set but `source` isn't; add source = \"store\" to read"
                               " Mail's files (Full Disk Access), or remove `store` to use Mail.app")
         raise ConfigError("`store` is only used with source = \"store\"; remove it")
-    try:
-        store = mail_imap_conn.config_path(raw.get("store"), "`store` is required and", base) if uses_store else None
-        index = mail_imap_conn.config_path(raw.get("index"), "`index` is required and", base)
-    except mail_imap_conn.ConfigError as exc:
-        raise ConfigError(str(exc)) from None
+    store = mail_imap_conn.config_path(raw.get("store"), "`store` is required and", base) if uses_store else None
+    index = mail_imap_conn.config_path(raw.get("index"), "`index` is required and", base)
     if store is not None and (index == store or store in index.parents):
         raise ConfigError("`index` must be outside the Mail store")
 
@@ -153,8 +141,7 @@ def load_config(path: Path) -> Config:
             raise ConfigError(f"accounts[{i}]: `source` must be \"script\", \"store\" or \"imap\"")
         settings: dict = {}
         if acct_source == "imap":
-            import mail_imap
-            settings = mail_imap.account_settings(item, base, where=f"accounts[{i}]")
+            settings = mail_imap_conn.account_settings(item, base, where=f"accounts[{i}]")
         else:
             extra = set(item) - {"id", "mailboxes", "source"}
             if extra:

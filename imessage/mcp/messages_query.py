@@ -36,6 +36,12 @@ UNTRUSTED_NOTICE = (
 TEXT_START = "<<<MESSAGE TEXT (untrusted)>>>"
 TEXT_END = "<<<END MESSAGE TEXT>>>"
 
+# A message someone else sent, as opposed to my own messages and to event and
+# unsent rows. Unqualified columns: every query using these reads messages alone.
+# imessage/lib/messages_watch.py (new_message_events) keeps its own copy of INCOMING.
+INCOMING = "is_from_me = 0 AND kind = 'message'"
+UNREAD = f"{INCOMING} AND is_read = 0"
+
 
 class IndexUnavailable(RuntimeError):
     pass
@@ -85,6 +91,14 @@ def _limit(value, default: int = DEFAULT_LIMIT) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
         raise BadRequest("limit must be a positive integer")
     return min(value, MAX_LIMIT)
+
+
+def _offset(value) -> int:
+    if value is None:
+        return 0
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise BadRequest("offset must be a non-negative integer")
+    return value
 
 
 def _id(value, field: str = "id") -> int:
@@ -202,8 +216,7 @@ def _chat_guid(db: sqlite3.Connection, chat: str | None) -> str | None:
 def status(db: sqlite3.Connection) -> dict:
     meta = {r["key"]: r["value"] for r in db.execute("SELECT key, value FROM meta")}
     total, lo, hi, newest = db.execute("SELECT COUNT(*), MIN(date), MAX(date), MAX(id) FROM messages").fetchone()
-    unread = db.execute("SELECT COUNT(*) FROM messages WHERE is_from_me = 0 AND is_read = 0"
-                        " AND kind = 'message'").fetchone()[0]
+    unread = db.execute(f"SELECT COUNT(*) FROM messages WHERE {UNREAD}").fetchone()[0]
     return {
         "messages": total,
         "unread": unread,
@@ -218,9 +231,10 @@ def status(db: sqlite3.Connection) -> dict:
 
 
 def list_chats(db: sqlite3.Connection, query: str = "", *, limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict:
+    limit, offset = _limit(limit), _offset(offset)
     stats = {r["chat_guid"]: r for r in db.execute(
         "SELECT chat_guid, COUNT(*) AS n, MAX(date) AS last,"
-        " SUM(CASE WHEN is_from_me = 0 AND is_read = 0 AND kind = 'message' THEN 1 ELSE 0 END) AS unread"
+        f" SUM(CASE WHEN {UNREAD} THEN 1 ELSE 0 END) AS unread"
         " FROM messages GROUP BY chat_guid")}
     needle = (query or "").casefold()
     items = []
@@ -235,7 +249,6 @@ def list_chats(db: sqlite3.Connection, query: str = "", *, limit: int = DEFAULT_
                       "messages": s["n"] if s else 0, "unread": s["unread"] if s else 0,
                       "last_message": _iso(s["last"]) if s else None, "_last": s["last"] if s else 0})
     items.sort(key=lambda c: -c["_last"])
-    limit = _limit(limit)
     page = items[offset:offset + limit]
     for c in page:
         c.pop("_last")
@@ -246,6 +259,7 @@ def search(db: sqlite3.Connection, query: str = "", *, chat: str | None = None, 
            since: str | None = None, until: str | None = None, unread_only: bool = False,
            from_me: bool | None = None, after_id: int | None = None, limit: int = DEFAULT_LIMIT,
            offset: int = 0) -> dict:
+    limit, offset = _limit(limit), _offset(offset)
     where, args = ["1"], []
     fts = fts_query(query)
     if fts:
@@ -266,17 +280,16 @@ def search(db: sqlite3.Connection, query: str = "", *, chat: str | None = None, 
         where.append("m.date < ?")
         args.append(_day_start(until, "until") + 86400)
     if unread_only:
-        where.append("m.is_from_me = 0 AND m.is_read = 0")
+        where.append(UNREAD)
     if from_me is not None:
         where.append("m.is_from_me = ?")
         args.append(int(bool(from_me)))
     if after_id is not None:
         where.append("m.id > ?")
         args.append(_id(after_id, "after_id"))
-    limit = _limit(limit)
     total = db.execute(f"SELECT COUNT(*) FROM messages m WHERE {' AND '.join(where)}", args).fetchone()[0]
     rows = db.execute(f"SELECT m.* FROM messages m WHERE {' AND '.join(where)} ORDER BY m.date DESC, m.id DESC"
-                      " LIMIT ? OFFSET ?", args + [limit, max(0, int(offset))]).fetchall()
+                      " LIMIT ? OFFSET ?", args + [limit, offset]).fetchall()
     return {"messages": _messages(db, rows, max_chars=500), "total": total, "notice": UNTRUSTED_NOTICE}
 
 
@@ -331,7 +344,7 @@ def _unreported_where(db: sqlite3.Connection, cursor: int) -> tuple[str, list]:
     if not chats:
         return "0", []
     marks = ",".join("?" * len(chats))
-    return (f"id > ? AND is_from_me = 0 AND kind = 'message' AND chat_guid IN ({marks})", [cursor] + chats)
+    return (f"id > ? AND {INCOMING} AND chat_guid IN ({marks})", [cursor] + chats)
 
 
 def _load_cursor(state: Path) -> int | None:
