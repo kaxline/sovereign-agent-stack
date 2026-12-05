@@ -39,7 +39,7 @@ chmod +x "${root}/scripts/vault.sh"
 for f in addon.sh sync-profiles.sh crm.sh twenty_admin.py; do
   cp "${REPO}/scripts/${f}" "${root}/scripts/"
 done
-for f in env.sh data-root.sh secret.sh python.sh mcp-probe.sh addon-human.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py atomic_write.py; do
+for f in env.sh data-root.sh secret.sh python.sh mcp-probe.sh addon-human.sh json-lines.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py atomic_write.py; do
   cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/"
 done
 cp -R "${REPO}/addons" "${root}/addons"
@@ -213,13 +213,13 @@ crm() {
 }
 TWENTY_ACCESS=read TWENTY_KEY_RO=fake-ro-key crm add --slug viacrm --url https://crm2.example.com/
 expect_rc "crm.sh add exits 0" 0
-t "crm.sh add prints a [crm] line naming crm-viacrm" has_line '^\[crm\] Connected viacrm; Hermes entries: crm-viacrm$' "$out"
+t "crm.sh add prints a [crm] line naming crm-viacrm" has_line '^\[crm\] Connected viacrm; Hermes entries: crm-viacrm$' "$err"
 no_keys "crm.sh add"
 t "crm.sh add stores the url without the slash, read access and the workspace url" \
   json_file "${store}/instances/viacrm.json" 'v["url"] == "https://crm2.example.com" and v["access"] == "read" and v["workspace_url"] == "https://crm2.example.com/" and v["local"] is False'
 t "crm.sh add stores the key" test "$(cat "${store}/secrets/viacrm.key_ro")" = fake-ro-key
 TWENTY_ACCESS=read TWENTY_KEY_RO=fake-ro-key crm add --slug viacrm --url https://crm2.example.com
-expect_rc "crm.sh add on an existing slug exits 1" 1
+expect_rc "crm.sh add on an existing slug exits 2" 2
 t "crm.sh add on an existing slug names FORCE=1" has_line 'FORCE=1' "$err"
 TWENTY_KEY_RW=fake-ro-key crm add --slug viacrm --url https://crm2.example.com --force
 expect_rc "crm.sh add --force exits 0" 0
@@ -232,15 +232,15 @@ t "crm.sh add with a refused key says so on a [crm] line" has_line '^\[crm\] ERR
 t "crm.sh add with a refused key writes nothing" absent "${store}/instances/nope.json"
 no_keys "crm.sh add refused"
 crm access --slug viacrm read
-expect_rc "crm.sh access read without a read-only key exits 1" 1
+expect_rc "crm.sh access read without a read-only key exits 4" 4
 : > "$STUB_LOG"
 crm access --slug viacrm write
 expect_rc "crm.sh access write exits 0" 0
 t "crm.sh access reloads Hermes" has_line 'compose run --rm -e HERMES_BOOTSTRAP_FORCE=1 hermes-api-bootstrap' "$STUB_LOG"
-t "crm.sh access keeps its [crm] line" has_line '^\[crm\] Set TWENTY_ACCESS=write for viacrm$' "$out"
+t "crm.sh access keeps its [crm] line" has_line '^\[crm\] Set TWENTY_ACCESS=write for viacrm$' "$err"
 crm remove --slug viacrm
 expect_rc "crm.sh remove exits 0" 0
-t "crm.sh remove prints a [crm] line" has_line '^\[crm\] Disconnected viacrm$' "$out"
+t "crm.sh remove prints a [crm] line" has_line '^\[crm\] Disconnected viacrm$' "$err"
 t "crm.sh remove deletes the instance and its key" absent "${store}/instances/viacrm.json" "${store}/secrets/viacrm.key_rw"
 crm remove --slug viacrm
 expect_rc "crm.sh remove of an unknown slug exits 2" 2
@@ -274,8 +274,8 @@ no_keys "enable --reinit"
 
 # --- connect with a value crm.sh's hook refuses, and one addon.sh refuses ----------
 addon_in '{"url":"https://u:pw@crm.example.com","access":"read","local":false,"key_ro":"fake-refused-key"}' connect twenty --instance badvalue --json
-expect_rc "connect with credentials in the url exits 4" 4
-t "connect with credentials in the url relays bad_value" json_ok error 'last.get("error") == "bad_value"'
+expect_rc "connect with credentials in the url exits 2" 2
+t "connect with credentials in the url relays bad_input" json_ok error 'last.get("error") == "bad_input"'
 no_keys "connect with credentials in the url"
 addon_in '{"url":"https://crm.example.com","access":"read","local":true,"key_ro":"fake-refused-key"}' connect twenty --instance mismatch --json
 expect_rc "connect local true with a remote url exits 4" 4

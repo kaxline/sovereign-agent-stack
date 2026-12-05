@@ -164,34 +164,59 @@ seed "$ASSISTANT_DATA_ROOT" dead http://127.0.0.1:1 write '' rw-SECRET
 krun() { # krun ARGS...: stdout in $out, stderr in $tmp/err, exit code in $rc
   PATH="$tmp/abin:$PATH" "$crm" "$@" < /dev/null > "$out" 2> "$tmp/err" && rc=0 || rc=$?
 }
-krun key create --name Ada --access read
+# error_is FILE NAME: FILE is protocol lines ending in the error NAME.
+error_is() {
+  assert_json_lines "$1" error
+  python3 -I -c 'import json,sys; v=json.loads(open(sys.argv[1]).read().splitlines()[-1]); sys.exit(0 if v["error"]==sys.argv[2] and v["message"] else 1)' "$1" "$2" \
+    || fail "want error $2 ($(cat "$1"))"
+}
+krun key create --name Ada --access read --json
 [ "$rc" = 4 ] || fail "key create on a stopped local instance exits 4 ($rc)"
 [ "$(wc -l < "$out" | tr -d ' ')" = 1 ] || fail "key error is one stdout line ($(cat "$out"))"
-python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])); sys.exit(0 if v["error"]=="local_off" and v["message"] else 1)' "$out" \
-  || fail "key create says local_off ($(cat "$out"))"
+error_is "$out" local_off
 krun key list --name Ada --json
-if [ "$rc" != 4 ] || ! grep -q '"local_off"' "$out"; then fail "key list says local_off ($rc $(cat "$out"))"; fi
-krun key revoke --id k1
-if [ "$rc" != 4 ] || ! grep -q '"local_off"' "$out"; then fail "key revoke says local_off ($rc $(cat "$out"))"; fi
+if [ "$rc" != 4 ]; then fail "key list says local_off, exit 4 ($rc $(cat "$out"))"; fi
+error_is "$out" local_off
+krun key revoke --id k1 --json
+if [ "$rc" != 4 ]; then fail "key revoke says local_off, exit 4 ($rc $(cat "$out"))"; fi
+error_is "$out" local_off
+# Without --json a failure is one stderr line and nothing on stdout.
+krun key create --name Ada --access read
+# shellcheck disable=SC2015  # fail never returns
+[ "$rc" = 4 ] && [ ! -s "$out" ] && [ "$(wc -l < "$tmp/err" | tr -d ' ')" = 1 ] && grep -q '^\[crm\] ERROR: ' "$tmp/err" \
+  || fail "key create without --json fails on stderr only ($rc $(cat "$out" "$tmp/err"))"
 for bad in "create --access read" "create --name Ada" "create --name Ada --access admin" "revoke" "list" \
   "create --name Ada --access read --slug missing" "list --name Ada --slug Bad_1" "frob" "" "create --name Ada --access read --frob"; do
   # shellcheck disable=SC2086
   krun key $bad
-  [ "$rc" = 1 ] || fail "key $bad is a usage error, exit 1 ($rc)"
+  [ "$rc" = 2 ] || fail "key $bad is a usage error, exit 2 ($rc)"
   [ ! -s "$out" ] || fail "a key usage error prints nothing on stdout ($bad)"
   grep -q '^\[crm\] ERROR:' "$tmp/err" || fail "key $bad names the problem on stderr"
+  # shellcheck disable=SC2086
+  krun key $bad --json
+  [ "$rc" = 2 ] || fail "key $bad --json is exit 2 ($rc)"
+  assert_json_lines "$out" error
 done
-krun key list --name Ada --slug dead
-if [ "$rc" != 1 ] || ! grep -q 'TWENTY_OWNER_EMAIL' "$tmp/err" || ! grep -q 'TWENTY_OWNER_PASSWORD' "$tmp/err"; then
-  fail "another slug without the owner variables is a usage error naming them ($rc $(cat "$tmp/err"))"
+krun key list --name Ada --slug Bad_1 --json
+[ "$rc" = 2 ] || fail "a bad slug exits 2 ($rc)"
+error_is "$out" bad_slug
+krun key revoke --id k1 --slug missing --json
+[ "$rc" = 2 ] || fail "an unknown workspace exits 2 ($rc)"
+error_is "$out" not_found
+krun key list --name Ada --slug dead --json
+if [ "$rc" != 3 ] || ! grep -q 'TWENTY_OWNER_EMAIL' "$tmp/err" || ! grep -q 'TWENTY_OWNER_PASSWORD' "$tmp/err"; then
+  fail "another slug without the owner variables is missing_settings naming them ($rc $(cat "$tmp/err"))"
 fi
-TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun key list --name Ada --slug dead
-if [ "$rc" != 4 ] || ! grep -q '"unreachable"' "$out"; then fail "another slug with a dead URL says unreachable ($rc $(cat "$out"))"; fi
+error_is "$out" missing_settings
+TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun key list --name Ada --slug dead --json
+if [ "$rc" != 4 ]; then fail "another slug with a dead URL exits 4 ($rc $(cat "$out"))"; fi
+error_is "$out" server_unreachable
 if grep -q 'owner-pw-SECRET' "$out" "$tmp/err"; then fail "the owner password reached the output"; fi
 if grep -rq 'owner-pw-SECRET' "$store" "$ENV_FILE"; then fail "the owner password was written to a file"; fi
 seed "$ASSISTANT_DATA_ROOT" sales http://twenty-server:3000 write '' rw-SECRET
-TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun key list --name Ada --slug sales
-if [ "$rc" != 4 ] || ! grep -q '"local_off"' "$out"; then fail "a local slug other than main says local_off when the instance is stopped ($rc $(cat "$out"))"; fi
+TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun key list --name Ada --slug sales --json
+if [ "$rc" != 4 ]; then fail "a local slug other than main exits 4 when the instance is stopped ($rc $(cat "$out"))"; fi
+error_is "$out" local_off
 rm -f "$(inst sales)" "$store/secrets/sales.key_"*
 
 # --owner-stdin: the login comes on stdin and reaches twenty_admin.py through a
@@ -204,7 +229,8 @@ krun_stdin() { # krun_stdin INPUT ARGS...
   printf '%s' "$input" | PATH="$tmp/abin:$PATH" "$crm" "$@" > "$out" 2> "$tmp/err" && rc=0 || rc=$?
 }
 krun_stdin "$owner" key list --name Ada --slug dead --owner-stdin --json
-if [ "$rc" != 4 ] || ! grep -q '"unreachable"' "$out"; then fail "--owner-stdin with a dead URL says unreachable ($rc $(cat "$out") $(cat "$tmp/err"))"; fi
+if [ "$rc" != 4 ]; then fail "--owner-stdin with a dead URL exits 4 ($rc $(cat "$out") $(cat "$tmp/err"))"; fi
+error_is "$out" server_unreachable
 mkdir -p "$tmp/ibin"
 cat > "$tmp/ibin/docker" <<'SH'
 #!/bin/sh
@@ -217,13 +243,14 @@ SH
 chmod +x "$tmp/ibin/docker"
 export PS_LOG="$tmp/ps.log"
 : > "$PS_LOG"
-for action in "create --name Ada --access read" "revoke --id k1" "list --name Ada --json"; do
+for action in "create --name Ada --access read" "revoke --id k1" "list --name Ada"; do
   # shellcheck disable=SC2086
   printf '%s' "$owner" | STACK_PYTHON=image HERMES_AGENT_IMAGE_TAG=stub PATH="$tmp/ibin:$PATH" \
-    "$crm" key $action --slug dead --owner-stdin > "$out" 2> "$tmp/err" && rc=0 || rc=$?
-  if [ "$rc" != 4 ] || ! grep -q '"unreachable"' "$out"; then
+    "$crm" key $action --slug dead --owner-stdin --json > "$out" 2> "$tmp/err" && rc=0 || rc=$?
+  if [ "$rc" != 4 ]; then
     fail "key $action --owner-stdin in the image reaches Twenty ($rc $(cat "$out") $(cat "$tmp/err"))"
   fi
+  error_is "$out" server_unreachable
   if grep -q 'stdin-pw-SECRET' "$out" "$tmp/err"; then fail "key $action --owner-stdin prints the password"; fi
 done
 grep -q 'argv: run .*twenty_admin.py key list --slug dead --name Ada --owner-stdin' "$PS_LOG" \
@@ -234,16 +261,18 @@ fi
 if grep -q 'TWENTY_OWNER' "$PS_LOG"; then fail "--owner-stdin still forwards the owner variables to the container"; fi
 for bad in "" "  " '{"email": "a@example.com"}' "not json"; do
   krun_stdin "$bad" key list --name Ada --slug dead --owner-stdin --json
-  if [ "$rc" != 1 ] || [ -s "$out" ] || ! grep -q '^\[crm\] ERROR: --owner-stdin' "$tmp/err"; then
-    fail "--owner-stdin with stdin '$bad' is a usage error ($rc $(cat "$out") $(cat "$tmp/err"))"
+  if [ "$rc" != 2 ] || ! grep -q '^\[crm\] ERROR: --owner-stdin' "$tmp/err"; then
+    fail "--owner-stdin with stdin '$bad' is bad_input, exit 2 ($rc $(cat "$out") $(cat "$tmp/err"))"
   fi
+  error_is "$out" bad_input
 done
 krun_stdin "$owner" key list --name Ada --owner-stdin --json
-if [ "$rc" != 1 ] || [ -s "$out" ] || ! grep -q 'other than main' "$tmp/err"; then
-  fail "--owner-stdin with main is a usage error ($rc $(cat "$tmp/err"))"
+if [ "$rc" != 2 ] || ! grep -q 'other than main' "$tmp/err"; then
+  fail "--owner-stdin with main is bad_input, exit 2 ($rc $(cat "$tmp/err"))"
 fi
+error_is "$out" bad_input
 TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun_stdin "" key list --name Ada --slug dead --owner-stdin --json
-[ "$rc" = 1 ] || fail "--owner-stdin ignores the owner variables: empty stdin is still a usage error ($rc)"
+[ "$rc" = 2 ] || fail "--owner-stdin ignores the owner variables: empty stdin is still bad_input ($rc)"
 rm -f "$(inst main)" "$(inst dead)" "$store/secrets/main.key_"* "$store/secrets/dead.key_"*
 
 # mode: flips both flags; refuses single mode with two local workspaces.
@@ -288,17 +317,15 @@ hook() { # hook EXPECTED-LAST-PHASE-OR-ERROR JSON ARGS...
   no_secret "$* ($want)"
   grep -q SECRET "$tmp/err" && fail "$* ($want): stderr holds a key"
   grep -q SECRET "$CURL_LOG" && fail "$* ($want): a key reached curl's argv"
-  # Only JSON lines on stdout; the last one says how it ended.
+  # Only protocol lines on stdout, every setup line with a step; the last
+  # one says how it ended.
+  assert_json_lines "$out"
   python3 -I -c '
 import json, sys
-lines = open(sys.argv[1]).read().splitlines()
-assert lines, "no output"
-for l in lines:
+for l in open(sys.argv[1]).read().splitlines():
     o = json.loads(l)
-    assert o["phase"] in ("setup", "done", "error"), l
-for l in lines[:-1]:
-    assert json.loads(l)["phase"] == "setup", l
-' "$out" || fail "$* ($want): stdout is not hook JSON lines: $(cat "$out")"
+    assert o["phase"] != "setup" or (isinstance(o.get("step"), str) and o["step"]), l
+' "$out" || fail "$* ($want): a setup line has no step: $(cat "$out")"
   last="$(tail -1 "$out")"
   case "$want" in
     done) [ "$rc" = 0 ] || fail "$*: exit $rc for done ($(cat "$out" "$tmp/err"))"
@@ -334,18 +361,18 @@ for sub in connect disconnect; do
     || fail "$sub keeps a quote and backslash in its message: $last"
 done
 hook bad_slug '' disconnect --slug "$(printf 'a\tb')" --json
-msg_is "slug 'ab' must use lowercase letters, digits and hyphens, a letter first" || fail "a tab in a message is dropped: $last"
-# Lines without quotes or backslashes are byte-for-byte as before.
+msg_is "slug 'a b' must use lowercase letters, digits and hyphens, a letter first" || fail "a tab in a message becomes a space: $last"
+# The error line's exact shape.
 hook bad_slug '' disconnect --slug Bad_1 --json
-[ "$last" = '{"phase":"error","error":"bad_slug","message":"slug '\''Bad_1'\'' must use lowercase letters, digits and hyphens, a letter first"}' ] \
+[ "$last" = '{"phase":"error","error":"bad_slug","step":null,"message":"slug '\''Bad_1'\'' must use lowercase letters, digits and hyphens, a letter first","logTail":[]}' ] \
   || fail "bad_slug line changed: $last"
 CURL_CODE=401 hook login_refused '{"url":"https://crm.example.com","access":"read","key_ro":"k-SECRET"}' connect --slug x --json
-[ "$(cat "$out")" = '{"phase":"setup","status":"running","message":"key_ro: checking"}
-{"phase":"error","error":"login_refused","message":"Twenty rejects key_ro (HTTP 401)"}' ] \
+[ "$(cat "$out")" = '{"phase":"setup","step":"check-key-ro","status":"running","message":"key_ro: checking"}
+{"phase":"error","error":"login_refused","step":"check-key-ro","message":"Twenty rejects key_ro (HTTP 401)","logTail":[]}' ] \
   || fail "login_refused lines changed: $(cat "$out")"
-hook bad_value '{"url":"https://crm.example.com","access":"read","key_ro":"k SECRET"}' connect --slug x --json
-hook bad_value '{"url":"https://crm.example.com","access":"write","key_rw":"k\tSECRET"}' connect --slug x --json
-hook bad_value '{"url":"https://u:pw-SECRET@crm.example.com","access":"read","key_ro":"k-SECRET"}' connect --slug x --json
+hook bad_input '{"url":"https://crm.example.com","access":"read","key_ro":"k SECRET"}' connect --slug x --json
+hook bad_input '{"url":"https://crm.example.com","access":"write","key_rw":"k\tSECRET"}' connect --slug x --json
+hook bad_input '{"url":"https://u:pw-SECRET@crm.example.com","access":"read","key_ro":"k-SECRET"}' connect --slug x --json
 [ -s "$CURL_LOG" ] && fail "a refused key or URL reaches curl"
 hook "done" '{"url":"https://crm.example.com","access":"write","key_rw":"k-SECRET","key_ro":"k2-SECRET"}' connect --slug x --json
 grep -q 'Authorization: Bearer k-SECRET' "$CURL_LOG.headers" || fail "the key goes to curl in a header file"
@@ -435,6 +462,7 @@ grep -rq SECRET "$out" "$tmp/err" && fail "init --json output holds a key"
 # empty list, exit 0, a warning on stderr, no error line.
 mkdir -p "$tmp/pbin"
 real_py="$(command -v python3)"
+# shellcheck disable=SC2016  # the shim expands its own variables
 printf '#!/bin/sh\ncase "$*" in *instances-plan*) echo plan-broke >&2; exit 1 ;; esac\nexec %s "$@"\n' "$real_py" > "$tmp/pbin/python3"
 chmod +x "$tmp/pbin/python3"
 PATH="$tmp/pbin:$tmp/dbin:$PATH" ENV_FILE="$tmp/acme.env" \
@@ -480,6 +508,118 @@ init_ab "$tmp/multi.env"
 grep -q 'Using the local workspace' "$tmp/err" && fail "multi-workspace mode switched slug"
 grep -q 'Single-workspace mode allows one' "$tmp/err" "$out" && fail "multi-workspace mode hit the single-workspace error"
 true
+
+# --- key and init through a python3 shim: twenty_admin.py's key and init
+# output is canned (SHIM_KEY, SHIM_INIT and their exit codes), and every other
+# python3 call runs for real. A stub docker reports twenty-server healthy.
+mkdir -p "$tmp/sbin"
+# shellcheck disable=SC2016  # the shim expands its own variables
+printf '#!/bin/sh\ncase "$*" in\n  *"twenty_admin.py key"*) [ -z "${SHIM_KEY+x}" ] || { [ -z "$SHIM_KEY" ] || printf "%%s\\n" "$SHIM_KEY"; exit "${SHIM_KEY_RC:-0}"; } ;;\n  *"twenty_admin.py init"*) [ -z "${SHIM_INIT+x}" ] || { printf "%%s\\n" "$SHIM_INIT"; exit "${SHIM_INIT_RC:-0}"; } ;;\nesac\nexec %s "$@"\n' "$real_py" > "$tmp/sbin/python3"
+chmod +x "$tmp/sbin/python3"
+d4="$tmp/data-key"
+seed "$d4" main http://twenty-server:3000 write ro-SECRET rw-SECRET
+kenv="$tmp/key.env"
+cp "$LOCAL_ON" "$kenv"
+printf 'TWENTY_USERNAME=owner@example.com\nTWENTY_PASSWORD=pw-SECRET\n' >> "$kenv"
+kshim() { # kshim OUTPUT RC ARGS...: crm.sh key ARGS with twenty_admin.py key printing OUTPUT, exiting RC
+  local o="$1" c="$2"
+  shift 2
+  SHIM_KEY="$o" SHIM_KEY_RC="$c" ENV_FILE="$kenv" ASSISTANT_DATA_ROOT="$d4" PATH="$tmp/sbin:$tmp/dbin:$PATH" \
+    "$crm" key "$@" < /dev/null > "$out" 2> "$tmp/err" && rc=0 || rc=$?
+}
+# json_is FILE EXPR: the single line in FILE, as v, satisfies EXPR.
+json_is() {
+  python3 -I -c 'import json,sys; ls=open(sys.argv[1]).read().splitlines(); v=json.loads(ls[0]); sys.exit(0 if len(ls)==1 and eval(sys.argv[2]) else 1)' "$1" "$2"
+}
+tok="$(python3 -I -c 'print("apikey-" + "x" * 593, end="")')"
+[ "${#tok}" = 600 ] || fail "the stub token is 600 characters"
+kshim "$(printf 'key-1\t%s' "$tok")" 0 create --name Ada --access read --json
+[ "$rc" = 0 ] || fail "key create --json ($rc $(cat "$out" "$tmp/err"))"
+assert_json_lines "$out" "done"
+python3 -I -c 'import json,sys; v=json.loads(open(sys.argv[1]).read()); sys.exit(0 if v == {"phase": "done", "id": "key-1", "token": sys.argv[2]} else 1)' "$out" "$tok" \
+  || fail "key create returns the 600-character token whole ($(cat "$out"))"
+grep -q 'xxxx' "$tmp/err" && fail "the token reached stderr"
+kshim "$(printf 'key-1\t%s' "$tok")" 0 create --name Ada --access read
+[ "$rc" = 0 ] && [ "$(cat "$out")" = "$tok" ] || fail "key create without --json prints the token alone ($rc $(cat "$out"))"
+kshim "$(printf 'key-1\tAda\t0\nkey-2\tAda Two\t0')" 0 list --name Ada --json
+assert_json_lines "$out" "done"
+json_is "$out" 'v == {"phase": "done", "keys": [{"id": "key-1", "name": "Ada", "revoked": False}, {"id": "key-2", "name": "Ada Two", "revoked": False}]}' \
+  || fail "key list --json ($(cat "$out"))"
+kshim "$(printf 'key-1\tAda\t0\nkey-2\tAda Two\t0')" 0 list --name Ada
+[ "$rc" = 0 ] && [ "$(cat "$out")" = "$(printf 'key-1 Ada\nkey-2 Ada Two')" ] || fail "key list without --json prints id and name ($(cat "$out"))"
+kshim '' 0 list --name Ada --json
+json_is "$out" 'v == {"phase": "done", "keys": []}' || fail "key list --json with no keys ($(cat "$out"))"
+kshim '' 0 revoke --id key-1 --json
+[ "$rc" = 0 ] && [ "$(cat "$out")" = '{"phase":"done"}' ] || fail "key revoke --json ($(cat "$out"))"
+kshim '' 0 revoke --id key-1
+[ "$rc" = 0 ] && [ ! -s "$out" ] || fail "key revoke without --json prints nothing ($(cat "$out"))"
+# Failures: twenty_admin.py's "code<TAB>message" line becomes the error line.
+kshim "$(printf 'server_unreachable\tno answer from Twenty')" 4 list --name Ada --json
+[ "$rc" = 4 ] || fail "an unreachable Twenty exits 4 ($rc)"
+error_is "$out" server_unreachable
+kshim "$(printf 'no_access\tTwenty refused: no permission')" 4 create --name Ada --access read --json
+[ "$rc" = 4 ] || fail "a permission refusal exits 4 ($rc)"
+error_is "$out" no_access
+kshim "$(printf 'not_found\tno key with id key-9')" 4 revoke --id key-9 --json
+[ "$rc" = 2 ] || fail "revoke of an unknown id exits 2 ($rc)"
+error_is "$out" not_found
+kshim "$(printf 'no_role\trole creation refused')" 4 create --name Ada --access write --json
+[ "$rc" = 4 ] || fail "no_role exits 4 ($rc)"
+error_is "$out" no_role
+kshim 'garbage without a tab' 1 list --name Ada --json
+[ "$rc" = 4 ] || fail "a crashed helper exits 4 ($rc)"
+error_is "$out" command_failed
+kshim '' 1 list --name Ada
+# shellcheck disable=SC2015  # fail never returns
+[ "$rc" = 4 ] && [ ! -s "$out" ] && grep -q '^\[crm\] ERROR: ' "$tmp/err" || fail "a crashed helper without --json fails on stderr ($rc $(cat "$tmp/err"))"
+
+# A failure inside a $(...) capture still ends the run with one error line and
+# the right exit code: login-link finds two local workspaces and no main.
+d5="$tmp/data-two-local"
+seed "$d5" a http://twenty-server:3000 write ro-SECRET rw-SECRET
+seed "$d5" b http://twenty-server:3000 write ro-SECRET rw-SECRET
+ENV_FILE="$kenv" ASSISTANT_DATA_ROOT="$d5" PATH="$tmp/dbin:$PATH" "$crm" login-link < /dev/null > "$out" 2> "$tmp/err" && rc=0 || rc=$?
+# shellcheck disable=SC2015  # fail never returns
+[ "$rc" = 2 ] && [ ! -s "$out" ] && [ "$(grep -c 'ERROR' "$tmp/err")" = 1 ] && grep -q 'several workspaces' "$tmp/err" \
+  || fail "a failure in a captured helper is one error and exit 2 ($rc $(cat "$out" "$tmp/err"))"
+
+# init --json: stdout holds only protocol lines and every setup line has a step.
+d6="$tmp/data-steps"
+seed "$d6" main http://twenty-server:3000 write ro-SECRET rw-SECRET
+steps='[crm] owner account: running
+[crm] owner account: done (signed in owner@example.com)
+[crm] main: workspace: running
+[crm] main: workspace: done (http://localhost:3000/)
+[crm] main: roles: running
+[crm] main: roles: done (read-only on 3 objects)
+[crm] main: keys: running
+[crm] main: keys: done
+[crm] main: wrote /x'
+cp "$LOCAL_ON" "$tmp/steps.env"
+printf 'TWENTY_USERNAME=owner@example.com\nTWENTY_PASSWORD=pw-SECRET\n' >> "$tmp/steps.env"
+SHIM_INIT="$steps" PATH="$tmp/sbin:$tmp/dbin:$PATH" ENV_FILE="$tmp/steps.env" ASSISTANT_DATA_ROOT="$d6" hook "done" '' init --json
+python3 -I -c '
+import json, sys
+seen = []
+for l in open(sys.argv[1]).read().splitlines():
+    o = json.loads(l)
+    if o["phase"] == "setup":
+        assert o["status"] in ("running", "done"), l
+        seen.append(o["step"])
+want = {"login", "grant-admin", "workspace", "roles", "keys"}
+assert want <= set(seen), seen
+assert set(seen) <= want, seen
+' "$out" || fail "init --json reports the steps login, grant-admin, workspace, roles, keys ($(cat "$out"))"
+printf '%s' "$last" | grep -q '"account":"main"' || fail "init --json ends with the account: $last"
+SHIM_INIT="$steps" PATH="$tmp/sbin:$tmp/dbin:$PATH" ENV_FILE="$tmp/steps.env" ASSISTANT_DATA_ROOT="$d6" \
+  "$crm" init < /dev/null > "$out" 2> "$tmp/err" && rc=0 || rc=$?
+# shellcheck disable=SC2015  # fail never returns
+[ "$rc" = 0 ] && [ ! -s "$out" ] && grep -q '^\[crm\] main: roles: done' "$tmp/err" || fail "plain init prints its progress on stderr and nothing on stdout ($rc $(cat "$out"))"
+# A failed pass ends with one error line naming the step that last reported.
+SHIM_INIT='[crm] main: roles: running' SHIM_INIT_RC=1 PATH="$tmp/sbin:$tmp/dbin:$PATH" ENV_FILE="$tmp/steps.env" ASSISTANT_DATA_ROOT="$d6" \
+  hook command_failed '' init --json
+[ "$rc" = 4 ] || fail "a failed init pass exits 4 ($rc)"
+printf '%s' "$last" | grep -q '"step":"roles"' || fail "a failed init pass names the step that last reported: $last"
 
 if run frobnicate; then fail "unknown subcommand must fail"; fi
 

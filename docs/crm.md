@@ -53,6 +53,12 @@ stored workspace with the new values. `disconnect` removes the instance and its
 keys. `make crm-add` and `crm-remove` run `connect` and `disconnect`, and
 `crm-access` runs `configure twenty --instance <slug>`.
 
+The hooks report progress as `setup` lines with a `step`. `crm.sh init`, the
+`init` hook, reports `login`, `grant-admin`, `workspace`, `roles` and `keys`.
+`crm.sh connect` reports `check-key-rw`, `check-key-ro` and `check-tools`. The
+`done` line of `init` and `connect` carries `account` and `mcp`. A hook's
+failure names the step that last reported, or `null` before the first.
+
 ## How it works
 
 | Piece | Role |
@@ -166,39 +172,55 @@ so Twenty records their changes under that name. Boundary runs it when a
 provider grants someone access to a workspace.
 
 ```bash
-scripts/crm.sh key create --name NAME --access read|write [--slug S]
-scripts/crm.sh key revoke --id ID [--slug S]
-scripts/crm.sh key list --name NAME [--slug S] --json
+scripts/crm.sh key create --name NAME --access read|write [--slug S] [--json]
+scripts/crm.sh key revoke --id ID [--slug S] [--json]
+scripts/crm.sh key list --name NAME [--slug S] [--json]
 ```
 
-`create` prints one line, `{"id": ..., "token": ...}`, and the token appears
-nowhere else. It uses the Hermes read-only or read-write role by label and
-creates both roles when the workspace has neither, as `crm-init` does. The key
-expires in 2126, so revoke it when access ends. `revoke` prints nothing.
-`list` prints `{"id","name","revoked"}` for each active key with that name.
+With `--json`, `crm.sh` follows the [host script rules](extending.md#json-lines):
+stdout holds one `done` or `error` line, and progress goes to stderr.
+
+```json
+{"phase":"done","id":"key-3","token":"..."}
+{"phase":"done"}
+{"phase":"done","keys":[{"id":"key-3","name":"Ada","revoked":false}]}
+```
+
+`create` returns the first line, `revoke` the second and `list` the third.
+Without `--json`, `create` prints the token alone, `list` prints `id name` per
+key and `revoke` prints nothing. The token appears nowhere else. `create` uses
+the Hermes read-only or read-write role by label and creates both roles when
+the workspace has neither, as `crm-init` does. The key expires in 2126, so
+revoke it when access ends. `list` shows each active key with that name.
 Twenty lists only active keys, so a revoked key no longer appears and `revoked`
 is always `false`; to confirm a revoke, check that the id is gone from `list`.
+`revoke` is idempotent: a key that is already revoked succeeds.
 
-A failure is one line on stdout, `{"error": CODE, "message": TEXT}`, with exit
-4. The codes are:
+A failure is the `error` line from the shared rules, or without `--json` a
+`[crm] ERROR:` line on stderr, with the exit code the rules give for the name.
+`crm.sh` uses the shared names `bad_input`, `bad_slug`, `exists`, `not_found`,
+`login_refused`, `no_access`, `timeout`, `server_unreachable`,
+`missing_settings` and `command_failed`, plus these:
 
-- `login_refused`: Twenty rejected the owner login, or the owner can't enter
-  the workspace.
 - `ambiguous_workspace`: the instance has no stored `workspace_id` and the
   owner can enter more than one workspace. Store the workspace ID on the
   instance. With exactly one workspace the command uses it.
-- `no_permission`: Twenty refused a request with a permission error.
-- `unreachable`: Twenty didn't answer.
 - `no_role`: Twenty refused to create a missing Hermes role.
-- `not_found`: `revoke` got an id no key has.
-- `failed`: any other error from Twenty after sign-in, with its message. When
-  `create` fails after Twenty made the key, it revokes the key; if that fails
-  too, the message names the key id to revoke.
-- `local_off`: the local Twenty isn't running.
+- `local_off`: the local Twenty isn't running, or `connect` got `local: true`
+  while `TWENTY_LOCAL_ENABLED=0`.
+- `local_mismatch`: `connect` got `local` and a URL that don't agree.
+- `missing_key`: `connect` or `access` needs a key the workspace doesn't have.
+- `no_catalog`: the server lacks the catalog tools (see
+  [What Hermes sees](#what-hermes-sees)).
 
-`revoke` is idempotent: a key that is already revoked succeeds with no output.
-A bad or missing flag, or an unknown slug, is a usage error: a
-`[crm] ERROR:` line on stderr and exit 1.
+Where the shared names apply here: `login_refused` is Twenty rejecting the
+owner login, or the owner being unable to enter the workspace. `no_access` is
+Twenty refusing a request with a permission error. `not_found` is `revoke`
+getting an id no key has, or an unknown workspace slug. `missing_settings` is a
+missing owner login (see below). `command_failed` is any other error from
+Twenty after sign-in, with its message. When `create` fails after Twenty made
+the key, it revokes the key; if that fails too, the message names the key id to
+revoke. A bad or missing flag is `bad_input`, and a bad slug is `bad_slug`.
 
 With `--slug main`, the default, the command signs in as the local owner from
 `.env`. Any other slug uses that workspace's stored `url`, with the owner login
@@ -220,7 +242,7 @@ on a remote stack host over SSH, where the variables end up on that host's
 command line. `crm.sh` passes the login to `twenty_admin.py` through a pipe,
 never in argv or a process or container environment. `--owner-stdin` with
 `--slug main`, an empty stdin, or anything other than an object with a
-non-empty `email` and `password` and no other fields is a usage error (exit 1).
+non-empty `email` and `password` and no other fields is `bad_input` (exit 2).
 
 ### Workspace files from before 0.3.13
 

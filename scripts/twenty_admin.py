@@ -570,7 +570,7 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
             ws_id = available[0].get("id", "")
         return tw, workspace_access_token(tw, available, ws_id, origin.rstrip("/"))
     except Unreachable as exc:
-        raise KeyFailure("unreachable", str(exc)) from None
+        raise KeyFailure("server_unreachable", str(exc)) from None
     except TwentyError as exc:
         raise KeyFailure("login_refused", f"Twenty refused the sign-in: {exc}") from None
 
@@ -579,13 +579,13 @@ PERMISSION = re.compile(r"permission|forbidden|not allowed|unauthori[sz]ed", re.
 
 
 def _failure(exc: TwentyError, role: bool = False) -> KeyFailure:
-    """The KeyFailure for a Twenty error after sign-in: unreachable, no_permission
-    for a refusal that reads as one, no_role for a refused role create, else failed."""
+    """The KeyFailure for a Twenty error after sign-in: server_unreachable, no_access
+    for a refusal that reads as one, no_role for a refused role create, else command_failed."""
     if isinstance(exc, Unreachable):
-        return KeyFailure("unreachable", str(exc))
+        return KeyFailure("server_unreachable", str(exc))
     if PERMISSION.search(str(exc)):
-        return KeyFailure("no_permission", str(exc))
-    return KeyFailure("no_role" if role else "failed", str(exc))
+        return KeyFailure("no_access", str(exc))
+    return KeyFailure("no_role" if role else "command_failed", str(exc))
 
 
 def _stage(fn, *args, role: bool = False):
@@ -615,15 +615,21 @@ def _revoke(tw: Twenty, access: str, key_id: str) -> None:
            {"i": {"id": key_id}}, token=access)
 
 
+def _plain(text: str) -> str:
+    """TEXT on one line with no tab: control characters become spaces."""
+    return "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in text)
+
+
 def cmd_key(args: argparse.Namespace) -> int:
     """Mint, revoke or list one person's API key. Boundary runs these directly.
 
-    create prints one JSON line {"id", "token"}; the token is the only secret
-    that reaches stdout, from this command alone. revoke prints nothing. list
-    prints {"id", "name", "revoked"} for each active key with the given name
-    (Twenty does not list revoked keys). A failure
-    prints {"error", "message"} on stdout and exits 4 (login_refused,
-    ambiguous_workspace, no_permission, unreachable, no_role, not_found, failed); progress goes to stderr.
+    crm.sh runs this and wraps the result in protocol lines. create prints
+    "id<TAB>token"; the token is the only secret that reaches stdout, from this
+    command alone. revoke prints nothing. list prints "id<TAB>name<TAB>revoked"
+    (revoked is 1 or 0) for each active key with the given name (Twenty does not
+    list revoked keys). A failure prints "code<TAB>message" on stdout and exits 4
+    (login_refused, ambiguous_workspace, no_access, server_unreachable, no_role,
+    not_found, bad_input, command_failed); progress goes to stderr.
     With --owner-stdin the owner login for a slug other than main comes from
     stdin (read_owner_login) instead of the environment.
     """
@@ -647,7 +653,7 @@ def cmd_key(args: argparse.Namespace) -> int:
                         failure = KeyFailure(failure.code, f"{failure} (key {orphan} was created and "
                                              f"couldn't be revoked; revoke it with key revoke --id {orphan})")
                 raise failure from None
-            print(json.dumps({"id": key_id, "token": token}), flush=True)
+            print(f"{key_id}\t{token}", flush=True)
         elif args.action == "revoke":
             # Idempotent, for deprovisioning: an already revoked key is a success.
             # The apiKeys query omits revoked keys (Twenty v2.60.3), so look the id
@@ -665,13 +671,12 @@ def cmd_key(args: argparse.Namespace) -> int:
             d = _stage(lambda: tw.gql("query { apiKeys { id name revokedAt } }", token=access))
             for key in d.get("apiKeys") or []:
                 if key.get("name") == args.name:
-                    print(json.dumps({"id": key.get("id"), "name": key["name"], "revoked": bool(key.get("revokedAt"))}),
-                          flush=True)
+                    print(f"{key.get('id')}\t{_plain(key['name'])}\t{1 if key.get('revokedAt') else 0}", flush=True)
     except UsageError as exc:
-        print(f"[crm] ERROR: {exc}", file=sys.stderr)
-        return 1
+        print(f"bad_input\t{_plain(str(exc))}", flush=True)
+        return 4
     except KeyFailure as exc:
-        print(json.dumps({"error": exc.code, "message": str(exc)}), flush=True)
+        print(f"{exc.code}\t{_plain(str(exc))}", flush=True)
         return 4
     return 0
 
@@ -720,7 +725,6 @@ def main(argv: list[str] | None = None) -> int:
     p_kr.add_argument("--id", required=True)
     p_kl = ksub.add_parser("list")
     p_kl.add_argument("--name", required=True)
-    p_kl.add_argument("--json", action="store_true")
     for p in (p_kc, p_kr, p_kl):
         p.add_argument("--slug", default="main")
         p.add_argument("--owner-stdin", action="store_true",

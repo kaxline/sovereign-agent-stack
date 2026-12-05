@@ -72,6 +72,7 @@ class Stub:
         self.key_calls: list[dict] = []
         self.login_tokens: list[str] = []
         self.accounts: set[str] = set()
+        self.token_override: str | None = None
 
     def answer(self, query: str, variables: dict) -> dict:
         m = OP.match(query)
@@ -153,7 +154,7 @@ class Stub:
             return {"data": {"createApiKey": key}}
         if op == "generateApiKeyToken":
             self.minted += 1
-            return {"data": {"generateApiKeyToken": {"token": f"apikey-SECRET-{self.minted}"}}}
+            return {"data": {"generateApiKeyToken": {"token": self.token_override or f"apikey-SECRET-{self.minted}"}}}
         return {"errors": [{"message": f"stub has no answer for {op}"}]}
 
 
@@ -548,7 +549,13 @@ class CrmKey(unittest.TestCase):
         return proc
 
     def lines(self, proc: subprocess.CompletedProcess) -> list[dict]:
-        return [json.loads(line) for line in proc.stdout.splitlines()]
+        """twenty_admin.py key's stdout as crm.sh reads it: "code<TAB>message" on
+        a failure; else "id<TAB>token" (create) or "id<TAB>name<TAB>revoked" (list)."""
+        rows = [line.split("\t") for line in proc.stdout.splitlines()]
+        if proc.returncode != 0:
+            return [{"error": r[0], "message": r[1]} for r in rows]
+        return [{"id": r[0], "token": r[1]} if len(r) == 2
+                else {"id": r[0], "name": r[1], "revoked": r[2] == "1"} for r in rows]
 
     def test_create_read_prints_id_and_token_with_the_read_only_role(self):
         proc = self.key("create", "--name", "Ada read", "--access", "read")
@@ -559,6 +566,20 @@ class CrmKey(unittest.TestCase):
         self.assertEqual(self.stub.key_calls[-1]["roleId"], ro["id"])
         self.assertEqual(self.stub.key_calls[-1]["name"], "Ada read")
         self.assertEqual(self.stub.key_calls[-1]["expiresAt"], "2126-01-01T00:00:00Z")
+
+    def test_create_returns_a_600_character_token_whole(self):
+        long_token = "apikey-SECRET-" + "x" * 586
+        self.stub.token_override = long_token
+        proc = self.key("create", "--name", "Ada", "--access", "read")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.lines(proc), [{"id": "key-3", "token": long_token}])
+        self.assertEqual(len(long_token), 600)
+
+    def test_a_key_name_with_a_tab_stays_on_one_row(self):
+        self.key("create", "--name", "Ada\tLovelace", "--access", "read")
+        proc = self.key("list", "--name", "Ada\tLovelace")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.lines(proc), [{"id": "key-3", "name": "Ada Lovelace", "revoked": False}])
 
     def test_create_write_uses_the_read_write_role(self):
         proc = self.key("create", "--name", "Ada write", "--access", "write")
@@ -609,7 +630,7 @@ class CrmKey(unittest.TestCase):
         self.key("create", "--name", "Ada", "--access", "write")
         self.key("create", "--name", "Bo", "--access", "read")
         self.key("revoke", "--id", "key-3")
-        proc = self.key("list", "--name", "Ada", "--json")
+        proc = self.key("list", "--name", "Ada")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         # Twenty's apiKeys query has no way to include revoked keys.
         self.assertEqual(self.lines(proc), [{"id": "key-4", "name": "Ada", "revoked": False}])
@@ -624,21 +645,21 @@ class CrmKey(unittest.TestCase):
         self.assertIsInstance(out[0]["message"], str)
         self.assertNotIn("createApiKey", self.stub.ops)
 
-    def test_roles_refused_for_permissions_is_no_permission(self):
+    def test_roles_refused_for_permissions_is_no_access(self):
         self.stub.refuse["getRoles"] = "Forbidden: you don't have permission"
         proc = self.key("create", "--name", "Ada", "--access", "read")
         self.assertEqual(proc.returncode, 4)
-        self.assertEqual(self.lines(proc)[0]["error"], "no_permission")
+        self.assertEqual(self.lines(proc)[0]["error"], "no_access")
         self.assertNotIn("createApiKey", self.stub.ops)
 
-    def test_connection_refused_is_unreachable(self):
+    def test_connection_refused_is_server_unreachable(self):
         dead = socket.socket()
         dead.bind(("127.0.0.1", 0))
         port = dead.getsockname()[1]
         dead.close()
-        proc = self.key("list", "--name", "Ada", "--json", base=f"http://127.0.0.1:{port}")
+        proc = self.key("list", "--name", "Ada", base=f"http://127.0.0.1:{port}")
         self.assertEqual(proc.returncode, 4)
-        self.assertEqual(self.lines(proc)[0]["error"], "unreachable")
+        self.assertEqual(self.lines(proc)[0]["error"], "server_unreachable")
 
     def test_other_slug_uses_the_stored_url_and_the_owner_variables(self):
         addon_store.apply_instance(MANIFEST, self.droot, "hosted",
@@ -654,10 +675,11 @@ class CrmKey(unittest.TestCase):
         addon_store.apply_instance(MANIFEST, self.droot, "hosted",
                                    {"url": self.base, "local": False, "access": "write", "key_rw": "x"})
         proc = self.key("list", "--name", "Ada", "--slug", "hosted")
-        self.assertEqual(proc.returncode, 1)
-        self.assertEqual(proc.stdout, "")
-        self.assertIn("TWENTY_OWNER_EMAIL", proc.stderr)
-        self.assertIn("TWENTY_OWNER_PASSWORD", proc.stderr)
+        self.assertEqual(proc.returncode, 4)
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(self.lines(proc)[0]["error"], "bad_input")
+        self.assertIn("TWENTY_OWNER_EMAIL", proc.stdout)
+        self.assertIn("TWENTY_OWNER_PASSWORD", proc.stdout)
         self.assertEqual(self.stub.ops, [])
 
     def test_main_owner_login_follows_init_rules(self):
@@ -666,15 +688,16 @@ class CrmKey(unittest.TestCase):
         pw_file = self.tmp / "pw"
         pw_file.write_text(PASSWORD + "\n")
         proc = self.key("list", "--name", "Ada", TWENTY_PASSWORD_FILE=str(pw_file))
-        self.assertEqual(proc.returncode, 1)
-        self.assertIn("not both", proc.stderr)
+        self.assertEqual(proc.returncode, 4)
+        self.assertIn("not both", proc.stdout)
         empty = self.tmp / "empty"
         empty.write_text("\n")
         for path, why in ((empty, "is empty"), (self.tmp / "missing", "can't be read")):
             proc = self.key("list", "--name", "Ada", TWENTY_PASSWORD="", TWENTY_PASSWORD_FILE=str(path))
-            self.assertEqual(proc.returncode, 1)
-            self.assertEqual(proc.stdout, "")
-            self.assertIn(why, proc.stderr)
+            self.assertEqual(proc.returncode, 4)
+            self.assertEqual(proc.stderr, "")
+            self.assertTrue(proc.stdout.startswith("bad_input\t"), proc.stdout)
+            self.assertIn(why, proc.stdout)
         self.assertFalse((self.tmp / "missing").exists())
         self.assertEqual(self.stub.ops, [])
         proc = self.key("list", "--name", "Ada", TWENTY_PASSWORD="", TWENTY_PASSWORD_FILE=str(pw_file))
@@ -682,8 +705,8 @@ class CrmKey(unittest.TestCase):
 
     def test_unknown_slug_is_a_usage_error(self):
         proc = self.key("list", "--name", "Ada", "--slug", "nope")
-        self.assertEqual(proc.returncode, 1)
-        self.assertEqual(proc.stdout, "")
+        self.assertEqual(proc.returncode, 4)
+        self.assertTrue(proc.stdout.startswith("bad_input\t"), proc.stdout)
         self.assertEqual(self.stub.ops, [])
 
 
@@ -728,7 +751,7 @@ class CrmKey(unittest.TestCase):
         self.hosted()
         self.key("create", "--name", "Ada", "--access", "read", "--slug", "hosted", "--owner-stdin",
                  stdin=self.OWNER_JSON)
-        proc = self.key("list", "--name", "Ada", "--json", "--slug", "hosted", "--owner-stdin", stdin=self.OWNER_JSON)
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", "--owner-stdin", stdin=self.OWNER_JSON)
         self.assertEqual((proc.returncode, self.lines(proc)), (0, [{"id": "key-3", "name": "Ada", "revoked": False}]))
         proc = self.key("revoke", "--id", "key-3", "--slug", "hosted", "--owner-stdin", stdin=self.OWNER_JSON)
         self.assertEqual((proc.returncode, proc.stdout), (0, ""))
@@ -752,15 +775,17 @@ class CrmKey(unittest.TestCase):
                self.OWNER_JSON + "\n" + self.OWNER_JSON]
         for text in bad:
             proc = self.key("list", "--name", "Ada", "--slug", "hosted", "--owner-stdin", stdin=text, **self.HOSTED_ENV)
-            self.assertEqual(proc.returncode, 1, text)
-            self.assertEqual(proc.stdout, "")
-            self.assertTrue(proc.stderr.startswith("[crm] ERROR: --owner-stdin"), proc.stderr)
+            self.assertEqual(proc.returncode, 4, text)
+            self.assertEqual(proc.stderr, "")
+            self.assertTrue(proc.stdout.startswith("bad_input\t--owner-stdin"), proc.stdout)
+            self.assertEqual(len(proc.stdout.splitlines()), 1)
         self.assertEqual(self.stub.ops, [])
 
     def test_owner_stdin_with_main_is_a_usage_error(self):
         proc = self.key("list", "--name", "Ada", "--owner-stdin", stdin=self.OWNER_JSON)
-        self.assertEqual((proc.returncode, proc.stdout), (1, ""))
-        self.assertIn("other than main", proc.stderr)
+        self.assertEqual(proc.returncode, 4)
+        self.assertTrue(proc.stdout.startswith("bad_input\t"), proc.stdout)
+        self.assertIn("other than main", proc.stdout)
         self.assertEqual(self.stub.ops, [])
 
     def test_revoke_of_an_already_revoked_key_succeeds_silently(self):
@@ -778,24 +803,24 @@ class CrmKey(unittest.TestCase):
         self.assertEqual(self.lines(proc)[0]["error"], "not_found")
         self.assertNotIn("revokeApiKey", self.stub.ops)
 
-    def test_revoke_errors_are_no_permission_or_failed(self):
+    def test_revoke_errors_are_no_access_or_command_failed(self):
         self.key("create", "--name", "Ada", "--access", "read")
         self.stub.refuse["revokeApiKey"] = "Forbidden: you don't have permission"
         proc = self.key("revoke", "--id", "key-3")
-        self.assertEqual((proc.returncode, self.lines(proc)[0]["error"]), (4, "no_permission"))
+        self.assertEqual((proc.returncode, self.lines(proc)[0]["error"]), (4, "no_access"))
         self.stub.refuse["revokeApiKey"] = "database exploded"
         proc = self.key("revoke", "--id", "key-3")
-        self.assertEqual((proc.returncode, self.lines(proc)[0]["error"]), (4, "failed"))
+        self.assertEqual((proc.returncode, self.lines(proc)[0]["error"]), (4, "command_failed"))
         self.assertIn("database exploded", self.lines(proc)[0]["message"])
 
-    def test_other_graphql_errors_on_list_and_create_are_failed(self):
+    def test_other_graphql_errors_on_list_and_create_are_command_failed(self):
         self.stub.refuse["apiKeys"] = "internal error"
-        proc = self.key("list", "--name", "Ada", "--json")
-        self.assertEqual(self.lines(proc)[0]["error"], "failed")
+        proc = self.key("list", "--name", "Ada")
+        self.assertEqual(self.lines(proc)[0]["error"], "command_failed")
         del self.stub.refuse["apiKeys"]
         self.stub.refuse["createApiKey"] = "internal error"
         proc = self.key("create", "--name", "Ada", "--access", "read")
-        self.assertEqual(self.lines(proc)[0]["error"], "failed")
+        self.assertEqual(self.lines(proc)[0]["error"], "command_failed")
 
     def test_a_token_failure_revokes_the_new_key(self):
         self.stub.refuse["generateApiKeyToken"] = "token service down"
@@ -803,7 +828,7 @@ class CrmKey(unittest.TestCase):
         self.assertEqual(proc.returncode, 4)
         out = self.lines(proc)
         self.assertEqual(len(out), 1)
-        self.assertEqual(out[0]["error"], "failed")
+        self.assertEqual(out[0]["error"], "command_failed")
         self.assertIn("revokeApiKey", self.stub.ops)
         self.assertEqual(self.stub.keys[-1]["revokedAt"], "now")
         self.assertNotIn("key-3", out[0]["message"])
@@ -814,7 +839,7 @@ class CrmKey(unittest.TestCase):
         proc = self.key("create", "--name", "Ada", "--access", "read")
         self.assertEqual(proc.returncode, 4)
         out = self.lines(proc)
-        self.assertEqual(out[0]["error"], "failed")
+        self.assertEqual(out[0]["error"], "command_failed")
         self.assertIn("key-3", out[0]["message"])
 
 if __name__ == "__main__":
