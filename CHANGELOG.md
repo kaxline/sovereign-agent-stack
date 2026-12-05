@@ -32,6 +32,9 @@ the stack under another app.
 
 ### Changes
 
+- `data-dir.sh migrate <to>` copies from the root the stack uses: an exported
+  `ASSISTANT_DATA_ROOT` when set, else the one in `.env`. It used to read
+  `.env` only. `migrate <from> <to>` is unchanged.
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
   stdin takes `ro`, and `rw` for `write`; they are stored as
