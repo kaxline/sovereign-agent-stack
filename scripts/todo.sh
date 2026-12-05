@@ -126,7 +126,7 @@ warn() { jl_log "warning: $1"; }
 # step NAME MESSAGE / step_done MESSAGE: setup lines for one stage of init and
 # connect; a failure until the next step is reported at NAME.
 step() { JL_STEP="$1"; jl_setup "$1" running ",\"message\":$(jl_str "$2")"; }
-step_done() { jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "$1")"; }
+step_done() { jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "$1")"; JL_STEP=""; }
 
 # One private temp directory per run, removed on exit. Secrets pass between
 # this script and Python as files in it, never on argv. Call it in the main
@@ -454,7 +454,6 @@ EOF
   # recreate the container, so recreate it to pick the map up for /login-local.
   reload_proxy force
   step_done "vikunja-proxy reads the login map"
-  JL_STEP=""
   # addon.sh reloads Hermes itself.
   if [[ "$JL_JSON" != 1 ]]; then
     jl_log "Open your todo lists (signed in): make todo-open, or http://localhost:$(env_get VIKUNJA_PORT 3456)/login-local"
@@ -623,6 +622,7 @@ key_finish() {
   case "$action" in
     create)
       IFS=$'\t' read -r id token <<< "$out"
+      [[ -n "$id" && -n "$token" ]] || jl_fail command_failed "" "the key helper returned no token"
       if [[ "$json" == 1 ]]; then
         jl_done "\"id\":$(jl_value "$id"),\"token\":$(jl_value "$token")"
       else
@@ -762,13 +762,13 @@ case "$cmd" in
 esac
 case "${1:-}" in
   --json|"") ;;
-  *) usage >&2; exit 1 ;;
+  *) jl_die "unknown option '${1}'; run todo.sh --help" bad_input ;;
 esac
 case "$cmd" in
-  prepare) cmd_prepare ;;
+  prepare) cmd_prepare; jl_done "" ;;
   open) cmd_open ;;
   ensure) cmd_ensure ;;
   init) cmd_init ;;
-  migrate) cmd_migrate ;;
-  *) usage >&2; exit 1 ;;
+  migrate) cmd_migrate; jl_done "" ;;
+  *) jl_die "unknown command '${cmd}'; run todo.sh --help" bad_input ;;
 esac

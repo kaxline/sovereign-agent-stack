@@ -94,7 +94,8 @@ class H(BaseHTTPRequestHandler):
             state[jwt].append({"id": tid, "title": body["title"]})
             perms[body["title"]] = body["permissions"]
             perms[body["title"] + "#expires"] = body["expires_at"]
-            return self.send(201, {"id": tid, "title": body["title"], "token": f"minted-SECRET{tid}"})
+            tok = f"minted-SECRET{tid}" + ("x" * 600 if body["title"].startswith("member:long:") else "")
+            return self.send(201, {"id": tid, "title": body["title"], "token": tok})
         return self.send(404, {"message": "nope"})
 
     do_GET = do_POST = do_PUT = do_DELETE = handle_any
@@ -254,6 +255,12 @@ PLAIN=1 run "" revoke --id "$plain_id"; ok
 PLAIN=1 run "" revoke --id "$plain_id"; [ "$rc" = 2 ] || fail "plain failure exits 2 ($rc)"
 [ ! -s "$out" ] || fail "a plain failure prints nothing on stdout ($(cat "$out"))"
 grep -q '^\[todo\] ERROR: ' "$err" || fail "a plain failure says so on stderr ($(cat "$err"))"
+
+# A 600-character token comes through whole (the cut is for messages only).
+run "" create --name long --access read; ok
+long_token="$(json_get token)"
+[ "${#long_token}" -gt 600 ] || fail "a long token was cut (${#long_token} characters)"
+[ "${long_token#minted-SECRET}" != "$long_token" ] && [ "${long_token%xxxxxxxxxx}" != "$long_token" ] || fail "the long token changed"
 
 # Hermes' own token is not a member key.
 run "" revoke --id 900; fails not_found

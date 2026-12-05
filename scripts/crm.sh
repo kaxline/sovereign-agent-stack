@@ -742,6 +742,7 @@ key_finish() {
   case "$action" in
     create)
       IFS=$'\t' read -r id token <<< "$out"
+      [[ -n "$id" && -n "$token" ]] || jl_fail command_failed "" "the key helper returned no token"
       if [[ "$json" == 1 ]]; then
         jl_done "\"id\":$(jl_value "$id"),\"token\":$(jl_value "$token")"
       else
@@ -964,5 +965,10 @@ case "${1:-}" in
   disconnect) shift; cmd_disconnect "$@" ;;
   grant-admin) shift; cmd_grant_admin "$@" ;;
   -h | --help | help) usage ;;
-  *) usage >&2; exit 1 ;;
+  *)
+    for a in "$@"; do
+      # shellcheck disable=SC2034  # read by lib/json-lines.sh
+      [[ "$a" != --json ]] || JL_JSON=1
+    done
+    jl_die "unknown command '${1}'; run crm.sh --help" bad_input ;;
 esac

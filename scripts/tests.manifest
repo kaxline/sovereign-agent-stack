@@ -104,9 +104,9 @@ scripts/test-kanban-edit.py                     image
 scripts/test-kanban-guards.py                   ci image
 scripts/test-kanban-hold.py                     ci image
 scripts/test-kanban-wake.py                     ci image
+scripts/test-lib-shadowing.sh                   ci
 scripts/test-lightrag-client.py                 ci
 scripts/test-lightrag-mcp-registration.sh       ci
-scripts/test-lib-shadowing.sh                    ci
 scripts/test-lint.sh                            docker
 scripts/test-llm-proxy.py                       ci
 scripts/test-local-files.sh                     ci

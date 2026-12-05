@@ -321,6 +321,16 @@ rm "$map"
 "$todo" migrate > "$out" 2> "$err"
 [ -f "$map" ] || fail "migrate rebuilds a missing login map"
 
+# --json runs end in exactly one done line, and an unknown command in an error line.
+"$todo" migrate --json > "$out" 2> "$err" || fail "migrate --json failed ($(cat "$out" "$err"))"
+assert_json_lines "$out" "done"
+[ "$(cat "$out")" = '{"phase":"done"}' ] || fail "migrate --json: $(cat "$out")"
+rc=0
+"$todo" frob --json > "$out" 2> "$err" || rc=$?
+[ "$rc" = 2 ] || fail "an unknown command exits 2 ($rc)"
+assert_json_lines "$out" error
+grep -q '"error":"bad_input"' "$out" || fail "an unknown command is bad_input ($(cat "$out"))"
+
 # Flag defaults.
 reset_env
 "$todo" migrate > "$out" 2>&1
@@ -451,7 +461,7 @@ printf '{"url": "https://vikunja.example.com", "local": false, "access": "read"}
 printf 'remote-ro-SECRET' > "$store/secrets/main.token_ro"
 "$todo" init --json > "$out" 2> "$err" && fail "init over a remote main should fail"
 assert_json_lines "$out" error
-grep -q '"error":"bad_input"' "$out" || fail "init over a remote main is bad_input ($(cat "$out"))"
+grep -q '"error":"bad_input","step":null' "$out" || fail "init over a remote main is bad_input at no step ($(cat "$out"))"
 jq_py "$store/instances/main.json" 'v["url"] == "https://vikunja.example.com"' || fail "init changed a remote main"
 [ "$(cat "$store/secrets/main.token_ro")" = remote-ro-SECRET ] || fail "init touched a remote main's token"
 
