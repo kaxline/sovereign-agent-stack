@@ -15,6 +15,7 @@ then the implementation the stack ships.
 | [browser](browser.md) | The browser the agent drives, and how the credential backend reaches it | CDP over WebSocket |
 | [upstreams](upstreams.md) | Every fork, vendored copy and overlay, with its pin and filing status | — |
 
-Messaging channels and the client API Boundary uses are still Hermes-specific. So is the browser,
-unless a profile uses the opt-in `web-browser` service or another provider; the [agent](agent.md)
-page lists where.
+Messaging channels are still Hermes-specific, and so is the dashboard WebSocket Boundary uses as
+its client API. The opt-in `client-gateway` service serves ACP v1, an agent-neutral client API, in
+front of it. The browser is Hermes-specific too, unless a profile uses the opt-in `web-browser`
+service or another provider; the [agent](agent.md) page lists where.

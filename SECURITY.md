@@ -26,7 +26,8 @@ This is a **local development** stack. It is not hardened for internet-facing de
 | caldav-mcp (optional) | compose-internal `:8080` | Per-request CalDAV credentials from Hermes MCP headers; no host publish |
 | vikunja-proxy (optional) | `127.0.0.1:3456` | `/login-local` signs any local caller in as the managed account (by design); refuses non-localhost host names and cross-site fetches |
 | twenty-server (optional) | `127.0.0.1:3000` (`TWENTY_PORT`) | Twenty accounts; its MCP takes an API key bearer ([docs/crm.md](docs/crm.md)) |
-| actual-server (optional) | `127.0.0.1:5006` (`ACTUAL_PORT`) | The server password in `<data root>/addons/actual/secrets/server_password`; actual-mcp-ro / actual-mcp-rw have no auth and share a network only with `hermes` and actual-server |
+| actual-server (optional) | `127.0.0.1:5006` (`ACTUAL_PORT`) | The server password in `<data root>/addons/actual/secrets/server_password`; actual-mcp-ro / actual-mcp-rw have no auth and share the `budget` network only with `hermes`, actual-server and the two share fronts |
+| actual-mcp-ro-share / actual-mcp-rw-share (optional) | `127.0.0.1:5007` (`ACTUAL_MCP_RO_PORT`) and `127.0.0.1:5008` (`ACTUAL_MCP_RW_PORT`) | Bearer token in `<data root>/addons/actual/share/ro.token` or `rw.token`, compared in constant time; they forward to actual-mcp-ro / actual-mcp-rw on the `budget` network ([docs/budget.md](docs/budget.md)) |
 | detector (optional) | `127.0.0.1:8790` (`DETECTOR_PORT`); compose-internal `:8000` for detector-mcp | Bearer token in `<data root>/addons/detector/secrets/http_token` on the published port; none on the internal one |
 | client-gateway (optional) | `127.0.0.1:8650` (`CLIENT_GATEWAY_PORT`) | Bearer `CLIENT_API_TOKEN` on the WebSocket upgrade, and, when the client sends an `Origin` header, one listed in `CLIENT_API_ALLOWED_ORIGINS` |
 | vikunja (optional) | compose-internal `:3456`; also on the internal `db` network | Vikunja accounts (sign-up off by default); MCP needs a scoped API token |
@@ -57,8 +58,8 @@ If you discover a security issue in this repository, please open a private advis
 - Publish the caldav-mcp HTTP port. Calendar credentials travel as MCP headers from Hermes; keep the sidecar compose-internal.
 - Publish `postgres-db` or the `sql-mcp-*` ports, or attach other services to the `db` network without a reason. The SQL MCP sidecars have no authentication of their own; network membership is what keeps them Hermes-only. If you must reach Postgres from the host, bind `127.0.0.1` in `docker-compose.override.yml`.
 - Put `DB_DATA_DIR` in a cloud-synced folder.
-- Give a Bitwarden account `BW_SCOPE=all`. The agent can then fill every login in that vault, and code it runs in the browser can read each filled password. Keep the scope to one folder or collection (`make doctor` warns about `all`).
-- Use `BW_UNLOCK=stored` with your personal account's master password unless you accept that the broker holds the key to your whole vault; the `folder:` scope only limits what it lists and fills. Prefer `collection:` with a separate member account. See [docs/bitwarden.md](docs/bitwarden.md#unlock).
+- Add a Bitwarden account with `SCOPE=all` (`make vault-add`, stored as `scope` on the account). The agent can then fill every login in that vault, and code it runs in the browser can read each filled password. Keep the scope to one folder or collection (`make doctor` warns about `all`).
+- Add your personal account with `UNLOCK=stored` (`make vault-add`, stored as `unlock` on the account) unless you accept that the broker holds the key to your whole vault; the `folder:` scope only limits what it lists and fills. Prefer `collection:` with a separate member account. See [docs/bitwarden.md](docs/bitwarden.md#unlock).
 - Publish the Vaultwarden port beyond `127.0.0.1`. The web vault holds what you store in local mode, with no other copy unless you back it up (`scripts/vault.sh backup DIR`).
 
 **Do:**

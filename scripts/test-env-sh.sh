@@ -229,6 +229,14 @@ for s in scripts/doctor.sh scripts/coding-root.sh scripts/context-root.sh \
   if grep -E -q '(^|[;&[:space:]])(source|\.)[[:space:]]+"?[^[:space:]"]*\.env"?([[:space:];]|$)' "${ROOT}/${s}"; then
     fail "${s} sources .env instead of reading it with env_get"
   fi
+  # The same through a variable (source "$envfile"), or any source between
+  # set -a and set +a, which is how a sourced file's keys get exported (AS-0183).
+  # shellcheck disable=SC2016  # a regex: $ and {} match those characters
+  if grep -E -q '(^|[;&[:space:]])(source|\.)[[:space:]]+"?\$\{?[A-Za-z_]*[Ee][Nn][Vv][A-Za-z_]*\}?"?([[:space:];]|$)' "${ROOT}/${s}" \
+    || awk '/(^|[;&[:space:]])set -a/ { on = 1 } /(^|[;&[:space:]])set \+a/ { on = 0 }
+      on && /(^|[;&[:space:]])(source|\.)[[:space:]]/ { found = 1 } END { exit !found }' "${ROOT}/${s}"; then
+    fail "${s} sources an env file; read its keys with env_get_file instead"
+  fi
 done
 
 # --- lib/env.sh: upsert_env and remove_env -------------------------------

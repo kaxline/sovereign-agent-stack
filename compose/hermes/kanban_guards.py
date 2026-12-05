@@ -17,7 +17,7 @@ patch-kanban-guards.py copies this file to ``hermes_cli/kanban_guards.py``.
   task gives up and it was filed by another task's worker, the creator task
   gets a comment naming the task and its error.
 
-``HERMES_KANBAN_GUARDS=0`` turns all three off.
+``HERMES_KANBAN_GUARDS`` set to ``0``, ``false``, ``no`` or ``off`` (any case) turns all three off.
 """
 from __future__ import annotations
 
@@ -38,8 +38,12 @@ _FINAL_GIT_ERRORS = ("Read-only file system", "Permission denied", "Operation no
 _FINAL_ERRNOS = {errno.EROFS, errno.EACCES, errno.EPERM}
 
 
+_OFF = ("0", "false", "no", "off")
+
+
 def enabled() -> bool:
-    return os.environ.get(ENV, "1").strip() != "0"
+    """On unless the flag is 0, false, no or off (any case, ends trimmed); unset or empty is on."""
+    return os.environ.get(ENV, "").strip().lower() not in _OFF
 
 
 def _refuse(message: str) -> None:

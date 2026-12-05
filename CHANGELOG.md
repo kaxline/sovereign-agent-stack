@@ -115,6 +115,47 @@ output needs these changes:
   `sync-profiles.sh` now warns that the profile is in `COMPOSE_PROFILES` but
   its flag is not 1. It removes nothing.
 
+- The client gateway's `compose/client-gateway/ACP.md` now documents what
+  `session/list` already does: it ignores `cwd` and `cursor`, returns no
+  `nextCursor`, asks Hermes for 200 sessions and then hides every session whose
+  stored source is not empty or `"boundary"` (a `session/new` `_meta` `source`
+  sets it), so the reply can be short while more exist. `schema/stack.json` now describes the extensions the gateway sends:
+  `tool.generating`, `title` on session setup `_meta`, `failureReason` and
+  `type` in error data, and the response `_meta` keys `queued`, `usage`, `cwd`,
+  `messagesOmitted`, `preview` and `messageCount`. Nothing on the wire changed.
+- `data-dir.sh migrate <to>` copies from the root the stack uses: an exported
+  `ASSISTANT_DATA_ROOT` when set, else the one in `.env`. It used to read
+  `.env` only. `migrate <from> <to>` is unchanged.
+- `messages_search` with `unread_only` counts only unread messages from other
+  people, as `messages_status` and `messages_chats` do; before, unread event
+  and unsent rows raised its `total` above `messages_status`'s `unread`.
+- `messages_chats` and `messages_search` answer a negative `offset` with
+  `{"error": "offset must be a non-negative integer"}`. Before,
+  `messages_chats` returned chats from the end of the list and
+  `messages_search` treated it as 0.
+- `HERMES_KANBAN_GUARDS` now turns the kanban guards off for `false`, `no`
+  and `off` as well as `0`, in any case and with surrounding spaces, like the
+  stack's other flags. Before, only `0` did; any other value left them on.
+  Unset or empty still means on.
+
+- `make doctor` reports an empty or quoted-empty `BUZZ_PRIVATE_KEY` in a Buzz
+  agent profile as needing a real key, as it already did for `CHANGE_ME`;
+  before, `BUZZ_PRIVATE_KEY=""` passed.
+
+- `agent-attach-buzz.sh` passes `BUZZ_RELAY_URL` to the hermes container
+  unchanged when there is no host `buzz` binary, so it joins channels and sets
+  the display name on the same Buzz community as the profile. It used to
+  rewrite `localhost` and `127.0.0.1` to `host.docker.internal`, which Buzz
+  treats as another community.
+
+- `buzz-relay.sh status` and `start` check the port in `BUZZ_RELAY_URL`
+  (3000 when it names none) instead of always 3000.
+
+- `buzz-admin.sh` reads `DATABASE_URL`, `REDIS_URL`, `BUZZ_RELAY_PRIVATE_KEY`
+  and `RELAY_URL` from the Buzz checkout's `.env` instead of sourcing the
+  file, so other keys in it no longer reach `buzz-admin`. Export any other
+  variable `buzz-admin` needs before running it.
+
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
   stdin takes `ro`, and `rw` for `write`; they are stored as
@@ -193,6 +234,10 @@ output needs these changes:
   fails when `api-server` holds an instance's read/write token, and compares
   `VIKUNJA_LOCAL_ENABLED` with profile `todo` and `VIKUNJA_MCP_ENABLED` with
   `todo-mcp`.
+
+- `bitwarden-setup admin-token` and `tls` without `--dir` name the directory
+  they wrote to (`/local`, or `/local/tls`) when a write fails, instead of
+  "None". Exit codes and other output are unchanged.
 
 ## v0.3.20 — 2026-12-03
 

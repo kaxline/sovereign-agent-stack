@@ -21,14 +21,12 @@ import sys
 import time
 from datetime import datetime, timezone
 from email.utils import parseaddr, parsedate_to_datetime
-from pathlib import Path
 from typing import Iterator
 
 import mail_credentials
 import mail_index as mi
 from mail_imap_conn import (AuthFailed, Connection, ImapError, Mailbox, Refused, fetch_items, flags_of,
                             quote, uid_of)
-import mail_imap_conn
 
 SUMMARY_BATCH = 500   # messages per summary FETCH
 DETAILS_BATCH = 25    # messages per full FETCH
@@ -36,14 +34,6 @@ DOCTOR_SAMPLE = 20
 # Special-use mailboxes left out of patterns (name one to include it). \All
 # and \Flagged are virtual: they hold copies of mail from other mailboxes.
 EXCLUDED_SPECIAL_USE = {"\\junk", "\\trash", "\\all", "\\flagged"}
-
-
-def account_settings(item: dict, base: Path, *, where: str) -> dict:
-    """For mail_index.load_config: the IMAP keys of one account, checked."""
-    try:
-        return mail_imap_conn.account_settings(item, base, where=where)
-    except mail_imap_conn.ConfigError as exc:
-        raise mi.ConfigError(str(exc)) from None
 
 
 def in_scope(box: Mailbox, patterns: list[str]) -> bool:

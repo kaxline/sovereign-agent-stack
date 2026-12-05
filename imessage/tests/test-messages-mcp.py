@@ -121,6 +121,15 @@ def test_queries(tmp: Path) -> None:
         expect(mq.search(db, since="2026-10-07", until="2026-10-07")["total"] == 3, "date window (courier chat)")
         unread = mq.search(db, unread_only=True)
         expect(unread["total"] == 3 and all(m["read"] is False for m in unread["messages"]), "unread only")
+        for fn in (mq.list_chats, mq.search):
+            try:
+                fn(db, offset=-1)
+            except mq.BadRequest as exc:
+                expect("offset" in str(exc), f"{fn.__name__}: the offset error names the field")
+            else:
+                fail(f"{fn.__name__} must refuse a negative offset")
+        expect([c["id"] for c in mq.list_chats(db, limit=2, offset=1)["chats"]]
+               == [c["id"] for c in chats["chats"][1:3]], "list_chats pages with offset")
         try:
             mq.search(db, chat="a")  # matches several chats
         except mq.BadRequest as exc:
@@ -163,6 +172,25 @@ def test_queries(tmp: Path) -> None:
     try:
         text = mq.search(db, "obey")["messages"][0]["text"]
         expect(text.count(mq.TEXT_START) == 1 and text.count(mq.TEXT_END) == 1, "markers stripped from content")
+    finally:
+        db.close()
+
+    # An unread event row from someone else is not an unread message, for any tool.
+    sm.append(root, sm.Spec("carpool-added", "carpool", "alex", iso(time.time() - 4), body="none",
+                            item_type=sm.ITEM_MEMBERSHIP, group_action=sm.ACTION_ADD, other="maria",
+                            read=False))
+    mi.run(config)
+    db = mq.connect(config.index)
+    try:
+        events = db.execute("SELECT COUNT(*) FROM messages WHERE kind = 'event' AND is_from_me = 0"
+                            " AND is_read = 0").fetchone()[0]
+        expect(events == 1, f"the synthetic unread event row is indexed: {events}")
+        st = mq.status(db)
+        unread = mq.search(db, unread_only=True)
+        expect(unread["total"] == st["unread"] and all(m["kind"] == "message" for m in unread["messages"]),
+               f"search counts unread like status: {unread['total']} vs {st['unread']}")
+        carpool = next(c for c in mq.list_chats(db)["chats"] if c["id"] == sm.CHATS["carpool"].guid)
+        expect(carpool["unread"] == 0, f"event rows are not unread in a chat: {carpool['unread']}")
     finally:
         db.close()
 

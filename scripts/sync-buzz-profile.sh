@@ -15,6 +15,8 @@ source "${ROOT}/scripts/lib/hermes-yaml.sh"
 source "${ROOT}/scripts/lib/python.sh"
 # shellcheck source=lib/agent-registry.sh
 source "${ROOT}/scripts/lib/agent-registry.sh"
+# shellcheck source=lib/buzz.sh
+source "${ROOT}/scripts/lib/buzz.sh"
 
 log() { printf '==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -187,9 +189,9 @@ if [[ "$enabled" -eq 1 ]]; then
     # block the operator after the eyes reaction.
     upsert_env "${profile_dir}/.env" BUZZ_ALLOW_ALL_USERS "true"
     # Do not overwrite an existing private key.
-    if ! grep -q '^BUZZ_PRIVATE_KEY=' "${profile_dir}/.env" 2>/dev/null; then
-      upsert_env "${profile_dir}/.env" BUZZ_PRIVATE_KEY "CHANGE_ME"
-      log "Seeded BUZZ_PRIVATE_KEY=CHANGE_ME in ${profile_dir}/.env — replace with the agent nsec"
+    if [[ "$(buzz_key_state "${profile_dir}/.env")" == missing ]]; then
+      upsert_env "${profile_dir}/.env" BUZZ_PRIVATE_KEY "$BUZZ_KEY_PLACEHOLDER"
+      log "Seeded BUZZ_PRIVATE_KEY=${BUZZ_KEY_PLACEHOLDER} in ${profile_dir}/.env — replace with the agent nsec"
     fi
     enable_buzz_on_profile_config "$name" "$relay"
     mark_gateway_running "$name"

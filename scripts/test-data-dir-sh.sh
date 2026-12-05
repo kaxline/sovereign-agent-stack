@@ -150,6 +150,15 @@ done
 [ "$(cat "${stack}/data/hermes/state.txt")" = state ] || fail "migrate --remove-source touched data/hermes"
 printf 'ok: migrate --remove-source\n'
 
+# --- migrate <to> takes its source from an exported ASSISTANT_DATA_ROOT ---
+printf 'ASSISTANT_DATA_ROOT=%s\n' "${home}/env-a" > "${stack}/.env"
+mkdir -p "${home}/env-a/memory" "${home}/exp-b/memory"
+printf 'a\n' > "${home}/env-a/memory/m.md"
+printf 'b\n' > "${home}/exp-b/memory/m.md"
+(export ASSISTANT_DATA_ROOT="${home}/exp-b"; dd migrate '~/moved4') || exit 1
+[ "$(cat "${home}/moved4/memory/m.md")" = b ] || fail "migrate <to> copied from the .env root, not the exported one"
+printf 'ok: migrate <to> honours an exported ASSISTANT_DATA_ROOT\n'
+
 # --- migrate refusals ---
 printf 'hermes\n' > "${tmp}/running"
 dd_fails migrate '~/moved2' '~/moved3'

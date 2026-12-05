@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Client gateway over a scripted Hermes (tasks 1.4–1.7): upstream login and
-tickets, sessions (create with systemPrompt, cwd and mcpServers; list; load with
-replay; resume; delete), prompt turns and their stream mapping, queued
+tickets, sessions (create with systemPrompt, cwd and mcpServers; list, with its
+source filter, ignored cwd and cursor, and 200-row cap; load with replay; resume;
+delete), prompt turns and their stream mapping, queued
 prompts, cancel, approvals, clarify, the error table, a live call that times
 out (reason runtime_timeout), a reaped runtime id, an upstream drop mid-turn
 (reason runtime_restarted), and no prompt text in the gateway's logs. Every frame validates against the ACP schema. Runs inside the
@@ -64,7 +65,7 @@ async def expect_error(c: Checks, coro, code: int, reason: str, what: str) -> No
 async def checks(c: Checks) -> None:
     from client_gateway.auth import Settings
     from client_gateway.hermes.backend import HermesBackend
-    from fake_tui_gateway import PASSWORD, USER, FakeTuiGateway
+    from fake_tui_gateway import PASSWORD, USER, FakeSession, FakeTuiGateway
 
     capture = LogCapture()
     logging.getLogger().addHandler(capture)
@@ -241,6 +242,28 @@ async def checks(c: Checks) -> None:
         asid = (await ag.request("session/new", {"cwd": "/", "mcpServers": []}))["sessionId"]
         c.expect(fake.sessions[asid].profile == "alpha", "agent session on its profile")
         c.expect([s["sessionId"] for s in (await ag.request("session/list", {}))["sessions"]] == [asid], "agent list")
+
+        # session/list as ACP.md documents it: only sources None, "" and "boundary" are
+        # listed; cwd and cursor are ignored; Hermes is asked for 200 rows and the source
+        # filter runs after, with no nextCursor.
+        hid = (await ag.request("session/new", {"cwd": "/", "mcpServers": [], "_meta": {NS: {"source": "cron"}}}))["sessionId"]
+        c.expect(fake.sessions[hid].source == "cron", f"_meta source stored: {fake.sessions[hid]}")
+        plain = await ag.request("session/list", {})
+        c.expect([s["sessionId"] for s in plain["sessions"]] == [asid], f"other source hidden: {plain}")
+        c.expect("nextCursor" not in plain, f"no nextCursor: {plain}")
+        asked = [p for m, p in fake.calls if m == "session.list"][-1]
+        c.expect(asked == {"limit": 200, "profile": "alpha"}, f"session.list params: {asked}")
+        c.expect(await ag.request("session/list", {"cwd": "/elsewhere", "cursor": "abc"}) == plain, "cwd and cursor ignored")
+        await ag.request("session/load", {"sessionId": hid, "cwd": "/", "mcpServers": []})
+        c.expect([p.get("source") for m, p in fake.calls if m == "session.resume"][-1] == "boundary",
+                 "resume sends source boundary for a hidden session")
+        # 200 hidden rows ahead of the listed one fill Hermes' page, so it is not returned.
+        listed = dict(fake.sessions)
+        fake.sessions = {f"20261112_110000_{i:06d}": FakeSession(f"20261112_110000_{i:06d}", "alpha", "cron") for i in range(200)}
+        fake.sessions.update(listed)
+        capped = await ag.request("session/list", {})
+        c.expect(capped["sessions"] == [] and "nextCursor" not in capped, f"cap applies before the filter: {capped}")
+        fake.sessions = listed
         await expect_error(c, ag.request("session/load", {"sessionId": sid, "cwd": "/", "mcpServers": []}),
                            -32002, "session_not_found", "agent can't load the assistant's session")
 

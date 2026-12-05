@@ -11,8 +11,9 @@ The password comes from the Keychain through the mail apps' launcher, or, for
 terminal runs, from the environment variable the account's `password_env`
 names (see mail_credentials.py). It never comes from the config file.
 
-mail_index also calls config_path(), which resolves a path setting against
-the config file's directory.
+mail_index also uses ConfigError, read_config_toml(), config_path(), which
+resolves a path setting against the config file's directory, and
+account_settings().
 """
 
 from __future__ import annotations
@@ -137,16 +138,26 @@ def account_settings(item: dict, base: Path, *, where: str) -> dict:
             "drafts_mailbox": drafts_mailbox}
 
 
+def read_config_toml(path: Path) -> dict:
+    """The parsed TOML of the config file at path. Raises ConfigError with one
+    line for a missing, unreadable, non-UTF-8 or malformed file."""
+    try:
+        return tomllib.loads(path.read_text())
+    except FileNotFoundError:
+        raise ConfigError(f"config not found: {path}") from None
+    except UnicodeDecodeError:
+        raise ConfigError(f"config is not valid UTF-8: {path}") from None
+    except OSError as exc:
+        raise ConfigError(f"config can't be read ({type(exc).__name__}): {path}") from None
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"config is not valid TOML: {exc}") from None
+
+
 def imap_accounts(config_path: Path) -> dict[str, tuple[str, dict]]:
     """{ID: (id, settings)} for the config's imap accounts, without the rest
     of the indexer config. For the drafts helper, which has no index."""
     path = Path(config_path)
-    try:
-        raw = tomllib.loads(path.read_text())
-    except FileNotFoundError:
-        raise ConfigError(f"config not found: {path}") from None
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"config is not valid TOML: {exc}") from None
+    raw = read_config_toml(path)
     default = raw.get("source", "script")
     out = {}
     for i, item in enumerate(raw.get("accounts") or []):

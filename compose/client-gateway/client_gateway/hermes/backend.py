@@ -33,6 +33,10 @@ from .upstream import UPSTREAM_TIMEOUT_S, HermesError, Upstream, UpstreamDown
 log = logging.getLogger("client_gateway.hermes")
 
 SOURCE = "boundary"
+# session/list returns only rows whose Hermes source is one of these. session/new
+# stores the client's _meta source when it sends one, so a session created with
+# any other source exists and loads by id but never appears in session/list.
+# Resume sends SOURCE whatever the session was created with.
 LISTED_SOURCES = {None, "", "boundary"}
 CONTEXT_URI = "stack:context"
 MAX_CONTEXT_CHARS = 16_000
@@ -236,6 +240,13 @@ class HermesBackend(Backend):
         return None
 
     async def list_sessions(self, identity: Identity, params: dict) -> dict:
+        """The identity's sessions, one page with no ``nextCursor``.
+
+        ``params`` is not read: ``cwd`` and ``cursor`` are ignored. Hermes is asked
+        for 200 rows, and rows whose source is not in ``LISTED_SOURCES`` are
+        dropped after that, so the list can hold fewer than 200 sessions while
+        more exist.
+        """
         res = await self._call("session.list", {"limit": 200, **self._profile(identity)})
         out = []
         for row in res.get("sessions") or []:

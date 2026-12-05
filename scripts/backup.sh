@@ -128,9 +128,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# inside PATH DIR: whether PATH is DIR or under it.
-inside() { [[ "$1" == "$2" || "$1" == "$2/"* ]]; }
-
 project_name() {
   if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then
     printf '%s\n' "$COMPOSE_PROJECT_NAME"
@@ -234,19 +231,19 @@ collect_parts() {
   root="${root%/}"
 
   local stack_excl="./data ./backups ./.git ./.claude/worktrees ./.install-tmp.* ./.install.lock"
-  if inside "$DEST" "$ROOT" && [[ "$DEST" != "${ROOT}/backups" ]]; then
+  if path_is_inside "$DEST" "$ROOT" && [[ "$DEST" != "${ROOT}/backups" ]]; then
     dest_rel="./${DEST#"${ROOT}"/}"
     stack_excl="${stack_excl} ${dest_rel}"
   fi
   add_part dir stack "$ROOT" "$stack_excl"
 
   local data_excl="$DATA_EXCLUDES"
-  inside "$DEST" "$data" && data_excl="${data_excl} ./${DEST#"${data}"/}"
+  path_is_inside "$DEST" "$data" && data_excl="${data_excl} ./${DEST#"${data}"/}"
   [[ -d "$data" ]] && add_part dir data "$data" "$data_excl"
 
-  if [[ -d "$root" ]] && ! inside "$root" "$data"; then
+  if [[ -d "$root" ]] && ! path_is_inside "$root" "$data"; then
     local root_excl="$ROOT_EXCLUDES"
-    inside "$DEST" "$root" && root_excl="${root_excl} ./${DEST#"${root}"/}"
+    path_is_inside "$DEST" "$root" && root_excl="${root_excl} ./${DEST#"${root}"/}"
     add_part dir data-root "$root" "$root_excl"
   fi
 
@@ -257,9 +254,9 @@ collect_parts() {
     [[ -n "$val" ]] || continue
     path="$(expand_user_path "$val")"
     [[ -d "$path" ]] || continue
-    inside "$path" "$data" && continue
-    inside "$path" "$root" && continue
-    inside "$path" "$ROOT" && continue
+    path_is_inside "$path" "$data" && continue
+    path_is_inside "$path" "$root" && continue
+    path_is_inside "$path" "$ROOT" && continue
     add_part dir "dir-${key}" "$path" ""
   done < <(dir_keys)
 
@@ -429,7 +426,7 @@ cmd_restore() {
       *) excl="" ;;
     esac
     [[ -f "${FROM}/${file}" ]] || fail bad_input "${FROM}/${file} is missing"
-    if [[ "$kind" == dir ]] && inside "$FROM" "$src"; then
+    if [[ "$kind" == dir ]] && path_is_inside "$FROM" "$src"; then
       fail bad_input "the backup is inside ${src}, which restore replaces; move it elsewhere first"
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$kind" "$name" "$src" "$file" "$excl" >> "$plan"

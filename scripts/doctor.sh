@@ -19,6 +19,8 @@ source "$ROOT/scripts/lib/doctor-addon.sh"
 source "$ROOT/scripts/lib/python.sh"
 # shellcheck source=lib/projects.sh
 source "$ROOT/scripts/lib/projects.sh"
+# shellcheck source=lib/buzz.sh
+source "$ROOT/scripts/lib/buzz.sh"
 
 # doctor_py [--mount PATH]... ARGS...: python3 for doctor's checks, through
 # fast_python (lib/python.sh): the host's python3 when it works, else the
@@ -658,9 +660,7 @@ if [[ "$buzz_enabled" -eq 1 ]]; then
       [[ -n "$name" ]] || continue
       if [[ -d "data/hermes/profiles/${name}" ]]; then
         ok "Buzz agent directory exists: data/hermes/profiles/${name}"
-        if [[ -f "data/hermes/profiles/${name}/.env" ]] \
-          && grep -q '^BUZZ_PRIVATE_KEY=' "data/hermes/profiles/${name}/.env" \
-          && ! grep -qE '^BUZZ_PRIVATE_KEY=(CHANGE_ME)?$' "data/hermes/profiles/${name}/.env"; then
+        if [[ "$(buzz_key_state "data/hermes/profiles/${name}/.env")" == set ]]; then
           ok "profile ${name} has BUZZ_PRIVATE_KEY set"
         else
           warn "profile ${name} needs a real BUZZ_PRIVATE_KEY — re-run: make agent-create NAME=${name} WITH=buzz"
