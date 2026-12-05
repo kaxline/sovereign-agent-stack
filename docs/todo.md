@@ -199,7 +199,8 @@ check passes. It fails with one of these:
 
 | Error | Meaning |
 |---|---|
-| `bad_value` | The slug isn't lowercase letters, digits and hyphens with a letter first; the URL isn't `http(s)` or holds a user name or password before the host; `access` isn't `read` or `write`; `local` isn't true or false; a token has whitespace or control characters; or `account` or `account_password` was sent (`todo.sh init` sets those) |
+| `bad_slug` | The slug isn't lowercase letters, digits and hyphens with a letter first |
+| `bad_input` | The URL isn't `http(s)` or holds a user name or password before the host; `access` isn't `read` or `write`; `local` isn't true or false; a token has whitespace or control characters; `account` or `account_password` was sent (`todo.sh init` sets those); or the slug `main` was sent without `local: true` |
 | `local_mismatch` | `local: true` with a URL other than `http://vikunja:3456`, or that URL without `local: true` |
 | `local_off` | `local: true` while `VIKUNJA_LOCAL_ENABLED=0` |
 | `missing_token` | `access` needs a token that wasn't sent |
@@ -251,27 +252,54 @@ instance with other people. `read` maps to `token_ro` and `write` to
 session, answers `GET` and `DELETE` with 405, and replies to `POST` as
 `text/event-stream`.
 
-`todo.sh key` manages one person's API token on a Vikunja:
+`todo.sh key` manages one person's API token on a Vikunja, for Boundary:
 
 ```bash
-./scripts/todo.sh key create --name alice --access read     # {"id": ..., "token": ...}
-./scripts/todo.sh key list --name alice --json
-./scripts/todo.sh key revoke --id 12
+./scripts/todo.sh key create --name NAME --access read|write [--slug S [--owner-stdin]] [--json]
+./scripts/todo.sh key revoke --id ID [--slug S [--owner-stdin]] [--json]
+./scripts/todo.sh key list --name NAME [--slug S [--owner-stdin]] [--json]
 ```
 
+With `--json`, `todo.sh` follows the [host script rules](extending.md#json-lines):
+stdout holds one `done` or `error` line, and progress goes to stderr.
+
+```json
+{"phase":"done","id":"12","token":"..."}
+{"phase":"done"}
+{"phase":"done","keys":[{"id":"12","name":"alice"}]}
+```
+
+`create` returns the first line, `revoke` the second and `list` the third.
+Without `--json`, `create` prints the token alone, `list` prints `id name` per
+token and `revoke` prints nothing. The token appears nowhere else.
+
 `create` makes a token titled `member:<name>:ro` or `member:<name>:rw`, with
-the permissions and expiry of Hermes' own token for that level, and prints it
-once. `NAME` is 1 to 64 letters, digits, `.`, `_` or `-`. `revoke` deletes by id
-and refuses any token whose title doesn't start with `member:`, so Hermes' own
-tokens can't be removed through it. `list` prints the `id` and `name` of tokens
-titled exactly `member:<name>:ro` or `member:<name>:rw`.
+the permissions and expiry of Hermes' own token for that level. `NAME` is 1 to
+64 letters, digits, `.`, `_` or `-`. `revoke` deletes by id and refuses any
+token whose title doesn't start with `member:`, so Hermes' own tokens can't be
+removed through it; an id that doesn't qualify is `not_found`. `list` returns
+the tokens titled exactly `member:<name>:ro` or `member:<name>:rw`.
 
 Without `--slug`, the command signs in to `main` with the stored account.
 `--slug` names another local instance (same sign-in) or a remote one; a remote
 Vikunja needs `--owner-stdin` and `{"username": "...", "password": "..."}` on
-stdin. A failure is one `{"error", "message"}` JSON line on stdout and exit
-code 4 with `login_refused`, `unreachable`, `local_off`, `not_found`,
-`bad_input` or `failed`.
+stdin, and without it the command fails with `bad_input`.
+
+A failure is the `error` line from the shared rules, or without `--json` a
+`[todo] ERROR:` line on stderr, with the exit code the rules give for the name.
+`todo.sh` uses the shared names `bad_input`, `bad_slug`, `not_found`,
+`login_refused`, `timeout`, `server_unreachable`, `missing_settings` and
+`command_failed`, plus these add-on names:
+
+- `local_off`: the instance is the bundled server and `VIKUNJA_LOCAL_ENABLED`
+  is 0, Docker isn't running, or `vikunja-proxy` isn't up.
+- `local_mismatch`, `missing_token`, `no_mcp`, `ro_can_write` and
+  `rw_cant_write`: the `connect` hook's checks, under
+  [Connect another Vikunja](#connect-another-vikunja).
+
+`todo.sh init --json` reports the steps `migrate`, `account`, `tokens`,
+`store` and `proxy`. `connect` reports `check-token-rw`, `check-token-ro`,
+`check-tools-ro` and `check-tools-rw`, for the tokens that were sent.
 
 ## Your existing markdown list
 

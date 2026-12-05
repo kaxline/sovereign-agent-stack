@@ -175,28 +175,31 @@ jq_py() { "$REAL_PYTHON" -I -c 'import json,sys; v=json.load(open(sys.argv[1]));
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # hook EXPECTED JSON ARGS...: pipes JSON to todo.sh ARGS; EXPECTED is "done" or
-# the error name the last stdout line must carry. Stdout is only hook JSON.
+# the error name the last stdout line must carry. Stdout is only protocol lines
+# (assert_json_lines), every setup line has a step, and the exit status is the
+# error's (2 for bad_input, bad_slug and not_found, else 4).
 hook() {
-  local want="$1" json="$2" rc=0
+  local want="$1" json="$2" rc=0 wantrc=4
   shift 2
   : > "$CALL_LOG"
   printf '%s' "$json" | "$todo" "$@" > "$out" 2> "$err" || rc=$?
   no_leak "$* ($want)"
+  if [ "$want" = "done" ]; then assert_json_lines "$out" "done"; else assert_json_lines "$out" error; fi
   "$REAL_PYTHON" -I -c '
 import json, sys
-lines = open(sys.argv[1]).read().splitlines()
-assert lines, "no output"
-for l in lines:
-    assert json.loads(l)["phase"] in ("setup", "done", "error"), l
-for l in lines[:-1]:
-    assert json.loads(l)["phase"] == "setup", l
-' "$out" || fail "$* ($want): stdout is not hook JSON lines: $(cat "$out")"
+for l in open(sys.argv[1]).read().splitlines():
+    o = json.loads(l)
+    if o["phase"] == "setup":
+        assert isinstance(o.get("step"), str) and o["step"] and o["status"] in ("running", "done"), l
+' "$out" || fail "$* ($want): a setup line has no step: $(cat "$out")"
   last="$(tail -1 "$out")"
   case "$want" in
     done) [ "$rc" = 0 ] || fail "$*: exit $rc for done ($(cat "$out" "$err"))"
       printf '%s' "$last" | grep -q '"phase":"done"' || fail "$*: want done, got $last" ;;
-    *) [ "$rc" != 0 ] || fail "$*: exit 0 for error $want"
-      printf '%s' "$last" | grep -q "\"error\":\"$want\"" || fail "$*: want $want, got $last" ;;
+    *) case "$want" in bad_input | bad_slug | not_found) wantrc=2 ;; esac
+      [ "$rc" = "$wantrc" ] || fail "$*: exit $rc for error $want, want $wantrc"
+      printf '%s' "$last" | grep -q "\"error\":\"$want\"" || fail "$*: want $want, got $last"
+      grep -q '^\[todo\] ERROR: ' "$err" || fail "$*: no [todo] ERROR line on stderr" ;;
   esac
 }
 
@@ -207,15 +210,18 @@ c() { printf '{"url":"%s","access":"%s",%s}' "$1" "$2" "$3"; }
 RW='"token_rw":"tk-rw-SECRET"'
 RO='"token_ro":"tk-ro-SECRET"'
 
-hook bad_value "$(c "$BASE" write "$RW")" connect --slug Bad_1 --json
-hook bad_value "$(c ftp://example.com write "$RW")" connect --slug team --json
-hook bad_value "$(c "http://user:pw@example.com" write "$RW")" connect --slug team --json
-hook bad_value "$(c "$BASE" write '"token_rw":"tk rw SECRET"')" connect --slug team --json
-hook bad_value "$(c "$BASE" bogus "$RW")" connect --slug team --json
-hook bad_value "$(c "$BASE" write "$RW,\"account\":\"keith\"")" connect --slug team --json
-hook bad_value "$(c "$BASE" write "$RW,\"account_password\":\"$PW\"")" connect --slug team --json
+hook bad_slug "$(c "$BASE" write "$RW")" connect --slug Bad_1 --json
+hook bad_input "$(c ftp://example.com write "$RW")" connect --slug team --json
+hook bad_input "$(c "http://user:pw@example.com" write "$RW")" connect --slug team --json
+hook bad_input "$(c "$BASE" write '"token_rw":"tk rw SECRET"')" connect --slug team --json
+hook bad_input "$(c "$BASE" bogus "$RW")" connect --slug team --json
+hook bad_input "$(c "$BASE" write "$RW,\"account\":\"keith\"")" connect --slug team --json
+hook bad_input "$(c "$BASE" write "$RW,\"account_password\":\"$PW\"")" connect --slug team --json
 grep -q 'set by todo.sh init' "$out" || fail "the account refusal points to init"
-hook bad_value 'not json' connect --slug team --json
+hook bad_input 'not json' connect --slug team --json
+# access null or empty (omitting it means the manifest default, write): bad_input, exit 2.
+hook bad_input '{"url":"'"$BASE"'","access":null,"token_rw":"tk-rw-SECRET"}' connect --slug team --json
+grep -q 'access must be read or write' "$out" || fail "the missing access is named ($(cat "$out"))"
 hook local_mismatch "$(c http://vikunja:3456 write "$RW")" connect --slug team --json
 hook local_mismatch "$(c "$BASE" write "$RW,\"local\":true")" connect --slug team --json
 reset_env VIKUNJA_LOCAL_ENABLED=0
@@ -244,6 +250,9 @@ hook no_mcp "$(c "$BASE" read '"token_ro":"tk-nolist-SECRET"')" connect --slug t
 grep -q 'token_ro' "$out" || fail "no_mcp names token_ro ($(cat "$out"))"
 
 hook "done" "$(c "$BASE" write "$RW,$RO")" connect --slug team --json
+for st in check-token-rw check-token-ro check-tools-rw check-tools-ro; do
+  grep -q "\"step\":\"$st\",\"status\":\"done\"" "$out" || fail "connect reports step $st ($(cat "$out"))"
+done
 printf '%s' "$last" | grep -qx '{"phase":"done","account":"team","mcp":\["todos-team"\]}' || fail "done line: $last"
 [ "$(grep -c 'api/v2/mcp' "$CALL_LOG")" -ge 4 ] || fail "connect probes both tokens and lists their tools ($(cat "$CALL_LOG"))"
 hook "done" "$(c "$BASE" read "$RO")" connect --slug team --replace --json
@@ -267,8 +276,12 @@ hook "done" '' disconnect --slug team --json
 printf '%s' "$last" | grep -q 'message' && fail "a remote disconnect has no note"
 hook "done" '' disconnect --slug main --json
 printf '%s' "$last" | grep -q 'account and its lists stay' || fail "a local disconnect says the account stays ($last)"
-hook bad_value '' disconnect --slug Bad_1 --json
-"$todo" connect --slug x < /dev/null > "$out" 2> "$err" && fail "connect without --json should fail"
+hook bad_slug '' disconnect --slug Bad_1 --json
+rc=0
+"$todo" connect --slug x < /dev/null > "$out" 2> "$err" || rc=$?
+[ "$rc" = 2 ] || fail "connect without --json should exit 2 ($rc)"
+[ ! -s "$out" ] || fail "connect without --json prints nothing on stdout ($(cat "$out"))"
+grep -q '^\[todo\] ERROR: ' "$err" || fail "connect without --json says why on stderr"
 
 # --- migrate ---
 LEGACY_ENV=("VIKUNJA_MCP_ENABLED=1" "VIKUNJA_USERNAME=keith" "VIKUNJA_PASSWORD=$PW"
@@ -280,7 +293,7 @@ grep -qx 'VIKUNJA_LOCAL_ENABLED=1' "$ENV_FILE" || fail "migrate copies VIKUNJA_M
 grep -qx 'VIKUNJA_MCP_ENABLED=1' "$ENV_FILE" || fail "migrate leaves VIKUNJA_MCP_ENABLED"
 for k in VIKUNJA_USERNAME VIKUNJA_PASSWORD VIKUNJA_MCP_TOKEN_RO VIKUNJA_MCP_TOKEN_RW; do
   grep -q "^$k=" "$ENV_FILE" && fail "migrate leaves $k in .env"
-  grep -q "$k" "$out" || fail "migrate names $k in its log"
+  grep -q "$k" "$err" || fail "migrate names $k in its log on stderr"
 done
 jq_py "$store/instances/main.json" 'v == {"url": "http://vikunja:3456", "local": True, "access": "write", "account": "keith"}' \
   || fail "instance main holds the bundled server ($(cat "$store/instances/main.json"))"
@@ -301,7 +314,8 @@ snap() { { cat "$ENV_FILE"; find "$store" -type f | sort | xargs cat; } | cksum;
 s1="$(snap)"
 "$todo" migrate > "$out" 2> "$err" || fail "second migrate failed"
 [ "$(snap)" = "$s1" ] || fail "a second migrate changed something"
-grep -q 'Moved' "$out" && fail "a second migrate logs a move"
+grep -q 'Moved' "$err" && fail "a second migrate logs a move"
+[ ! -s "$out" ] || fail "migrate prints nothing on stdout ($(cat "$out"))"
 # A removed map is rebuilt from main.
 rm "$map"
 "$todo" migrate > "$out" 2> "$err"
@@ -365,7 +379,11 @@ printf '{"url": "http://vikunja:3456", "local": true, "access": "write", "accoun
 printf '%s' "$PW" > "$store/secrets/main.account_password"
 "$todo" init --json > "$out" 2> "$err" || fail "init failed ($(cat "$out" "$err"))"
 no_leak init
-[ "$(cat "$out")" = '{"phase":"done","account":"keith","mcp":["todos-main"]}' ] || fail "init's done line: $(cat "$out")"
+assert_json_lines "$out" "done"
+[ "$(tail -1 "$out")" = '{"phase":"done","account":"keith","mcp":["todos-main"]}' ] || fail "init's done line: $(cat "$out")"
+for st in account tokens store proxy; do
+  grep -q "\"step\":\"$st\",\"status\":\"done\"" "$out" || fail "init reports step $st ($(cat "$out"))"
+done
 [ "$(cat "$store/secrets/main.token_rw")" = minted-SECRET1 ] || fail "init stores token_rw"
 [ "$(cat "$store/secrets/main.token_ro")" = minted-SECRET2 ] || fail "init stores token_ro"
 [ "$(mode_of "$store/secrets/main.token_rw")" = 600 ] || fail "token_rw is not 0600"
@@ -388,6 +406,7 @@ printf '{"url": "http://vikunja:3456", "local": true, "access": "write", "accoun
 printf 'has space' > "$store/secrets/main.account_password"
 "$todo" init --json > "$out" 2> "$err" || fail "init with a non-hex password failed ($(cat "$out" "$err"))"
 grep -q 'user reset-password' "$CALL_LOG" || fail "a non-hex password is reset through the CLI"
+assert_json_lines "$out" "done"
 grep -q "generated hex form" "$err" || fail "the reset says why ($(cat "$err"))"
 grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the stored password is hex ($(cat "$store/secrets/main.account_password"))"
 # New account: the password is in main as soon as the CLI made it.
@@ -400,6 +419,7 @@ case "$(cat "$store/secrets/main.token_rw")" in minted-SECRET*) ;; *) fail "toke
 reset_env VIKUNJA_LOCAL_ENABLED=1
 printf 'VIKUNJA_PORT=9\nVIKUNJA_LOCAL_ENABLED=1\n' > "$ENV_FILE"
 NO_USERS=1 "$todo" init --json > "$out" 2> "$err" && fail "init should fail without a server"
+assert_json_lines "$out" error
 grep -Eq '^[0-9a-f]{48}$' "$store/secrets/main.account_password" || fail "the password survives a failed token mint"
 printf 'VIKUNJA_PORT=%s\nVIKUNJA_LOCAL_ENABLED=1\n' "$PORT" > "$ENV_FILE"
 
@@ -414,14 +434,15 @@ grep -q '^VIKUNJA_USERNAME=\|^VIKUNJA_PASSWORD=' "$ENV_FILE" && fail "init remov
 # The bundled server off: init touches nothing, starts nothing and exits 0.
 reset_env VIKUNJA_MCP_ENABLED=0 VIKUNJA_LOCAL_ENABLED=0
 "$todo" init --json > "$out" 2> "$err" || fail "init with the bundled server off failed ($(cat "$out" "$err"))"
-grep -q '"phase":"done"' "$out" || fail "init with the server off ends with a done line ($(cat "$out"))"
+assert_json_lines "$out" "done"
 grep -q '"mcp":\[\]' "$out" || fail "init with the server off registers no server ($(cat "$out"))"
 grep -qx 'VIKUNJA_LOCAL_ENABLED=0' "$ENV_FILE" || fail "init leaves VIKUNJA_LOCAL_ENABLED off"
 grep -qx 'VIKUNJA_MCP_ENABLED=0' "$ENV_FILE" || fail "init leaves VIKUNJA_MCP_ENABLED off"
 grep -Eq 'compose|user ' "$CALL_LOG" && fail "init with the server off calls docker compose ($(grep docker "$CALL_LOG"))"
 [ ! -f "$store/instances/main.json" ] || fail "init with the server off writes no instance"
 "$todo" init > "$out" 2> "$err" || fail "init without --json and the server off failed"
-grep -q 'VIKUNJA_LOCAL_ENABLED' "$out" || fail "init says how to turn the server on ($(cat "$out"))"
+grep -q 'VIKUNJA_LOCAL_ENABLED' "$err" || fail "init says how to turn the server on on stderr ($(cat "$err"))"
+[ ! -s "$out" ] || fail "init without --json prints nothing on stdout ($(cat "$out"))"
 
 # A remote Vikunja named main is never overwritten by init.
 reset_env VIKUNJA_LOCAL_ENABLED=1
@@ -429,13 +450,14 @@ mkdir -p "$store/instances" "$store/secrets"
 printf '{"url": "https://vikunja.example.com", "local": false, "access": "read"}\n' > "$store/instances/main.json"
 printf 'remote-ro-SECRET' > "$store/secrets/main.token_ro"
 "$todo" init --json > "$out" 2> "$err" && fail "init over a remote main should fail"
-grep -q '"phase":"error"' "$out" || fail "init over a remote main ends with an error line ($(cat "$out"))"
+assert_json_lines "$out" error
+grep -q '"error":"bad_input"' "$out" || fail "init over a remote main is bad_input ($(cat "$out"))"
 jq_py "$store/instances/main.json" 'v["url"] == "https://vikunja.example.com"' || fail "init changed a remote main"
 [ "$(cat "$store/secrets/main.token_ro")" = remote-ro-SECRET ] || fail "init touched a remote main's token"
 
 # connect refuses main unless it is the bundled server.
 reset_env VIKUNJA_LOCAL_ENABLED=1
-hook bad_value "$(c "$BASE" write "$RW")" connect --slug main --json
+hook bad_input "$(c "$BASE" write "$RW")" connect --slug main --json
 grep -q 'bundled server' "$out" || fail "the main refusal says why ($(cat "$out"))"
 
 # The usage text names every command.

@@ -15,6 +15,13 @@ source "${ROOT}/scripts/lib/secret.sh"
 source "${ROOT}/scripts/lib/python.sh"
 # shellcheck source=lib/mcp-probe.sh
 source "${ROOT}/scripts/lib/mcp-probe.sh"
+# shellcheck source=lib/json-lines.sh
+source "${ROOT}/scripts/lib/json-lines.sh"
+# shellcheck disable=SC2034  # read by lib/json-lines.sh
+JL_PREFIX=todo
+JL_JSON=0
+jl_init
+JL_STEP=""
 
 ENV_PATH="${ENV_FILE:-.env}"
 SERVICE_FILE="${ROOT}/compose/postgres/services/vikunja.env"
@@ -72,30 +79,34 @@ Commands:
               connect --force.
   disconnect  addon.sh's hook for removing an instance. For the bundled
               server it notes that the account and its lists stay.
-  key create --name NAME --access read|write [--slug S [--owner-stdin]]
-  key revoke --id ID [--slug S [--owner-stdin]]
-  key list --name NAME [--slug S [--owner-stdin]] --json
+  key create --name NAME --access read|write [--slug S [--owner-stdin]] [--json]
+  key revoke --id ID [--slug S [--owner-stdin]] [--json]
+  key list --name NAME [--slug S [--owner-stdin]] [--json]
               One person's Vikunja API token, for Boundary. NAME is 1 to 64
               letters, digits, '.', '_' or '-'. create makes a token titled
               member:NAME:ro or member:NAME:rw, with the permissions and expiry
-              of Hermes' own tokens for that level, and prints {"id","token"}
-              on one line. revoke prints nothing and deletes only tokens whose
-              title starts with member:, so Hermes' tokens can't be revoked
-              through it. list prints {"id","name"} per token titled exactly
-              member:NAME:ro or member:NAME:rw. A failure is one
-              {"error","message"} line on stdout and exit 4: login_refused,
-              unreachable, local_off, not_found, bad_input or failed. Progress
-              goes to stderr, and the token never does. Slug main (the
-              default) and any other local instance sign in with the account
-              stored by init. A remote instance needs --owner-stdin with one
-              JSON object {"username","password"} on stdin, which keeps the
-              login off every command line and environment.
+              of Hermes' own tokens for that level. revoke deletes only tokens
+              whose title starts with member:, so Hermes' tokens can't be
+              revoked through it. list covers tokens titled exactly
+              member:NAME:ro or member:NAME:rw. With --json, stdout is one
+              done line: {"id","token"} for create, {} for revoke,
+              {"keys":[{"id","name"}]} for list. Without it, create prints the
+              token alone, list prints "id name" lines and revoke prints
+              nothing. A failure is the protocol's error line (docs/todo.md
+              names them); progress goes to stderr, and the token never does.
+              Slug main (the default) and any other local instance sign in
+              with the account stored by init. A remote instance needs
+              --owner-stdin with one JSON object {"username","password"} on
+              stdin, which keeps the login off every command line and
+              environment.
   open        Open the web app, signed in (http://localhost:3456/login-local).
 
---json (prepare, init and migrate, as addon.sh enable runs them for the
-vikunja add-on): progress goes to stderr, and init ends with one JSON done
-line on stdout naming the account and the todos-main MCP server. connect and
-disconnect always print JSON lines on stdout.
+--json (as addon.sh enable runs prepare, init and migrate for the vikunja
+add-on): stdout is JSON lines only (docs/extending.md#json-lines). init
+reports the steps migrate, account, tokens, store and proxy and ends with a
+done line naming the account and the todos-main MCP server. Progress and
+warnings go to stderr as "[todo] text" in either mode. connect and disconnect
+need --json.
 
 Examples:
   make todo-init
@@ -103,43 +114,19 @@ Examples:
 EOF
 }
 
-JSON=0
-OUT_FD=1
-log() { if [[ "$JSON" == 1 ]]; then printf '[todo] %s\n' "$1" >&2; else printf '[todo] %s\n' "$1"; fi; }
-warn() { printf '[todo] %s\n' "$1" >&2; }
+# JSON lines and stderr text follow docs/extending.md#json-lines. A command's
+# result goes to fd 3, the stdout jl_init saved; any other stdout goes to
+# stderr (see the end of the file). note is progress (quiet while ensure runs
+# prepare), warn is a warning; lib/secret.sh reports a failed write through
+# warn.
+TODO_QUIET=""
+note() { [[ -n "$TODO_QUIET" ]] || jl_log "$1"; }
+warn() { jl_log "warning: $1"; }
 
-# JSON string content: backslashes and quotes escaped, control characters
-# dropped.
-json_text() {
-  local s
-  s="$(printf '%s' "$1" | tr -d '\000-\037')"
-  s="${s//\\/\\\\}"
-  printf '%s' "${s//\"/\\\"}"
-}
-
-die() {
-  printf '[todo] ERROR: %s\n' "$1" >&2
-  if [[ "$JSON" == 1 ]]; then
-    printf '{"phase":"error","error":"command_failed","message":"%s"}\n' "$(json_text "$1")" >&"$OUT_FD"
-  fi
-  exit 1
-}
-
-# connect and disconnect: fd 3 is the real stdout and carries only the hook's
-# JSON lines; everything else goes to stderr.
-json_mode() {
-  JSON=1
-  OUT_FD=3
-  exec 3>&1 1>&2
-}
-phase() { # phase running|done MESSAGE
-  printf '{"phase":"setup","status":"%s","message":"%s"}\n' "$1" "$(json_text "$2")" >&3
-}
-fail_with() { # fail_with ERROR-NAME MESSAGE
-  printf '[todo] ERROR: %s\n' "$2" >&2
-  printf '{"phase":"error","error":"%s","message":"%s"}\n' "$1" "$(json_text "$2")" >&3
-  exit 1
-}
+# step NAME MESSAGE / step_done MESSAGE: setup lines for one stage of init and
+# connect; a failure until the next step is reported at NAME.
+step() { JL_STEP="$1"; jl_setup "$1" running ",\"message\":$(jl_str "$2")"; }
+step_done() { jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "$1")"; }
 
 # One private temp directory per run, removed on exit. Secrets pass between
 # this script and Python as files in it, never on argv. Call it in the main
@@ -175,9 +162,10 @@ store_py() {
     -I "${ROOT}/scripts/lib/vikunja_store.py" "$@"
 }
 
-# write_secret_file FILE VALUE: VALUE into FILE, 0600, without a trailing newline.
-write_secret_file() {
-  (umask 077 && printf '%s' "$2" > "$1")
+# put_secret PATH VALUE: lib/secret.sh's write_secret_value; a failure ends the
+# run with an error line.
+put_secret() {
+  write_secret_value "$1" "$2" warn || jl_die "couldn't write ${1##*/}"
 }
 
 cmd_prepare() {
@@ -189,16 +177,16 @@ cmd_prepare() {
   if ! grep -q '^VIKUNJA_DATABASE_PASSWORD=' "$SERVICE_FILE"; then
     local password
     password="$(grep -E '^DB_SERVICE_PASSWORD=' "$SERVICE_FILE" | head -1 | cut -d= -f2-)"
-    [[ -n "$password" ]] || die "${SERVICE_FILE#"${ROOT}"/} has no DB_SERVICE_PASSWORD"
+    [[ -n "$password" ]] || jl_die "${SERVICE_FILE#"${ROOT}"/} has no DB_SERVICE_PASSWORD" missing_settings
     printf 'VIKUNJA_DATABASE_PASSWORD=%s\n' "$password" >> "$SERVICE_FILE"
-    log "Added VIKUNJA_DATABASE_PASSWORD to ${SERVICE_FILE#"${ROOT}"/}"
+    note "Added VIKUNJA_DATABASE_PASSWORD to ${SERVICE_FILE#"${ROOT}"/}"
   fi
   local files_dir
   files_dir="$(resolve_data_root_path "$(env_get VIKUNJA_FILES_DIR ./data/vikunja/files)")"
   mkdir -p "$files_dir"
   # vikunja-proxy mounts this read-only; create it so Docker does not.
   mkdir -p "${STORE}/proxy"
-  log "Vikunja attachments: ${files_dir}"
+  note "Vikunja attachments: ${files_dir}"
   cmd_migrate
 }
 
@@ -210,7 +198,7 @@ cmd_open() {
   elif command -v xdg-open >/dev/null 2>&1; then
     xdg-open "$url" >/dev/null 2>&1
   else
-    printf '%s\n' "$url"
+    printf '%s\n' "$url" >&3
   fi
 }
 
@@ -218,6 +206,7 @@ cmd_ensure() {
   # The local flag counts too: make up adds the todo profile from it later,
   # and prepare must create the proxy directory before Docker creates it as root.
   if ! has_compose_profile todo && ! env_true VIKUNJA_LOCAL_ENABLED; then return 0; fi
+  TODO_QUIET=1
   cmd_prepare >/dev/null
 }
 
@@ -241,10 +230,10 @@ EOF
 reload_proxy() {
   if [[ "${1:-}" == force ]]; then
     docker compose up -d --no-deps --force-recreate vikunja-proxy >/dev/null 2>&1 \
-      || log "WARNING: could not recreate vikunja-proxy; run make up"
+      || warn "could not recreate vikunja-proxy; run make up"
   elif svc_running vikunja-proxy; then
     docker compose exec -T vikunja-proxy nginx -s reload >/dev/null 2>&1 \
-      || log "WARNING: could not reload vikunja-proxy; run make up"
+      || warn "could not reload vikunja-proxy; run make up"
   fi
   return 0
 }
@@ -258,7 +247,7 @@ cmd_migrate() {
     local flag=0
     if env_true VIKUNJA_MCP_ENABLED; then flag=1; fi
     upsert_env "$ENV_PATH" VIKUNJA_LOCAL_ENABLED "$flag"
-    log "Set VIKUNJA_LOCAL_ENABLED=${flag} (from VIKUNJA_MCP_ENABLED)"
+    note "Set VIKUNJA_LOCAL_ENABLED=${flag} (from VIKUNJA_MCP_ENABLED)"
   fi
 
   local key have_all=1 present=()
@@ -275,14 +264,14 @@ cmd_migrate() {
     local username
     username="$(env_get VIKUNJA_USERNAME)"
     new_tmpd migrate
-    write_secret_file "${TMPD}/account_password" "$(env_get VIKUNJA_PASSWORD)"
-    write_secret_file "${TMPD}/token_ro" "$(env_get VIKUNJA_MCP_TOKEN_RO)"
-    write_secret_file "${TMPD}/token_rw" "$(env_get VIKUNJA_MCP_TOKEN_RW)"
+    put_secret "${TMPD}/account_password" "$(env_get VIKUNJA_PASSWORD)"
+    put_secret "${TMPD}/token_ro" "$(env_get VIKUNJA_MCP_TOKEN_RO)"
+    put_secret "${TMPD}/token_rw" "$(env_get VIKUNJA_MCP_TOKEN_RW)"
     local out
     out="$(VK_ACCOUNT="$username" store_py --mount "$TMPD" write-main "$TMPD")" \
-      || die "could not write instance main to ${STORE}"
+      || jl_die "could not write instance main to ${STORE}"
     log_store_lines "$out"
-    log "Moved the account and both tokens from .env into instance main"
+    note "Moved the account and both tokens from .env into instance main"
     map_written=1
   fi
   if [[ -f "${STORE}/instances/main.json" ]] && store_py main-complete; then main_stored=1; fi
@@ -293,7 +282,7 @@ cmd_migrate() {
   if [[ "$main_stored" == 1 ]]; then
     for key in ${present[@]+"${present[@]}"}; do
       remove_env "$ENV_PATH" "$key"
-      log "Removed ${key} from .env"
+      note "Removed ${key} from .env"
     done
     # The login map is rebuilt from main when it is missing.
     if [[ ! -f "${STORE}/proxy/login-map.conf" ]]; then
@@ -306,9 +295,9 @@ cmd_migrate() {
 }
 
 require_running() {
-  docker info >/dev/null 2>&1 || die "Docker daemon is not running"
+  docker info >/dev/null 2>&1 || jl_die "Docker daemon is not running" server_unreachable
   if ! svc_running vikunja; then
-    die "vikunja is not running — add todo to COMPOSE_PROFILES (./scripts/setup.sh --todo) and make up"
+    jl_die "vikunja is not running — add todo to COMPOSE_PROFILES (./scripts/setup.sh --todo) and make up" server_unreachable
   fi
 }
 
@@ -335,30 +324,30 @@ login_status() {
 # tokens yet; they are optional settings), so a later failure doesn't lose it.
 save_account() {
   local out
-  write_secret_file "${TMPD}/account_password" "$2"
+  put_secret "${TMPD}/account_password" "$2"
   out="$(VK_ACCOUNT="$1" store_py --mount "$TMPD" write-main "$TMPD")" \
-    || die "could not write instance main to ${STORE}"
+    || jl_die "could not write instance main to ${STORE}"
   log_store_lines "$out"
 }
 
 cmd_init() {
+  step migrate "moving 0.3.20 settings into instance main"
   cmd_migrate
+  step_done "legacy settings checked"
   # Instance main is the bundled server's. A remote Vikunja stored under that
   # name would be overwritten by the account and tokens init writes.
   local main_info
-  main_info="$(store_py instance-info main)" || die "couldn't read the Vikunja add-on's store"
+  main_info="$(store_py instance-info main)" || jl_die "couldn't read the Vikunja add-on's store"
   if printf '%s\n' "$main_info" | grep -qx "$(printf 'local\t0')"; then
-    die "instance main holds a remote Vikunja, but main is the bundled server's name; connect that one under another name (addon.sh connect), or disconnect it first"
+    jl_die "instance main holds a remote Vikunja, but main is the bundled server's name; connect that one under another name (addon.sh connect), or disconnect it first" bad_input
   fi
   if ! env_true VIKUNJA_LOCAL_ENABLED; then
-    if [[ "$JSON" == 1 ]]; then
-      printf '{"phase":"done","message":"bundled server off","mcp":[]}\n'
-    else
-      log "The bundled Vikunja is off (VIKUNJA_LOCAL_ENABLED=0), so there is no account or token to set up. Turn it on with ./scripts/setup.sh --todo or addon.sh enable vikunja, then run make todo-init."
-    fi
+    note "The bundled Vikunja is off (VIKUNJA_LOCAL_ENABLED=0), so there is no account or token to set up. Turn it on with ./scripts/setup.sh --todo or addon.sh enable vikunja, then run make todo-init."
+    jl_done "\"message\":\"bundled server off\",\"mcp\":[]"
     return 0
   fi
   require_running
+  step account "setting up the Vikunja account"
   local base
   base="http://127.0.0.1:$(env_get VIKUNJA_PORT 3456)"
 
@@ -386,23 +375,23 @@ EOF
   if [[ -z "$username" ]]; then
     if [[ "$count" -eq 1 ]]; then
       username="${users#* }"
-      log "Adopting the existing Vikunja account '${username}'"
+      note "Adopting the existing Vikunja account '${username}'"
     elif [[ "$count" -eq 0 ]]; then
       username="$(id -un | tr -c 'A-Za-z0-9._-\n' '_')"
     else
-      die "Vikunja has ${count} accounts; set VIKUNJA_USERNAME in .env to the one Hermes and /login-local should use"
+      jl_die "Vikunja has ${count} accounts; set VIKUNJA_USERNAME in .env to the one Hermes and /login-local should use" missing_settings
     fi
   fi
-  [[ "$username" =~ ^[A-Za-z0-9._-]+$ ]] || die "the Vikunja account name may use letters, digits, '.', '_' and '-'"
+  [[ "$username" =~ ^[A-Za-z0-9._-]+$ ]] || jl_die "the Vikunja account name may use letters, digits, '.', '_' and '-'" bad_input
 
   # vikunja-proxy's login map takes a generated (hex) password only.
   local user_id hex_re='^[0-9a-f]+$'
   user_id="$(printf '%s\n' "$users" | awk -v u="$username" '$2 == u { print $1 }')"
   if [[ -z "$user_id" ]]; then
     [[ "$password" =~ $hex_re ]] || password="$(random_value hex 24)"
-    log "Creating Vikunja account '${username}'"
+    note "Creating Vikunja account '${username}'"
     vikunja_cli user create -u "$username" -e "${username}@localhost.localdomain" -p "$password" >/dev/null \
-      || die "vikunja user create failed (docker compose logs vikunja)"
+      || jl_die "vikunja user create failed (docker compose logs vikunja)"
     save_account "$username" "$password"
   elif [[ ! "$password" =~ $hex_re || "$(login_status "$base" "$username" "$password")" != 200 ]]; then
     # An account made by hand (or a stale password): give it a managed one.
@@ -410,76 +399,68 @@ EOF
     if [[ -n "$password" && ! "$password" =~ $hex_re ]]; then odd_password=1; fi
     password="$(random_value hex 24)"
     if [[ "$odd_password" == 1 ]]; then
-      log "The password stored for '${username}' isn't the generated hex form the login map needs; setting a new one (kept in instance main)"
+      note "The password stored for '${username}' isn't the generated hex form the login map needs; setting a new one (kept in instance main)"
     else
-      log "Setting a generated password on '${username}' (kept in instance main)"
+      note "Setting a generated password on '${username}' (kept in instance main)"
     fi
     vikunja_cli user reset-password "$user_id" --direct -p "$password" >/dev/null \
-      || die "vikunja user reset-password failed (docker compose logs vikunja)"
+      || jl_die "vikunja user reset-password failed (docker compose logs vikunja)"
     save_account "$username" "$password"
   else
-    log "Using Vikunja account '${username}'"
+    note "Using Vikunja account '${username}'"
   fi
+  step_done "account '${username}' is ready"
 
   # Log in, then mint the tokens. Python keeps the password and the tokens off
   # argv and out of the shell's output: they pass as files in TMPD. It runs in
   # the Hermes image on Vikunja's network, so the host needs no python3.
+  step tokens "minting the MCP tokens"
   local out api="http://vikunja-proxy:8080" netopt=(--network-of vikunja-proxy)
   if [[ "${STACK_PYTHON:-}" == host ]]; then api="$base"; netopt=(); fi
   out="$(VK_BASE="$api" VK_USER="$username" VK_PASS="$password" VK_OUT="$TMPD" \
     VK_TITLE_RW="$TOKEN_TITLE_RW" VK_TITLE_RO="$TOKEN_TITLE_RO" \
     stack_python ${netopt[@]+"${netopt[@]}"} --mount "$TMPD" --env VK_BASE --env VK_USER --env VK_PASS \
       --env VK_OUT --env VK_TITLE_RW --env VK_TITLE_RO -I "${ROOT}/scripts/lib/vikunja_tokens.py")" \
-    || die "token setup failed"
+    || jl_die "token setup failed"
   local line
   while IFS= read -r line; do
     case "$line" in
-      LOG\ *) log "${line#LOG }" ;;
+      LOG\ *) note "${line#LOG }" ;;
     esac
   done <<EOF
 $out
 EOF
+  step_done "both tokens minted"
 
-  write_secret_file "${TMPD}/account_password" "$password"
+  step store "storing the account and tokens in instance main"
+  put_secret "${TMPD}/account_password" "$password"
   out="$(VK_ACCOUNT="$username" store_py --mount "$TMPD" write-main "$TMPD")" \
-    || die "could not write instance main to ${STORE}"
+    || jl_die "could not write instance main to ${STORE}"
   log_store_lines "$out"
-  log "Stored the account and both tokens in instance main (${STORE#"${ROOT}"/})"
+  note "Stored the account and both tokens in instance main (${STORE#"${ROOT}"/})"
 
   # Anything migrate left behind (a partial set) is dead now.
   local key
   for key in $LEGACY_KEYS; do
     if grep -q "^${key}=" "$ENV_PATH" 2>/dev/null; then
       remove_env "$ENV_PATH" "$key"
-      log "Removed ${key} from .env"
+      note "Removed ${key} from .env"
     fi
   done
   upsert_env "$ENV_PATH" VIKUNJA_MCP_ENABLED 1
+  step_done "instance main holds the account and both tokens"
+  step proxy "recreating vikunja-proxy to read the login map"
   # nginx reads the login map when it starts, and an unchanged config doesn't
   # recreate the container, so recreate it to pick the map up for /login-local.
   reload_proxy force
-  if [[ "$JSON" == 1 ]]; then
-    # addon.sh reloads Hermes itself. The username matches [A-Za-z0-9._-].
-    printf '{"phase":"done","account":"%s","mcp":["todos-main"]}\n' "$username"
-    return 0
+  step_done "vikunja-proxy reads the login map"
+  JL_STEP=""
+  # addon.sh reloads Hermes itself.
+  if [[ "$JL_JSON" != 1 ]]; then
+    jl_log "Open your todo lists (signed in): make todo-open, or http://localhost:$(env_get VIKUNJA_PORT 3456)/login-local"
+    jl_log "Register the tokens with Hermes (about two minutes): make hermes-reload"
   fi
-  cat <<EOF
-
-Open your todo lists (signed in): make todo-open
-  or http://localhost:$(env_get VIKUNJA_PORT 3456)/login-local
-
-Register the tokens with Hermes (about two minutes):
-  make hermes-reload
-EOF
-}
-
-# A Vikunja URL as the store keeps it: no trailing slash, no /api/v2/mcp.
-norm_url() {
-  local url="$1"
-  while [[ "$url" == */ ]]; do url="${url%/}"; done
-  url="${url%"$MCP_PATH"}"
-  while [[ "$url" == */ ]]; do url="${url%/}"; done
-  printf '%s' "$url"
+  jl_done "\"account\":$(jl_value "$username"),\"mcp\":[\"todos-main\"]"
 }
 
 # addon.sh's connect hook. Checks the values on stdin and each token against
@@ -494,21 +475,20 @@ cmd_connect() {
       # addon.sh connect --force: the hook checks the new values as for a
       # new instance, and addon.sh replaces the stored one.
       --replace) shift ;;
-      *) die "unknown option for connect: $1" ;;
+      *) jl_die "unknown option for connect: $1" bad_input ;;
     esac
   done
-  [[ -n "$json" ]] || die "connect is addon.sh's hook: todo.sh connect --slug S --json, values on stdin"
-  json_mode
-  valid_slug "$slug" || fail_with bad_value "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
+  [[ -n "$json" ]] || jl_die "connect is addon.sh's hook: todo.sh connect --slug S --json, values on stdin" bad_input
+  valid_slug "$slug" || jl_fail bad_slug "" "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
 
   new_tmpd connect
   local parsed
   parsed="$(store_py --mount "$TMPD" connect-values "$TMPD")" \
-    || fail_with bad_value "couldn't read the values on stdin"
+    || jl_fail bad_input "" "couldn't read the values on stdin"
   local name value url="" access="" local_="" has_ro="" has_rw="" write_tools=""
   while IFS="$(printf '\t')" read -r name value; do
     case "$name" in
-      error) fail_with bad_value "$value" ;;
+      error) jl_fail bad_input "" "$value" ;;
       url) url="$value" ;;
       access) access="$value" ;;
       local) local_="$value" ;;
@@ -519,31 +499,31 @@ cmd_connect() {
   done <<EOF
 $parsed
 EOF
-  [[ "$url" != - && -n "$url" ]] || fail_with bad_value "url must be an http(s) URL"
-  [[ "$access" != - && -n "$access" ]] || fail_with bad_value "access must be read or write"
-  [[ "$local_" != bad ]] || fail_with bad_value "local must be true or false"
+  [[ "$url" != - && -n "$url" ]] || jl_fail bad_input "" "url must be an http(s) URL"
+  [[ "$access" != - && -n "$access" ]] || jl_fail bad_input "" "access must be read or write"
+  [[ "$local_" != bad ]] || jl_fail bad_input "" "local must be true or false"
   [[ "$local_" == 1 ]] || local_=0
   if [[ "$slug" == main && "$local_" != 1 ]]; then
-    fail_with bad_value "main is the bundled server's instance; pick another name for a remote Vikunja"
+    jl_fail bad_input "" "main is the bundled server's instance; pick another name for a remote Vikunja"
   fi
 
-  url="$(norm_url "$url")"
+  url="$(jl_norm_url "$url" "$MCP_PATH")"
   local is_local_url=0
   if [[ "$url" == "$LOCAL_URL" ]]; then is_local_url=1; fi
   if [[ "$local_" == 1 && "$is_local_url" == 0 ]]; then
-    fail_with local_mismatch "local is true, but the URL isn't ${LOCAL_URL}"
+    jl_fail local_mismatch "" "local is true, but the URL isn't ${LOCAL_URL}"
   fi
   if [[ "$local_" == 0 && "$is_local_url" == 1 ]]; then
-    fail_with local_mismatch "${LOCAL_URL} is the bundled server; send local: true"
+    jl_fail local_mismatch "" "${LOCAL_URL} is the bundled server; send local: true"
   fi
   if [[ "$local_" == 1 ]] && ! env_true VIKUNJA_LOCAL_ENABLED; then
-    fail_with local_off "the bundled server is off (VIKUNJA_LOCAL_ENABLED=0)"
+    jl_fail local_off "" "the bundled server is off (VIKUNJA_LOCAL_ENABLED=0)"
   fi
   if [[ "$access" == write && "$has_rw" != 1 ]]; then
-    fail_with missing_token "write access needs token_rw"
+    jl_fail missing_token "" "write access needs token_rw"
   fi
   if [[ "$access" == read && "$has_ro" != 1 ]]; then
-    fail_with missing_token "read access needs token_ro"
+    jl_fail missing_token "" "read access needs token_ro"
   fi
 
   # The host reaches the bundled server on vikunja-proxy's published port.
@@ -552,15 +532,16 @@ EOF
   local kind code
   for kind in token_rw token_ro; do
     [[ -f "${TMPD}/${kind}" ]] || continue
-    phase running "${kind}: checking"
+    JL_STEP="check-${kind//_/-}"
+    jl_setup "$JL_STEP" running ",\"message\":$(jl_str "${kind}: checking")"
     code="$(mcp_status "$check" "${TMPD}/${kind}" "$MCP_PATH")"
     case "$code" in
-      200) phase "done" "${kind}: Vikunja accepts it" ;;
-      401) fail_with login_refused "Vikunja rejects ${kind} (HTTP 401)" ;;
-      404|405) fail_with no_mcp "${url}${MCP_PATH} answered HTTP ${code}; Vikunja's MCP server needs 2.7.0 or later" ;;
-      timeout) fail_with timeout "no answer from ${url}${MCP_PATH} within ${MCP_PROBE_TIMEOUT} seconds" ;;
-      000) fail_with server_unreachable "no answer from ${url}${MCP_PATH}; check the URL" ;;
-      *) fail_with server_unreachable "${url}${MCP_PATH} answered HTTP ${code} for ${kind}" ;;
+      200) jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "${kind}: Vikunja accepts it")" ;;
+      401) jl_fail login_refused "$JL_STEP" "Vikunja rejects ${kind} (HTTP 401)" ;;
+      404|405) jl_fail no_mcp "$JL_STEP" "${url}${MCP_PATH} answered HTTP ${code}; Vikunja's MCP server needs 2.7.0 or later" ;;
+      timeout) jl_fail timeout "$JL_STEP" "no answer from ${url}${MCP_PATH} within ${MCP_PROBE_TIMEOUT} seconds" ;;
+      000) jl_fail server_unreachable "$JL_STEP" "no answer from ${url}${MCP_PATH}; check the URL" ;;
+      *) jl_fail server_unreachable "$JL_STEP" "${url}${MCP_PATH} answered HTTP ${code} for ${kind}" ;;
     esac
   done
 
@@ -570,30 +551,35 @@ EOF
   set -- $write_tools
   local listed rest
   if [[ -f "${TMPD}/token_ro" && $# -gt 0 ]]; then
-    phase running "checking what token_ro can call"
+    JL_STEP="check-tools-ro"
+    jl_setup "$JL_STEP" running ",\"message\":$(jl_str "checking what token_ro can call")"
     listed="$(tools_listed "$check" "${TMPD}/token_ro" "$MCP_PATH" "$@")"
     case "$listed" in
       ok\ *)
         rest="${listed#ok }"
         if [[ "$rest" == *" "* ]]; then rest="${rest#* }"; else rest=""; fi
-        [[ -z "$rest" ]] || fail_with ro_can_write "token_ro lists write tools (${rest}); give it read-only permissions in Vikunja"
+        [[ -z "$rest" ]] || jl_fail ro_can_write "$JL_STEP" "token_ro lists write tools (${rest}); give it read-only permissions in Vikunja"
+        jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "token_ro lists no write tool")"
         ;;
-      *) fail_with no_mcp "couldn't read token_ro's tool list from ${url}${MCP_PATH} (${listed#unknown })" ;;
+      *) jl_fail no_mcp "$JL_STEP" "couldn't read token_ro's tool list from ${url}${MCP_PATH} (${listed#unknown })" ;;
     esac
   fi
   if [[ -f "${TMPD}/token_rw" && $# -gt 0 ]]; then
-    phase running "checking what token_rw can call"
+    JL_STEP="check-tools-rw"
+    jl_setup "$JL_STEP" running ",\"message\":$(jl_str "checking what token_rw can call")"
     listed="$(tools_listed "$check" "${TMPD}/token_rw" "$MCP_PATH" "$@")"
     case "$listed" in
       ok\ *)
         rest="${listed#ok }"
         if [[ "$rest" == *" "* ]]; then rest="${rest#* }"; else rest=""; fi
-        [[ -n "$rest" ]] || fail_with rw_cant_write "token_rw lists none of Vikunja's write tools; it needs write permissions"
+        [[ -n "$rest" ]] || jl_fail rw_cant_write "$JL_STEP" "token_rw lists none of Vikunja's write tools; it needs write permissions"
+        jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "token_rw can call the write tools")"
         ;;
-      *) fail_with no_mcp "couldn't read token_rw's tool list from ${url}${MCP_PATH} (${listed#unknown })" ;;
+      *) jl_fail no_mcp "$JL_STEP" "couldn't read token_rw's tool list from ${url}${MCP_PATH} (${listed#unknown })" ;;
     esac
   fi
-  printf '{"phase":"done","account":"%s","mcp":["todos-%s"]}\n' "$slug" "$slug" >&3
+  JL_STEP=""
+  jl_done "\"account\":$(jl_value "$slug"),\"mcp\":[$(jl_value "todos-${slug}")]"
 }
 
 # addon.sh's disconnect hook. addon.sh removes the instance files afterwards;
@@ -604,36 +590,69 @@ cmd_disconnect() {
     case "$1" in
       --slug) slug="${2:-}"; shift 2 ;;
       --json) json=1; shift ;;
-      *) die "unknown option for disconnect: $1" ;;
+      *) jl_die "unknown option for disconnect: $1" bad_input ;;
     esac
   done
-  [[ -n "$json" ]] || die "disconnect is addon.sh's hook: todo.sh disconnect --slug S --json"
-  json_mode
-  valid_slug "$slug" || fail_with bad_value "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
+  [[ -n "$json" ]] || jl_die "disconnect is addon.sh's hook: todo.sh disconnect --slug S --json" bad_input
+  valid_slug "$slug" || jl_fail bad_slug "" "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
   # Read straight from the file (addon_store writes json.dumps(indent=2)), so
   # an unreadable store can't fail the hook.
   if grep -Eq '"local": *true' "${STORE}/instances/${slug}.json" 2>/dev/null; then
-    printf '{"phase":"done","account":"%s","message":"%s"}\n' "$slug" \
-      "The account and its lists stay on the bundled Vikunja; delete them there if you're done with them" >&3
+    jl_done "\"account\":$(jl_value "$slug"),\"message\":$(jl_str "The account and its lists stay on the bundled Vikunja; delete them there if you're done with them")"
   else
-    printf '{"phase":"done","account":"%s"}\n' "$slug" >&3
+    jl_done "\"account\":$(jl_value "$slug")"
   fi
 }
 
-# One person's API token on a Vikunja, run by Boundary. Its stdout is JSON
-# lines only (see usage); a failure is one {"error","message"} line and exit
-# 4, a bad call is a usage error (die). The work is in lib/vikunja_keys.py.
-key_error() { # key_error CODE MESSAGE
-  printf '{"error":"%s","message":"%s"}\n' "$1" "$(json_text "$2")"
-  exit 4
+# key_finish ACTION JSON RC OUT: ends a key command from vikunja_keys.py's
+# stdout. On success OUT is "id<TAB>token" for create, "id<TAB>name" lines for
+# list and empty for revoke; on failure one "CODE<TAB>message" line (anything
+# else is command_failed).
+key_finish() {
+  local action="$1" json="$2" rc="$3" out="$4" line code msg id token name list="" sep=""
+  if [[ "$rc" != 0 ]]; then
+    line="${out%%$'\n'*}"
+    code=command_failed
+    msg="vikunja_keys.py ${action} failed (exit ${rc})"
+    if [[ "$line" == *$'\t'* && "${line%%$'\t'*}" =~ ^[a-z_]+$ ]]; then
+      code="${line%%$'\t'*}"
+      msg="${line#*$'\t'}"
+    fi
+    jl_fail "$code" "" "$msg"
+  fi
+  case "$action" in
+    create)
+      IFS=$'\t' read -r id token <<< "$out"
+      if [[ "$json" == 1 ]]; then
+        jl_done "\"id\":$(jl_value "$id"),\"token\":$(jl_value "$token")"
+      else
+        printf '%s\n' "$token" >&3
+      fi ;;
+    revoke) jl_done "" ;;
+    list)
+      while IFS=$'\t' read -r id name; do
+        [[ -n "$id" ]] || continue
+        if [[ "$json" == 1 ]]; then
+          list="${list}${sep}{\"id\":$(jl_value "$id"),\"name\":$(jl_value "$name")}"
+          sep=,
+        else
+          printf '%s %s\n' "$id" "$name" >&3
+        fi
+      done <<< "$out"
+      jl_done "\"keys\":[${list}]" ;;
+  esac
 }
 
+# One person's API token on a Vikunja, run by Boundary. The result goes to fd
+# 3: with --json one done line, without it the token (create) or "id name"
+# lines (list). A failure is the protocol's error line (docs/todo.md lists the
+# names). The work is in lib/vikunja_keys.py.
 cmd_key() {
-  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login=""
+  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login="" json=0
   [[ $# -eq 0 ]] || shift
   case "$action" in
     create | revoke | list) ;;
-    *) die "usage: todo.sh key create|revoke|list (todo.sh --help)" ;;
+    *) jl_die "usage: todo.sh key create|revoke|list (todo.sh --help)" bad_input ;;
   esac
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -642,25 +661,25 @@ cmd_key() {
       --id) id="${2:-}"; shift 2 ;;
       --slug) slug="${2:-}"; shift 2 ;;
       --owner-stdin) owner_stdin=1; shift ;;
-      --json) [[ "$action" == list ]] || die "unknown option for key ${action}: --json"; shift ;;
-      *) die "unknown option for key ${action}: $1" ;;
+      --json) json=1; shift ;;
+      *) jl_die "unknown option for key ${action}: $1" bad_input ;;
     esac
   done
-  valid_slug "$slug" || die "--slug must use lowercase letters, digits and hyphens"
+  valid_slug "$slug" || jl_die "--slug must use lowercase letters, digits and hyphens" bad_slug
   local args=("$action" --slug "$slug")
   case "$action" in
     create)
-      [[ -n "$name" ]] || die "key create needs --name"
-      [[ "$access" == read || "$access" == write ]] || die "key create needs --access read or write"
-      [[ -z "$id" ]] || die "unknown option for key create: --id"
+      [[ -n "$name" ]] || jl_die "key create needs --name" bad_input
+      [[ "$access" == read || "$access" == write ]] || jl_die "key create needs --access read or write" bad_input
+      [[ -z "$id" ]] || jl_die "unknown option for key create: --id" bad_input
       args+=(--name "$name" --access "$access") ;;
     revoke)
-      [[ -n "$id" ]] || die "key revoke needs --id"
-      [[ -z "$name$access" ]] || die "key revoke takes only --id and --slug"
+      [[ -n "$id" ]] || jl_die "key revoke needs --id" bad_input
+      [[ -z "$name$access" ]] || jl_die "key revoke takes only --id and --slug" bad_input
       args+=(--id "$id") ;;
     list)
-      [[ -n "$name" ]] || die "key list needs --name"
-      [[ -z "$id$access" ]] || die "key list takes only --name and --slug"
+      [[ -n "$name" ]] || jl_die "key list needs --name" bad_input
+      [[ -z "$id$access" ]] || jl_die "key list takes only --name and --slug" bad_input
       args+=(--name "$name") ;;
   esac
   if [[ -n "$owner_stdin" ]]; then
@@ -668,12 +687,12 @@ cmd_key() {
     # then travels only through this shell's memory and a pipe to Python: no
     # argv, no environment, no container env.
     IFS= read -r -d '' login || true
-    [[ -n "${login//[[:space:]]/}" ]] || die "--owner-stdin needs {\"username\", \"password\"} on stdin; stdin is empty"
+    [[ -n "${login//[[:space:]]/}" ]] || jl_die "--owner-stdin needs {\"username\", \"password\"} on stdin; stdin is empty" bad_input
     args+=(--owner-stdin)
   fi
 
   local info is_local=0 line_name line_value found=""
-  info="$(store_py instance-info "$slug")" || key_error failed "couldn't read the Vikunja add-on's store"
+  info="$(store_py instance-info "$slug")" || jl_die "couldn't read the Vikunja add-on's store"
   while IFS="$(printf '\t')" read -r line_name line_value; do
     case "$line_name" in
       local) found=1; is_local="$line_value" ;;
@@ -681,13 +700,13 @@ cmd_key() {
   done <<EOF
 $info
 EOF
-  [[ -n "$found" ]] || key_error bad_input "no Vikunja instance '${slug}'"
+  [[ -n "$found" ]] || jl_die "no Vikunja instance '${slug}'" not_found
   local base opts=()
   if [[ "$is_local" == 1 ]]; then
-    [[ -z "$owner_stdin" ]] || key_error bad_input "instance '${slug}' is the bundled server and signs in with its stored account; drop --owner-stdin"
-    env_true VIKUNJA_LOCAL_ENABLED || key_error local_off "the bundled server is off (VIKUNJA_LOCAL_ENABLED=0)"
-    docker info >/dev/null 2>&1 || key_error local_off "Docker isn't running"
-    svc_running vikunja-proxy || key_error local_off "the bundled Vikunja isn't running; make up"
+    [[ -z "$owner_stdin" ]] || jl_die "instance '${slug}' is the bundled server and signs in with its stored account; drop --owner-stdin" bad_input
+    env_true VIKUNJA_LOCAL_ENABLED || jl_fail local_off "" "the bundled server is off (VIKUNJA_LOCAL_ENABLED=0)"
+    docker info >/dev/null 2>&1 || jl_fail local_off "" "Docker isn't running"
+    svc_running vikunja-proxy || jl_fail local_off "" "the bundled Vikunja isn't running; make up"
     # As cmd_init reaches it: through vikunja-proxy on the stack's network, or
     # on its published port when Python runs on the host.
     base="http://vikunja-proxy:8080"
@@ -697,50 +716,52 @@ EOF
       opts=()
     fi
   else
-    [[ -n "$owner_stdin" ]] || key_error bad_input "instance '${slug}' is a remote Vikunja; pass --owner-stdin with {\"username\", \"password\"} on stdin"
+    [[ -n "$owner_stdin" ]] || jl_die "instance '${slug}' is a remote Vikunja; pass --owner-stdin with {\"username\", \"password\"} on stdin" bad_input
     local value=""
     while IFS="$(printf '\t')" read -r line_name line_value; do
       if [[ "$line_name" == url ]]; then value="$line_value"; fi
     done <<EOF
 $info
 EOF
-    [[ -n "$value" && "$value" != - ]] || key_error failed "instance '${slug}' has no URL"
+    [[ -n "$value" && "$value" != - ]] || jl_die "instance '${slug}' has no URL"
     # addon.sh stores the URL as connect received it, which may end in a
     # slash or /api/v2/mcp.
-    base="$(norm_url "$value")"
+    base="$(jl_norm_url "$value" "$MCP_PATH")"
   fi
 
-  local rc=0
+  local out rc=0
   opts+=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR --env VK_BASE)
   path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
   # printf is a builtin: the pipe's writer is a subshell, not a new program.
-  # The server's answer is the only thing on stdout.
+  # The helper's answer is captured; only the protocol line reaches stdout.
   if [[ -n "$owner_stdin" ]]; then
-    printf '%s' "$login" | VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" || rc=$?
+    out="$(printf '%s' "$login" | VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
+      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}")" || rc=$?
   else
-    VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" </dev/null || rc=$?
+    out="$(VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
+      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" </dev/null)" || rc=$?
   fi
-  # 4 means the script already printed its error line; anything else failed
-  # before it could.
-  case "$rc" in
-    0|4) return "$rc" ;;
-    *) key_error failed "the key helper exited with status ${rc}" ;;
-  esac
+  key_finish "$action" "$json" "$rc" "$out"
 }
 
 cmd="${1:-}"
 [[ $# -eq 0 ]] || shift
 case "$cmd" in
+  -h|--help|"") usage; exit 0 ;;
+esac
+for a in "$@"; do
+  # shellcheck disable=SC2034  # read by lib/json-lines.sh
+  [[ "$a" != --json ]] || JL_JSON=1
+done
+# Results go to fd 3, the stdout jl_init saved; stray stdout becomes stderr.
+exec 1>&2
+case "$cmd" in
   key) cmd_key "$@"; exit ;;
   connect) cmd_connect "$@"; exit ;;
   disconnect) cmd_disconnect "$@"; exit ;;
-  -h|--help|"") usage; exit 0 ;;
 esac
 case "${1:-}" in
-  --json) JSON=1 ;;
-  "") ;;
+  --json|"") ;;
   *) usage >&2; exit 1 ;;
 esac
 case "$cmd" in

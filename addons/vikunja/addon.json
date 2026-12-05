@@ -111,7 +111,7 @@
       "no_mcp",
       "ro_can_write",
       "rw_cant_write",
-      "bad_value"
+      "bad_input"
     ]
   },
   "mcp": {
@@ -259,17 +259,20 @@
       "create": [
         "scripts/todo.sh",
         "key",
-        "create"
+        "create",
+        "--json"
       ],
       "revoke": [
         "scripts/todo.sh",
         "key",
-        "revoke"
+        "revoke",
+        "--json"
       ],
       "list": [
         "scripts/todo.sh",
         "key",
-        "list"
+        "list",
+        "--json"
       ]
     },
     "handout": true

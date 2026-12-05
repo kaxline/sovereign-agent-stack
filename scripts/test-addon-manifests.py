@@ -1782,6 +1782,15 @@ check("twenty: share names the crm.sh key commands",
 check("twenty: share hands out per-person keys", TW_SHARE.get("share", {}).get("handout") is True)
 check("twenty: share keeps its key order",
       list(TW_SHARE.get("share", {})) == ["levels", "forward", "memberKeys", "handout"])
+check("vikunja: share block is valid", am.validate(VK) == [], str(am.validate(VK)))
+check("vikunja: share names the todo.sh key commands, each with --json",
+      VK.get("share", {}).get("memberKeys") == {
+          "create": ["scripts/todo.sh", "key", "create", "--json"],
+          "revoke": ["scripts/todo.sh", "key", "revoke", "--json"],
+          "list": ["scripts/todo.sh", "key", "list", "--json"]}, str(VK.get("share")))
+check("vikunja: connect errors name bad_input, not bad_value",
+      "bad_input" in VK["instances"]["errors"] and "bad_value" not in VK["instances"]["errors"],
+      str(VK["instances"]["errors"]))
 check("share_block gives Twenty's block", am.share_block(TW_SHARE) == TW_SHARE.get("share"))
 check("share_block is None for an add-on without share", am.share_block(BASE) is None)
 check("share_block is None for an invalid block",

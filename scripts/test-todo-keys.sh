@@ -8,7 +8,8 @@
 #
 # Every token and password is a recognisable string; the test fails when one
 # reaches stderr or the argv of docker or python3, or stdout of any command but
-# create (whose line carries the new token by design).
+# create (whose done line carries the new token by design). Every --json run's
+# stdout goes through assert_json_lines.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -117,6 +118,7 @@ export CALL_LOG="$tmp/calls.log"
 cat > "$tmp/bin/python3" <<SH
 #!/bin/sh
 printf 'python3' >> "\$CALL_LOG"; printf ' %s' "\$@" >> "\$CALL_LOG"; printf '\n' >> "\$CALL_LOG"
+case "\$*" in *vikunja_store*) [ -z "\${PY_FAIL:-}" ] || exit 7 ;; esac
 exec "$REAL_PYTHON" "\$@"
 SH
 cat > "$tmp/bin/docker" <<'SH'
@@ -153,44 +155,53 @@ reset_log() { printf 'VIKUNJA_PORT=%s\nVIKUNJA_LOCAL_ENABLED=%s\n' "$PORT" "${1:
 out="$tmp/out"; err="$tmp/err"
 rc=0
 
-# run STDIN-OR-"" ARGS...: runs todo.sh key, sets rc; stdout in $out.
+# run STDIN-OR-"" ARGS...: runs todo.sh key ARGS --json (PLAIN=1: without
+# --json), sets rc; stdout in $out.
 run() {
-  local input="$1"
+  local input="$1" flag=--json
   shift
+  [ -z "${PLAIN:-}" ] || flag=""
   : > "$CALL_LOG"
   rc=0
   if [ -n "$input" ]; then
-    printf '%s' "$input" | "$todo" key "$@" > "$out" 2> "$err" || rc=$?
+    printf '%s' "$input" | "$todo" key "$@" $flag > "$out" 2> "$err" || rc=$?
   else
-    "$todo" key "$@" > "$out" 2> "$err" < /dev/null || rc=$?
+    "$todo" key "$@" $flag > "$out" 2> "$err" < /dev/null || rc=$?
   fi
   # Neither the password nor a token on stderr or in an argv.
   if cat "$err" "$CALL_LOG" | grep -Eq "SECRET|$PW"; then
     fail "key $*: a token or password reached stderr or an argv ($(grep -hE "SECRET|$PW" "$err" "$CALL_LOG" | head -2))"
   fi
   [ -z "$(ls -A "$TMPDIR")" ] || fail "key $*: temp files left behind"
+  if [ -n "$flag" ]; then
+    if [ "$rc" = 0 ]; then assert_json_lines "$out" "done"; else assert_json_lines "$out" error; fi
+  fi
 }
 ok() { [ "$rc" = 0 ] || fail "key: exit $rc ($(cat "$out" "$err"))"; }
-# fails CODE: one {"error","message"} line on stdout, exit 4.
+# fails CODE: the protocol's error line with that name and its exit status
+# (2 for bad_input, bad_slug and not_found, else 4), and the stderr line.
 fails() {
-  [ "$rc" = 4 ] || fail "want exit 4 for $1, got $rc ($(cat "$out" "$err"))"
-  [ "$(wc -l < "$out" | tr -d ' ')" = 1 ] || fail "$1: stdout is not one line ($(cat "$out"))"
+  local want=4
+  case "$1" in bad_input | bad_slug | not_found) want=2 ;; esac
+  [ "$rc" = "$want" ] || fail "want exit $want for $1, got $rc ($(cat "$out" "$err"))"
   "$REAL_PYTHON" -I -c '
 import json, sys
-v = json.load(open(sys.argv[1]))
-assert sorted(v) == ["error", "message"] and v["error"] == sys.argv[2], v
+v = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+assert v["phase"] == "error" and v["error"] == sys.argv[2], v
+assert v["step"] is None and isinstance(v["message"], str) and v["logTail"] == [], v
 ' "$out" "$1" || fail "want error $1, got $(cat "$out")"
+  grep -q '^\[todo\] ERROR: ' "$err" || fail "$1: no [todo] ERROR line on stderr ($(cat "$err"))"
   if grep -Eq "SECRET|$PW" "$out"; then fail "$1: the error line holds a secret"; fi
 }
-quiet() { [ ! -s "$out" ] || fail "stdout should be empty ($(cat "$out"))"; }
-json_get() { "$REAL_PYTHON" -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())[sys.argv[2]])' "$out" "$1"; }
+quiet() { [ "$(cat "$out")" = '{"phase":"done"}' ] || fail "want a bare done line ($(cat "$out"))"; }
+json_get() { "$REAL_PYTHON" -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().splitlines()[-1])[sys.argv[2]])' "$out" "$1"; }
 
 OWNER='{"username":"owner","password":"ownerpw-SECRET-1"}'
 
 # --- main: create, list, revoke ---
 reset_log
 run "" create --name alice --access write; ok
-printf '%s' "$(cat "$out")" | grep -Eq '^\{"id":"[0-9]+","token":"minted-SECRET[0-9]+"\}$' || fail "create line: $(cat "$out")"
+printf '%s' "$(cat "$out")" | grep -Eq '^\{"phase":"done","id":"[0-9]+","token":"minted-SECRET[0-9]+"\}$' || fail "create line: $(cat "$out")"
 [ "$(wc -l < "$out" | tr -d ' ')" = 1 ] || fail "create prints one line"
 alice_rw="$(json_get id)"
 run "" create --name alice --access read; ok
@@ -210,16 +221,39 @@ assert not any(a in ro["projects"] for a in ("b3", "b4", "b5", "b6")), ro["proje
 assert p["member:alice:rw#expires"] == "2099-12-31T00:00:00Z"
 PY
 
-run "" list --name alice --json; ok
-[ "$(wc -l < "$out" | tr -d ' ')" = 2 ] || fail "list alice: want two lines ($(cat "$out"))"
-grep -q "\"id\":\"${alice_rw}\",\"name\":\"alice\"" "$out" || fail "list lacks the rw key: $(cat "$out")"
-grep -q "\"id\":\"${alice_ro}\",\"name\":\"alice\"" "$out" || fail "list lacks the ro key: $(cat "$out")"
-run "" list --name a --json; ok
-quiet
-run "" list --name ab --json; ok
-[ "$(cat "$out")" = "{\"id\":\"${ab_ro}\",\"name\":\"ab\"}" ] || fail "list ab: $(cat "$out")"
-run "" list --name nobody --json; ok
-quiet
+# keys_of NAME...: the "id:name" pairs of the last list line's keys.
+keys_of() { "$REAL_PYTHON" -I -c '
+import json, sys
+v = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+assert sorted(v) == ["keys", "phase"], v
+for k in v["keys"]:
+    assert sorted(k) == ["id", "name"], k
+    print(k["id"] + ":" + k["name"])
+' "$out"; }
+
+run "" list --name alice; ok
+[ "$(keys_of | wc -l | tr -d ' ')" = 2 ] || fail "list alice: want two keys ($(cat "$out"))"
+keys_of | grep -qx "${alice_rw}:alice" || fail "list lacks the rw key: $(cat "$out")"
+keys_of | grep -qx "${alice_ro}:alice" || fail "list lacks the ro key: $(cat "$out")"
+run "" list --name a; ok
+[ "$(cat "$out")" = '{"phase":"done","keys":[]}' ] || fail "list a: $(cat "$out")"
+run "" list --name ab; ok
+[ "$(cat "$out")" = "{\"phase\":\"done\",\"keys\":[{\"id\":\"${ab_ro}\",\"name\":\"ab\"}]}" ] || fail "list ab: $(cat "$out")"
+run "" list --name nobody; ok
+[ "$(cat "$out")" = '{"phase":"done","keys":[]}' ] || fail "list nobody: $(cat "$out")"
+
+# Without --json: the token alone, "id name" lines, nothing for revoke.
+PLAIN=1 run "" create --name plain --access write; ok
+[ "$(wc -l < "$out" | tr -d ' ')" = 1 ] || fail "plain create prints one line ($(cat "$out"))"
+grep -Eqx 'minted-SECRET[0-9]+' "$out" || fail "plain create prints the token alone ($(cat "$out"))"
+PLAIN=1 run "" list --name plain; ok
+grep -Eqx '[0-9]+ plain' "$out" || fail "plain list: $(cat "$out")"
+plain_id="$(cut -d' ' -f1 "$out")"
+PLAIN=1 run "" revoke --id "$plain_id"; ok
+[ ! -s "$out" ] || fail "plain revoke prints nothing ($(cat "$out"))"
+PLAIN=1 run "" revoke --id "$plain_id"; [ "$rc" = 2 ] || fail "plain failure exits 2 ($rc)"
+[ ! -s "$out" ] || fail "a plain failure prints nothing on stdout ($(cat "$out"))"
+grep -q '^\[todo\] ERROR: ' "$err" || fail "a plain failure says so on stderr ($(cat "$err"))"
 
 # Hermes' own token is not a member key.
 run "" revoke --id 900; fails not_found
@@ -227,10 +261,9 @@ run "" revoke --id 99999; fails not_found
 run "" revoke --id abc; fails not_found
 run "" revoke --id "$alice_rw"; ok
 quiet
-run "" list --name alice --json; ok
-[ "$(wc -l < "$out" | tr -d ' ')" = 1 ] || fail "revoke removed exactly one key ($(cat "$out"))"
+run "" list --name alice; ok
+[ "$(keys_of | wc -l | tr -d ' ')" = 1 ] || fail "revoke removed exactly one key ($(cat "$out"))"
 run "" revoke --id "$alice_rw"; fails not_found
-run "" list --name nobody --json; ok
 
 # --- names ---
 run "" create --name 'a b' --access read; fails bad_input
@@ -242,11 +275,11 @@ run "" create --name "$(printf 'a%.0s' $(seq 1 64))" --access read; ok
 # --- remote instance with --owner-stdin ---
 run "$OWNER" create --name carol --access write --slug team --owner-stdin; ok
 carol="$(json_get id)"
-run "$OWNER" list --name carol --slug team --owner-stdin --json; ok
-grep -q "\"id\":\"${carol}\"" "$out" || fail "remote list: $(cat "$out")"
+run "$OWNER" list --name carol --slug team --owner-stdin; ok
+keys_of | grep -qx "${carol}:carol" || fail "remote list: $(cat "$out")"
 # The owner's tokens are not main's: main sees none of carol's.
-run "" list --name carol --json; ok
-quiet
+run "" list --name carol; ok
+[ "$(cat "$out")" = '{"phase":"done","keys":[]}' ] || fail "main sees carol's key: $(cat "$out")"
 run "$OWNER" revoke --id 900 --slug team --owner-stdin; fails not_found
 run "$OWNER" revoke --id "$carol" --slug team --owner-stdin; ok
 quiet
@@ -255,15 +288,17 @@ run "$OWNER" create --name erin --access read --slug slashed --owner-stdin; ok
 erin="$(json_get id)"
 run "$OWNER" revoke --id "$erin" --slug slashed --owner-stdin; ok
 quiet
+# A remote instance without --owner-stdin is bad_input, exit 2.
 run "" create --name carol --access write --slug team; fails bad_input
-run "" list --name carol --slug team --json; fails bad_input
+run "" list --name carol --slug team; fails bad_input
 run "not json" create --name carol --access write --slug team --owner-stdin; fails bad_input
 run '{"username":"owner"}' create --name carol --access write --slug team --owner-stdin; fails bad_input
 run '{"username":"owner","password":"wrong-SECRET"}' create --name carol --access write --slug team --owner-stdin; fails login_refused
-run "$OWNER" create --name carol --access write --slug down --owner-stdin; fails unreachable
-run "$OWNER" create --name carol --access write --slug nope --owner-stdin; fails bad_input
+run "$OWNER" create --name carol --access write --slug down --owner-stdin; fails server_unreachable
+run "$OWNER" create --name carol --access write --slug nope --owner-stdin; fails not_found
 # A local instance signs in with its stored account, not a login on stdin.
 run "$OWNER" create --name carol --access write --owner-stdin; fails bad_input
+run "" create --name carol --access write --slug Bad_1; fails bad_slug
 
 # --- local_off and a refused stored login ---
 reset_log 0
@@ -275,9 +310,16 @@ run "" create --name dave --access read; ok
 printf 'badbad' > "$store/secrets/main.account_password"
 run "" create --name dave --access read; fails login_refused
 
-# --- usage errors stay usage errors ---
-run "" create --access read; [ "$rc" != 0 ] && [ "$rc" != 4 ] || fail "missing --name is a usage error"
-run "" create --name x --access admin; [ "$rc" != 0 ] && [ "$rc" != 4 ] || fail "bad --access is a usage error"
-run "" frob; [ "$rc" != 0 ] && [ "$rc" != 4 ] || fail "unknown action is a usage error"
+# A failure inside a captured helper ends the run with one error line, not two.
+PY_FAIL=1 run "" create --name dave --access read; fails command_failed
+[ "$(grep -c '"phase":"error"' "$out")" = 1 ] || fail "two error lines ($(cat "$out"))"
+
+# --- usage errors are bad_input, exit 2 ---
+run "" create --access read; fails bad_input
+run "" create --name x --access admin; fails bad_input
+run "" create --name x --access read --id 5; fails bad_input
+run "" revoke --id 5 --name x; fails bad_input
+run "" frob; fails bad_input
+run "" create --name x --access read --bogus; fails bad_input
 
 printf 'ok: todo.sh key\n'

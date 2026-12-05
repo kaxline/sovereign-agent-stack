@@ -11,10 +11,11 @@ and password stored in the add-on's instance S; --owner-stdin reads
 or the environment. The keys are Vikunja API tokens titled member:NAME:ro or
 member:NAME:rw, with the permission maps and expiry Hermes' own tokens use.
 
-stdout is JSON lines only. create prints {"id","token"}; revoke prints nothing;
-list prints {"id","name"} per key. A failure is one {"error","message"} line
-and exit 4: login_refused, unreachable, not_found, bad_input or failed. The
-token is in create's line and nowhere else. Tested by scripts/test-todo-keys.sh.
+todo.sh wraps the result in protocol lines. create prints "id<TAB>token";
+revoke prints nothing; list prints "id<TAB>name" per key. A failure is one
+"code<TAB>message" line and exit 4: login_refused, server_unreachable,
+not_found, bad_input or command_failed. The token is in create's line and
+nowhere else. Tested by scripts/test-todo-keys.sh.
 """
 
 from __future__ import annotations
@@ -42,8 +43,13 @@ class KeyError_(Exception):
         self.code = code
 
 
-def emit(obj: dict) -> None:
-    print(json.dumps(obj, separators=(",", ":")), flush=True)
+def plain(text: str) -> str:
+    """TEXT on one line with no tab: control characters become spaces."""
+    return "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in text)
+
+
+def emit(*fields: str) -> None:
+    print("\t".join(plain(f) for f in fields), flush=True)
 
 
 def _read_secret(path: Path) -> str:
@@ -60,7 +66,7 @@ def stored_login(slug: str) -> tuple[str, str]:
         manifest = json.loads((addons / "vikunja" / "addon.json").read_text())
         d = addon_store.addon_dir(Path(root), manifest)
     except (OSError, ValueError, addon_store.InputError):
-        raise KeyError_("failed", "can't read the Vikunja add-on's store") from None
+        raise KeyError_("command_failed", "can't read the Vikunja add-on's store") from None
     account = (addon_store.instance_values(d, slug).get("account") or "").strip()
     password = _read_secret(d / "secrets" / f"{slug}.account_password")
     if not account or not password:
@@ -86,7 +92,7 @@ def sign_in(base: str, args: dict) -> str:
         return vt.login(base, user, password)
     except vt.VikunjaError as exc:
         if exc.unreachable:
-            raise KeyError_("unreachable", str(exc)) from None
+            raise KeyError_("server_unreachable", str(exc)) from None
         if exc.status in (400, 401, 403, 412):
             raise KeyError_("login_refused", f"Vikunja refused the sign-in (HTTP {exc.status})") from None
         raise
@@ -121,8 +127,8 @@ def do_create(base: str, jwt: str, args: dict) -> None:
         # Don't leave a key nobody holds.
         if ID_RE.fullmatch(str(tok.get("id", ""))):
             vt.call(base, "DELETE", f"/api/v1/tokens/{tok['id']}", token=jwt)
-        raise KeyError_("failed", "Vikunja created the key without returning it")
-    emit({"id": str(tok["id"]), "token": tok["token"]})
+        raise KeyError_("command_failed", "Vikunja created the key without returning it")
+    emit(str(tok["id"]), tok["token"])
 
 
 def do_revoke(base: str, jwt: str, args: dict) -> None:
@@ -143,7 +149,7 @@ def do_list(base: str, jwt: str, args: dict) -> None:
     wanted = {f"{PREFIX}{name}:ro", f"{PREFIX}{name}:rw"}
     for tok in all_tokens(base, jwt):
         if tok.get("title") in wanted:
-            emit({"id": str(tok["id"]), "name": name})
+            emit(str(tok["id"]), name)
 
 
 def parse(argv: list[str]) -> dict:
@@ -168,16 +174,16 @@ def main(argv: list[str]) -> int:
         args = parse(argv)
         base = os.environ.get("VK_BASE", "")
         if not base:
-            raise KeyError_("failed", "VK_BASE is not set")
+            raise KeyError_("command_failed", "VK_BASE is not set")
         jwt = sign_in(base, args)
         {"create": do_create, "revoke": do_revoke, "list": do_list}[args["action"]](base, jwt, args)
         return 0
     except KeyError_ as exc:
-        emit({"error": exc.code, "message": str(exc)})
+        emit(exc.code, str(exc))
     except vt.VikunjaError as exc:
-        emit({"error": "unreachable" if exc.unreachable else "failed", "message": str(exc)})
+        emit("server_unreachable" if exc.unreachable else "command_failed", str(exc))
     except Exception as exc:  # noqa: BLE001  one error line, never a traceback with values
-        emit({"error": "failed", "message": f"{type(exc).__name__}: {exc}"})
+        emit("command_failed", f"{type(exc).__name__}: {exc}")
     return 4
 
 
