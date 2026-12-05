@@ -339,8 +339,8 @@ cmd_init() {
   local slug="main" slug_given="" display="" rotate="" json=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; slug_given=1; shift 2 ;;
-      --display-name) display="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; slug_given=1; shift 2 ;;
+      --display-name) jl_need_value "$@"; display="$2"; shift 2 ;;
       --rotate) rotate="--rotate"; shift ;;
       --json) json=1; shift ;;
       *) jl_die "unknown option for init: $1" bad_input ;;
@@ -454,7 +454,7 @@ cmd_connect() {
   local slug="" json=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --json) json=1; shift ;;
       # addon.sh connect --force: the hook checks the new values as for a
       # new workspace, and addon.sh replaces the stored one.
@@ -553,7 +553,7 @@ cmd_disconnect() {
   local slug="" json=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --json) json=1; shift ;;
       *) jl_die "unknown option for disconnect: $1" bad_input ;;
     esac
@@ -589,8 +589,8 @@ cmd_add() {
   local slug="" url="" force=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
-      --url) url="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
+      --url) jl_need_value "$@"; url="$2"; shift 2 ;;
       --force) force=--force; shift ;;
       *) jl_die "unknown option for add: $1" bad_input ;;
     esac
@@ -644,7 +644,7 @@ cmd_remove() {
   local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       *) jl_die "unknown option for remove: $1" bad_input ;;
     esac
   done
@@ -659,7 +659,7 @@ cmd_access() {
   local slug="" access=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       read | write) access="$1"; shift ;;
       *) jl_die "usage: crm.sh access --slug S read|write" bad_input ;;
     esac
@@ -706,7 +706,7 @@ cmd_login_link() {
   local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       *) jl_die "unknown option for login-link: $1" bad_input ;;
     esac
   done
@@ -780,10 +780,10 @@ cmd_key() {
   esac
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --name) name="${2:-}"; shift 2 ;;
-      --access) access="${2:-}"; shift 2 ;;
-      --id) id="${2:-}"; shift 2 ;;
-      --slug) slug="${2:-}"; shift 2 ;;
+      --name) jl_need_value "$@"; name="$2"; shift 2 ;;
+      --access) jl_need_value "$@"; access="$2"; shift 2 ;;
+      --id) jl_need_value "$@"; id="$2"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --owner-stdin) owner_stdin=1; shift ;;
       --json) shift ;;
       *) jl_die "unknown option for key ${action}: $1" bad_input ;;
@@ -852,7 +852,7 @@ cmd_open() {
   local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       *) jl_die "unknown option for open: $1" bad_input ;;
     esac
   done
@@ -951,6 +951,17 @@ cmd_ensure() {
   mkdir -p "${dir}/db" "${dir}/storage"
 }
 
+for _a in "$@"; do
+  # shellcheck disable=SC2034  # read by lib/json-lines.sh
+  [[ "$_a" != --json ]] || JL_JSON=1
+done
+
+# Commands that print no done line reject --json.
+case "${1:-}" in
+  add | remove | access | login-link | open | mode | ensure | grant-admin | help | -h | --help)
+    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${1} does not take --json; run crm.sh --help" ;;
+esac
+
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;
   add) shift; cmd_add "$@" ;;
@@ -965,10 +976,6 @@ case "${1:-}" in
   disconnect) shift; cmd_disconnect "$@" ;;
   grant-admin) shift; cmd_grant_admin "$@" ;;
   -h | --help | help) usage ;;
-  *)
-    for a in "$@"; do
-      # shellcheck disable=SC2034  # read by lib/json-lines.sh
-      [[ "$a" != --json ]] || JL_JSON=1
-    done
-    jl_die "unknown command '${1}'; run crm.sh --help" bad_input ;;
+  "") usage >&2; exit 2 ;;
+  *) jl_die "unknown command '${1}'; run crm.sh --help" bad_input ;;
 esac

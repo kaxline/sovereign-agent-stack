@@ -623,4 +623,21 @@ printf '%s' "$last" | grep -q '"step":"roles"' || fail "a failed init pass names
 
 if run frobnicate; then fail "unknown subcommand must fail"; fi
 
+# --- --json always ends in one done or error line ---
+for args in "init --bogus --json" "connect --bogus --slug a --json" "disconnect --bogus --slug a --json" \
+  "ensure --json" "login-link --json" "bogus --json" "key create --json --name"; do
+  # shellcheck disable=SC2086  # the words are the arguments
+  krun $args
+  [ "$rc" = 2 ] || fail "crm.sh $args exits 2 ($rc)"
+  error_is "$out" bad_input
+done
+# No arguments: the usage text, exit 2 (not an unbound variable).
+krun
+[ "$rc" = 2 ] || fail "crm.sh with no arguments exits 2 ($rc)"
+grep -q 'Usage: scripts/crm.sh' "$tmp/err" || fail "crm.sh with no arguments prints usage ($(cat "$tmp/err"))"
+! grep -q 'unbound' "$tmp/err" || fail "crm.sh with no arguments does not crash"
+krun connect --slug
+[ "$rc" = 2 ] || fail "a missing option value exits 2 ($rc)"
+grep -q -- '--slug needs a value' "$tmp/err" || fail "a missing option value is named ($(cat "$tmp/err"))"
+
 printf 'OK crm.sh\n'

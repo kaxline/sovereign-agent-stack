@@ -475,4 +475,17 @@ usage_text="$("$todo" --help)"
 for w in prepare ensure init migrate connect disconnect open; do
   printf '%s' "$usage_text" | grep -q "$w" || fail "usage names $w"
 done
+# --json on a command without one, an unknown option and a missing value are
+# one bad_input line, exit 2; no command prints usage, exit 2.
+for args in "open --json" "ensure --json" "init --bogus --json" "connect --bogus --slug a --json" "connect --json --slug"; do
+  rc=0
+  # shellcheck disable=SC2086  # the words are the arguments
+  "$todo" $args < /dev/null > "$out" 2> "$err" || rc=$?
+  [ "$rc" = 2 ] || fail "todo.sh $args exits 2 ($rc)"
+  assert_json_lines "$out" error
+  grep -q '"error":"bad_input"' "$out" || fail "todo.sh $args is bad_input ($(cat "$out"))"
+done
+rc=0; "$todo" < /dev/null > "$out" 2> "$err" || rc=$?
+[ "$rc" = 2 ] || fail "todo.sh with no command exits 2 ($rc)"
+grep -q 'prepare' "$err" || fail "todo.sh with no command prints usage"
 echo "ok: todo.sh connect, disconnect, migrate and init"

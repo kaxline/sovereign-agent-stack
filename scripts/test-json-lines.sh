@@ -62,6 +62,18 @@ rc=0
 ( jl_init; export JL_PREFIX=; jl_die boom ) > /dev/null 2> "$tmp/err" || rc=$?
 eq "jl_fail no prefix" "$(cat "$tmp/err")" 'error: boom'
 
+# --- jl_need_value -----------------------------------------------------------
+rc=0
+( jl_init; JL_JSON=1; jl_need_value --name ) > "$tmp/out" 2> /dev/null || rc=$?
+eq "jl_need_value missing exit" "$rc" 2
+case "$(cat "$tmp/out")" in
+  *'"error":"bad_input"'*'--name needs a value'*) ;;
+  *) fail "jl_need_value missing out: $(cat "$tmp/out")" ;;
+esac
+rc=0
+( jl_init; jl_need_value --name Ada ) > /dev/null 2>&1 || rc=$?
+eq "jl_need_value present" "$rc" 0
+
 # --- jl_log ------------------------------------------------------------------
 eq "jl_log" "$(jl_log hello 2>&1 > /dev/null)" '[t] hello'
 

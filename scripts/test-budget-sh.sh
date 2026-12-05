@@ -982,4 +982,21 @@ for s in cli-SECRET 'cli-enc"SECRET' right-SECRET wrong-SECRET enc-SECRET srv-SE
   done
 done
 
+# --- --json always ends in one done or error line ---
+reset
+for args in "bogus --json" "status --bogus --json" "connect --bogus --slug a --json" "open --json" \
+  "ensure --json" "connect-cli --json" "disconnect-cli --json"; do
+  rc=0
+  # shellcheck disable=SC2086  # the words are the arguments
+  "$budget" $args < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || rc=$?
+  [ "$rc" = 2 ] || fail "budget.sh $args exits 2 ($rc)"
+  assert_json_lines "$tmp/jout" error
+  [ "$(jget 1 error)" = bad_input ] || fail "budget.sh $args is bad_input ($(cat "$tmp/jout"))"
+done
+# Without --json a usage error exits 2 too.
+rc=0; "$budget" < /dev/null > /dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "budget.sh with no command exits 2 ($rc)"
+rc=0; "$budget" bogus < /dev/null > /dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "budget.sh unknown command exits 2 ($rc)"
+
 printf 'OK budget.sh\n'

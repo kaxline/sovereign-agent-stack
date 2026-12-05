@@ -113,11 +113,11 @@ WARN_LAST=""
 warn() { WARN_LAST="$1"; return 0; }
 
 # usage_error MESSAGE: a bad_input error line with --json, else the usage text
-# and exit 1.
+# and exit 2.
 usage_error() {
   [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "$1"
   usage >&2
-  exit 1
+  exit 2
 }
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
@@ -125,8 +125,6 @@ lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # A regex, not a glob: bash 3.2 bracket ranges follow the locale.
 valid_email() { [[ "$1" =~ $EMAIL_RE ]]; }
 need_slug() { valid_slug "$1" || jl_fail bad_slug "" "$SLUG_RULE"; }
-# Options that take a value: need_value "$@" before reading $2.
-need_value() { [[ $# -ge 2 ]] || jl_fail bad_input "" "$1 needs a value"; }
 
 # One value from FILE_TEXT (see load_file), without sourcing anything: CR,
 # surrounding spaces and one pair of quotes dropped, as the broker's parser does.
@@ -494,10 +492,10 @@ cmd_add() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --json) shift ;;
-      --slug) need_value "$@"; slug="$2"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --mode | --region | --url | --scope | --unlock)
         [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "add --json reads $1 from stdin"
-        need_value "$@"
+        jl_need_value "$@"
         case "$1" in
           --mode) mode="$2" ;;
           --region) region="$2" ;;
@@ -963,7 +961,7 @@ cmd_unlock() {
   local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) need_value "$@"; slug="$2"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --json) shift ;;
       *) jl_die "unknown option for unlock: $1" bad_input ;;
     esac
@@ -1009,7 +1007,7 @@ cmd_lock() {
   local slug=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) need_value "$@"; slug="$2"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --json) shift ;;
       *) jl_die "unknown option for lock: $1" bad_input ;;
     esac
@@ -1190,7 +1188,7 @@ cmd_remove() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --json) shift ;;
-      --slug) need_value "$@"; slug="$2"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       *) jl_fail bad_input "" "unknown option for remove: $1" ;;
     esac
   done
@@ -1432,7 +1430,7 @@ cmd_init() {
   local owner="" wait="$INIT_WAIT_SECONDS"
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --owner) need_value "$@"; owner="$2"; shift 2 ;;
+      --owner) jl_need_value "$@"; owner="$2"; shift 2 ;;
       *) jl_die "unknown option for init: $1" bad_input ;;
     esac
   done

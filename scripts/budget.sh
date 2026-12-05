@@ -987,6 +987,17 @@ cmd_disconnect_cli() {
   addon_human budget actual disconnect "$slug" < /dev/null >&2
 }
 
+for _a in "$@"; do
+  # shellcheck disable=SC2034  # read by lib/json-lines.sh
+  [[ "$_a" != --json ]] || JL_JSON=1
+done
+
+# Commands that print no done line reject --json.
+case "${1:-}" in
+  open | ensure | connect-cli | disconnect-cli | help | -h | --help)
+    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${1} does not take --json; run budget.sh --help" ;;
+esac
+
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;
   open) shift; cmd_open "$@" ;;
@@ -1000,5 +1011,6 @@ case "${1:-}" in
   prepare) shift; cmd_prepare "$@" ;;
   ensure) shift; cmd_ensure "$@" ;;
   -h | --help | help) usage ;;
-  *) usage >&2; exit 1 ;;
+  "") usage >&2; exit 2 ;;
+  *) jl_fail bad_input "" "unknown command '${1}'; run budget.sh --help" ;;
 esac

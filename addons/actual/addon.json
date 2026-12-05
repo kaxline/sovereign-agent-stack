@@ -265,6 +265,7 @@
       ]
     },
     "errors": [
+      "bad_input",
       "encryption_password"
     ]
   },

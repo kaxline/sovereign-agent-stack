@@ -2055,7 +2055,7 @@ check("actual: init hook", am.hook(ac, "init") == {"script": ["scripts/budget.sh
       str(am.hook(ac, "init")))
 check("actual: connect hook", am.hook(ac, "connect") == {"script": ["scripts/budget.sh", "connect"]})
 check("actual: disconnect hook", am.hook(ac, "disconnect") == {"script": ["scripts/budget.sh", "disconnect"]})
-check("actual: instances.errors", ac["instances"].get("errors") == ["encryption_password"],
+check("actual: instances.errors", ac["instances"].get("errors") == ["bad_input", "encryption_password"],
       str(ac["instances"].get("errors")))
 check("actual: instances name is budget", ac["instances"].get("name") == "budget")
 ai = ac["instances"]["settings"]
@@ -2083,7 +2083,7 @@ check("actual: no services.<k>.volumes left", not any("volumes" in v for v in ac
 ac_listing = addon_store.listing(ac, Path("/nonexistent"), {})
 check("actual: listing shows hooks and errors",
       ac_listing["hooks"] == ["connect", "disconnect", "init", "prepare"]
-      and ac_listing["errors"] == ["encryption_password"],
+      and ac_listing["errors"] == ["bad_input", "encryption_password"],
       f"{ac_listing['hooks']} {ac_listing['errors']}")
 
 # configure --instance with only bind keeps server and sync_id (budget.sh access).

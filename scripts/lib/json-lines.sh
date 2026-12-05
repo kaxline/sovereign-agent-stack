@@ -96,6 +96,10 @@ jl_fail() {
 # default.
 jl_die() { jl_fail "${2:-command_failed}" "${JL_STEP:-}" "$1"; }
 
+# jl_need_value OPTION [VALUE...]: bad_input unless an option that takes a value
+# has one. Call it as `jl_need_value "$@"` before reading $2.
+jl_need_value() { [[ $# -ge 2 ]] || jl_fail bad_input "" "$1 needs a value"; }
+
 # jl_read_input KEY...: reads one JSON object from stdin through stack_python
 # (source lib/python.sh first) and sets in_KEY for each KEY, empty when absent
 # or not a string. Anything else on stdin is a bad_input error.

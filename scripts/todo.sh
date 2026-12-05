@@ -469,7 +469,7 @@ cmd_connect() {
   local slug="" json=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --json) json=1; shift ;;
       # addon.sh connect --force: the hook checks the new values as for a
       # new instance, and addon.sh replaces the stored one.
@@ -587,7 +587,7 @@ cmd_disconnect() {
   local slug="" json=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --json) json=1; shift ;;
       *) jl_die "unknown option for disconnect: $1" bad_input ;;
     esac
@@ -656,10 +656,10 @@ cmd_key() {
   esac
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --name) name="${2:-}"; shift 2 ;;
-      --access) access="${2:-}"; shift 2 ;;
-      --id) id="${2:-}"; shift 2 ;;
-      --slug) slug="${2:-}"; shift 2 ;;
+      --name) jl_need_value "$@"; name="$2"; shift 2 ;;
+      --access) jl_need_value "$@"; access="$2"; shift 2 ;;
+      --id) jl_need_value "$@"; id="$2"; shift 2 ;;
+      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
       --owner-stdin) owner_stdin=1; shift ;;
       --json) json=1; shift ;;
       *) jl_die "unknown option for key ${action}: $1" bad_input ;;
@@ -747,12 +747,17 @@ EOF
 cmd="${1:-}"
 [[ $# -eq 0 ]] || shift
 case "$cmd" in
-  -h|--help|"") usage; exit 0 ;;
+  -h|--help) usage; exit 0 ;;
+  "") usage >&2; exit 2 ;;
 esac
 for a in "$@"; do
   # shellcheck disable=SC2034  # read by lib/json-lines.sh
   [[ "$a" != --json ]] || JL_JSON=1
 done
+case "$cmd" in
+  open | ensure)
+    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${cmd} does not take --json; run todo.sh --help" ;;
+esac
 # Results go to fd 3, the stdout jl_init saved; stray stdout becomes stderr.
 exec 1>&2
 case "$cmd" in
