@@ -1222,17 +1222,28 @@ values stay. The `done` line has `"replaced":true`. On an unknown slug,
 ### Endpoint instances
 
 `connect --endpoint <url>` registers a share that another stack serves, such as
-a Twenty workspace a Circle member exposes through a gateway listener. The
-add-on needs a `share` block. stdin is a JSON object with `access` (`read`
-or `write`, default `read`), `trust` (`trusted` or `untrusted`, default
-`trusted`), `ro` (the read-only key) and `rw` (the read/write key, required for
-`write`). Steps are `register` and `reload`; the add-on's `connect` hook and its
-`check` step never run. The instance file holds `endpoint`, `access` and
-`trust`; the keys go to `secrets/<slug>.<name>` as `mcp.instances.auth.secret`
-names them. A bad endpoint (not http or https, a user name or password, a line
-break), a missing key and an add-on without `share` are `bad_input`. An
-existing slug is `exists`; `--force` replaces it and the `done` line has
-`"replaced":true`.
+a Twenty workspace or an Actual budget a Circle member exposes through a
+gateway listener. The add-on needs a `share` block. stdin is a JSON object with
+`access` (`read` or `write`, default `read`), `trust` (`trusted` or
+`untrusted`, default `trusted`), `bind` (optional, checked as `configure
+--instance` checks it), `ro` (the read-only key) and `rw` (the read/write key,
+required for `write`). Steps are `register` and `reload`; the add-on's
+`connect` hook and its `check` step never run. The instance file holds
+`endpoint`, `access`, `trust` and `bind` when given. A bad endpoint (not http
+or https, a user name or password, a line break), a bad `bind`, a missing key
+and an add-on without `share` are `bad_input`. An existing slug is `exists`;
+`--force` replaces it and the `done` line has `"replaced":true`.
+
+Where the keys go and what the entry sends depends on the manifest. With
+`mcp.instances.auth` (Twenty), the keys go to `secrets/<slug>.<name>` as its
+`secret` map names them, and the entry sends its `header` and `scheme`. With
+`share.auth` instead (Actual, whose own budgets keep no key in the store), they
+go to `secrets/<slug>.endpoint_ro` and `endpoint_rw`, and the entry sends
+`share.auth`'s `header` and `scheme`: `Authorization: Bearer <key>` for Actual.
+Each profile's level is its `bind` entry, or `mcp.profiles` without a `bind`,
+and the stored `access` caps it: a `read` share sends `ro` everywhere. Actual's
+profiles are `ro` in `mcp.profiles`, so a `write` share sends `rw` only to the
+profiles its `bind` raises, as for the owner's own budgets.
 
 The instance's MCP URL is the endpoint plus the query string of
 `mcp.instances.url`; no path is appended. Twenty's `{setting:url}/mcp?mode=meta`

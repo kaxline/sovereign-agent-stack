@@ -74,9 +74,10 @@
 #
 # connect --endpoint registers a share that another stack serves at <url> (an
 # add-on with a `share` block). stdin is {"access": "read"|"write", "trust":
-# "trusted"|"untrusted", "ro": KEY, "rw": KEY}; access defaults to read, trust
-# to trusted, and rw is needed only for write. The instance holds the endpoint,
-# access and trust; the keys go to data/addons/<short-id>/secrets. Step register
+# "trusted"|"untrusted", "bind": {PROFILE: ro|rw}, "ro": KEY, "rw": KEY}; access
+# defaults to read, trust to trusted, bind is optional and rw is needed only for
+# write. The instance holds the endpoint, access, trust and bind; the keys go to
+# data/addons/<short-id>/secrets (addon_manifest.endpoint_auth names them). Step register
 # writes it, step reload reloads Hermes; there is no check step and the
 # add-on's connect hook never runs. Its MCP URL is <url> plus the query of the
 # manifest's mcp.instances.url, and it registers whether or not the add-on is

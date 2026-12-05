@@ -6,6 +6,24 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
+## Unreleased
+
+- `addon.sh connect actual --instance <slug> --endpoint <url> --json`
+  registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
+  stdin takes `ro`, and `rw` for `write`; they are stored as
+  `secrets/<slug>.endpoint_ro` and `endpoint_rw`, and the entry sends
+  `Authorization: Bearer <key>`. A profile gets `rw` only where the
+  instance's `bind` gives it `rw`, so pass `bind` for a write share.
+- `connect --endpoint` accepts `bind` on stdin, for any add-on.
+- An endpoint instance's stored `access` caps its level for every add-on, not
+  only for add-ons whose `mcp.instances.access` reads a setting named
+  `access`. Twenty's behaviour is unchanged.
+- `addon.sh instances <id> --json` gives an endpoint instance its stored
+  `access`, and `levels` follow the member's stored keys rather than the
+  provider's share tokens.
+- Actual's MCP launcher, `budget.sh status` and `make doctor` pass over shared
+  budgets.
+
 ## v0.3.20 — 2026-12-03
 
 ### Upgrade steps

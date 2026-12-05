@@ -331,6 +331,23 @@ it with curl even though no profile is registered rw (see
 loopback URL for each level, `rw` being `null` while the budget isn't served
 read-write. Both are `null` while `ACTUAL_HOST_PORTS_ENABLED` is off.
 
+A budget someone else shares with this stack is registered by its endpoint,
+the loopback listener Boundary opens for it:
+
+```bash
+scripts/addon.sh connect actual --instance <slug> --endpoint http://host.docker.internal:<port> --json \
+  <<< '{"access": "write", "trust": "untrusted", "ro": "<ro key>", "rw": "<rw key>", "bind": {"default": "rw", "browser": "rw"}}'
+```
+
+It registers `budget-<slug>` at that URL with `Authorization: Bearer <key>`,
+whether or not the add-on is enabled, and `disconnect` removes it. As for the
+owner's own budgets, a profile gets the `rw` key and the write tools only when
+`bind` gives it `rw`, and `access` `read` caps every profile at `ro`;
+`budget.sh access <slug> write` sets that `bind` later. The keys are stored in
+`secrets/<slug>.endpoint_ro` and `endpoint_rw`. The MCP launcher serves no
+shared budget and `budget.sh status` lists none. See [Endpoint
+instances](extending.md#endpoint-instances).
+
 ## Limits and quirks
 
 - A read on the read-only instance within about 5 seconds of a write on the
