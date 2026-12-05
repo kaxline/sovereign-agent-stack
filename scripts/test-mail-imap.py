@@ -97,9 +97,9 @@ def test_config() -> None:
     base = Path("/nonexistent")
     good = {"id": "work", "mailboxes": ["INBOX"], "source": "imap", "host": "imap.example.com",
             "user": "sam@example.com", "address": "sam@example.com"}
-    s = mail_imap.account_settings(good, base, where="a")
+    s = mail_imap_conn.account_settings(good, base, where="a")
     expect(s["port"] == 993 and s["security"] == "tls" and s["addresses"] == ["sam@example.com"], f"defaults: {s}")
-    expect(mail_imap.account_settings(good | {"security": "starttls"}, base, where="a")["port"] == 143, "starttls port")
+    expect(mail_imap_conn.account_settings(good | {"security": "starttls"}, base, where="a")["port"] == 143, "starttls port")
     bad = {
         "no host": {k: v for k, v in good.items() if k != "host"},
         "no user": {k: v for k, v in good.items() if k != "user"},
@@ -112,12 +112,27 @@ def test_config() -> None:
     }
     for name, item in bad.items():
         try:
-            mail_imap.account_settings(item, base, where="a")
+            mail_imap_conn.account_settings(item, base, where="a")
         except mi.ConfigError:
             continue
         fail(f"imap account accepted: {name}")
     for host in ("127.0.0.1", "localhost", "::1"):
-        mail_imap.account_settings(good | {"host": host, "security": "plain"}, base, where="a")
+        mail_imap_conn.account_settings(good | {"host": host, "security": "plain"}, base, where="a")
+
+
+def test_drafts_bad_config() -> None:
+    """The drafts helper reports an unreadable config in one line, as the indexer does."""
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        (d / "latin1.toml").write_bytes('source = "imap"\n# caf\xe9\n'.encode("latin-1"))
+        (d / "dir.toml").mkdir()
+        cases = {"latin1.toml": "config: config is not valid UTF-8", "dir.toml": "config: config can't be read",
+                 "missing.toml": "config: config not found"}
+        for name, want in cases.items():
+            out = subprocess.run([sys.executable, "-I", str(MAIL_LIB.parent / "mail-drafts.py"), "--dir", str(d / "q"),
+                                  "--config", str(d / name), "doctor"], capture_output=True, text=True, timeout=60)
+            expect(out.returncode == 2 and want in out.stderr and "Traceback" not in out.stderr,
+                   f"drafts helper, {name}: {out.returncode} {out.stderr!r}")
 
 
 def test_reader_refuses_writes() -> None:
@@ -1129,6 +1144,7 @@ def main() -> int:
     test_mutf7()
     test_parse_list()
     test_config()
+    test_drafts_bad_config()
     test_reader_refuses_writes()
     test_reader_source_reads_only()
     test_shared_and_drafts_code()

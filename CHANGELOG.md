@@ -32,6 +32,10 @@ the stack under another app.
 
 ### Changes
 
+- `HERMES_KANBAN_GUARDS` now turns the kanban guards off for `false`, `no`
+  and `off` as well as `0`, in any case and with surrounding spaces, like the
+  stack's other flags. Before, only `0` did; any other value left them on.
+  Unset or empty still means on.
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
   stdin takes `ro`, and `rw` for `write`; they are stored as
