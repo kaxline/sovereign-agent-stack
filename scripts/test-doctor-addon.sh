@@ -66,4 +66,18 @@ out="$(doctor_addon_basics caldav "note")"
 want="$(printf '%s\n' '  OK  COMPOSE_PROFILES includes calendar' ' WARN calendar profile on but CALDAV_MCP_ENABLED is not 1 — note')"
 [ "$out" = "$want" ] || fail "flag off: $out"
 
+# Flag off, profile off, docker answering: the add-on is off, no output.
+cat > bin/docker <<'SH'
+#!/bin/sh
+case "$*" in
+  "info") ;;
+  "compose ps --status running --services") printf 'postgres-db\n' ;;
+  *) exit 1 ;;
+esac
+SH
+printf "COMPOSE_PROFILES=core,todo\n" > .env
+doctor_py() { python3 "$@"; }
+out="$(doctor_addon_basics sql "no SQL tools")"
+[ -z "$out" ] || fail "add-on off: $out"
+
 echo "doctor-addon checks passed"

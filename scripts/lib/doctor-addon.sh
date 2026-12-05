@@ -7,8 +7,10 @@
 # add-on. check_flag_profile and check_flag_set for builtin.flag and
 # builtin.profile (NOTE says what Hermes misses when the flag is off), then,
 # when docker answers, one line per compose service of the manifest.
-# builtin.flag and builtin.profile are read with the sed of sync-profiles.sh's
-# addon_rows, so the flag and profile lines work without python3.
+# builtin.flag and builtin.profile are read with sed patterns that match the
+# builtin_line patterns of sync-profiles.sh's addon_rows, so the flag and
+# profile lines work without python3. With the flag off and the profile not in
+# COMPOSE_PROFILES, the add-on is off and nothing is printed.
 doctor_addon_basics() {
   local id="$1" note="$2" manifest flag profile svc services
   manifest="${ROOT}/addons/${id}/addon.json"
@@ -16,6 +18,9 @@ doctor_addon_basics() {
   profile="$(sed -n '/^  "builtin": {/,/^  }/s/^    "profile": "\([a-z0-9-]*\)",*$/\1/p' "$manifest" 2>/dev/null | head -1)"
   if [[ -z "$flag" || -z "$profile" ]]; then
     warn "can't read ${id}'s flag and profile from addons/${id}/addon.json"
+    return 0
+  fi
+  if ! env_true "$flag" && ! has_profile "$profile"; then
     return 0
   fi
   check_flag_profile "$flag" "$profile"
