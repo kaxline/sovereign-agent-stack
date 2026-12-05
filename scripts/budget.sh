@@ -121,7 +121,10 @@ EOF
 
 # JSON lines and stderr text follow docs/extending.md#json-lines.
 # lib/secret.sh reports a failed write through warn (secret_file_fail).
-warn() { jl_log "warning: $1"; }
+# WARN_QUIET=1 keeps the text in WARN_LAST instead of printing it.
+WARN_QUIET=""
+WARN_LAST=""
+warn() { WARN_LAST="$1"; [[ -n "$WARN_QUIET" ]] || jl_log "warning: $1"; return 0; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -393,9 +396,14 @@ secrets_dir() {
 }
 
 # write_secret NAME VALUE: sdir/NAME at mode 600, through a temp file and mv.
-# write_secret_value reports its failure through warn; this ends the run.
+# write_secret_value reports its failure through warn; this ends the run with
+# that text as the one error.
 write_secret() {
-  write_secret_value "${sdir}/$1" "$2" warn || jl_die "could not write ${sdir}/$1"
+  local rc=0
+  WARN_QUIET=1
+  write_secret_value "${sdir}/$1" "$2" warn || rc=$?
+  WARN_QUIET=""
+  [[ "$rc" == 0 ]] || jl_die "${WARN_LAST:-could not write ${sdir}/$1}"
 }
 
 # admin_rc_name RC LOGIN_NAME: the error name for a nonzero exit of
@@ -967,7 +975,7 @@ for line in sys.stdin:
   [[ "$access" != write ]] || body="${body},\"bind\":{\"default\":\"rw\",\"browser\":\"rw\",\"api-server\":\"ro\"}"
   [[ -z "$pw" ]] || body="${body},\"password\":\"$(json_escape_exact "$pw")\""
   [[ -z "$enc" ]] || body="${body},\"encryption_password\":\"$(json_escape_exact "$enc")\""
-  printf '%s}' "$body" | addon_human budget actual connect "$slug" ${force:+"$force"}
+  printf '%s}' "$body" | addon_human budget actual connect "$slug" ${force:+"$force"} >&2
 }
 
 # disconnect-cli --slug SLUG (make budget-disconnect): addon.sh disconnect,
@@ -976,7 +984,7 @@ cmd_disconnect_cli() {
   local slug="" usage="usage: budget.sh disconnect-cli --slug SLUG"
   [[ $# -eq 2 && "$1" == --slug && -n "$2" ]] || jl_die "$usage" bad_input
   slug="$2"
-  addon_human budget actual disconnect "$slug" < /dev/null
+  addon_human budget actual disconnect "$slug" < /dev/null >&2
 }
 
 case "${1:-}" in

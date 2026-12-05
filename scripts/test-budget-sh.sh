@@ -785,7 +785,7 @@ printf '{"phase":"setup","step":"register","status":"running"}\n{"phase":"done",
 ACTUAL_PASSWORD=cli-SECRET ACTUAL_BUDGET_ENCRYPTION_PASSWORD='cli-enc"SECRET' \
   cli_run --slug home --url https://budget.example.com --access write
 [ "$brc" = 0 ] || fail "connect-cli ($(cat "$tmp/jout" "$tmp/jerr"))"
-[ "$(cat "$tmp/jout")" = '[budget] Connected home; Hermes entries: budget-home' ] || fail "connect-cli prints a [budget] line, not JSON ($(cat "$tmp/jout"))"
+[ ! -s "$tmp/jout" ] && [ "$(cat "$tmp/jerr")" = '[budget] Connected home; Hermes entries: budget-home' ] || fail "connect-cli prints a [budget] line on stderr and nothing on stdout ($(cat "$tmp/jout" "$tmp/jerr"))"
 rm -f "$STUB/addon.out"
 grep -qx 'connect actual --instance home --json' "$STUB/addon.argv" || fail "connect-cli calls addon.sh connect ($(cat "$STUB/addon.argv"))"
 python3 - "$STUB/addon.stdin" <<'PY' || fail "connect-cli sends the connect JSON on stdin"
@@ -856,7 +856,7 @@ dcli_run() { # ARGS...
 }
 printf '{"phase":"setup","step":"reload","status":"done"}\n{"phase":"done","id":"actual","action":"disconnect","restart":[],"mcp":[]}\n' > "$STUB/addon.out"
 dcli_run --slug home
-[ "$brc" = 0 ] && [ "$(cat "$tmp/jout")" = '[budget] Disconnected home' ] || fail "disconnect-cli prints a [budget] line ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
+[ "$brc" = 0 ] && [ ! -s "$tmp/jout" ] && [ "$(cat "$tmp/jerr")" = '[budget] Disconnected home' ] || fail "disconnect-cli prints a [budget] line on stderr only ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
 grep -qx 'disconnect actual --instance home --json' "$STUB/addon.argv" || fail "disconnect-cli calls addon.sh disconnect ($(cat "$STUB/addon.argv"))"
 printf '{"phase":"error","error":"not_found","step":null,"message":"actual has no instance nope","logTail":[]}\n' > "$STUB/addon.out"
 printf 'error: actual has no instance nope\n' > "$STUB/addon.err"
