@@ -889,7 +889,7 @@ docker compose exec hermes hermes skills list | grep write-in-voice
 docker compose exec hermes hermes skills list | grep working-memory
 docker compose exec hermes hermes skills list | grep delegate-coding
 
-# Memory nudge: interactive profiles at 3, api-server at 10.
+# Memory nudge: default at 3; browser and api-server at 10.
 docker compose exec hermes hermes config get memory.nudge_interval
 docker compose exec hermes hermes -p browser config get memory.nudge_interval
 docker compose exec hermes hermes -p api-server config get memory.nudge_interval
