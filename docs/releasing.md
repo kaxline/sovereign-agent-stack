@@ -7,12 +7,12 @@ out from a diff.
 
 ## Version numbers
 
-`vMAJOR.MINOR.PATCH`. While the stack is `0.x`:
-
-- **Minor** (`v0.3.0`): new services, new required `.env` keys, new host
-  requirements, or changed mount targets or ports.
-- **Patch** (`v0.2.1`): fixes that need nothing beyond `git checkout`,
-  `./scripts/setup.sh` and `docker compose up -d`.
+`vMAJOR.MINOR.PATCH`. While the stack is experimental, every release is a
+`0.3.x` patch, including releases that add services, required `.env` keys,
+host requirements, or change mount targets or ports. The changelog entry's
+**Upgrade steps**, **New services** and **Required `.env` keys** headings tell
+downstream maintainers what a release asks of them. Minor versions start at
+1.0.
 
 ## Changelog entry
 
