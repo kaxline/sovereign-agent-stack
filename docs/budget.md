@@ -95,8 +95,8 @@ with the same JSON:
 `addon.sh` checks the input, stores `bind` itself, and runs `budget.sh
 connect`, which opens the budget with the rest and, only if that works, stores
 the session token. The password is used once and never stored. A failed check
-writes nothing. The hook's errors are `bad_slug`, `not_found`,
-`login_refused`, `token_expired`, `encryption_password`, `no_access`, `timeout`
+writes nothing. The hook's errors are `bad_input` (stdin
+isn't a JSON object), `bad_slug`, `not_found`, `login_refused`, `token_expired`, `encryption_password`, `no_access`, `timeout`
 and `server_unreachable`. `not_found` covers a local server whose password
 isn't stored (run `scripts/addon.sh enable actual --reinit`) and, on Linux, a
 host user other than uid 1000. A setting the manifest doesn't know, such as
@@ -158,15 +158,18 @@ list, so Hermes isn't offered it.
 
 ## Commands
 
-`scripts/budget.sh` subcommands. The `--json` ones print JSON lines that end in
-`{"phase":"done",...}` or one `{"phase":"error",...}`:
+`scripts/budget.sh` subcommands. The `--json` ones follow the host script
+protocol ([JSON lines](extending.md#json-lines)): stdout carries one
+`{"phase":"done",...}` or `{"phase":"error",...}` line, and log text goes to
+stderr as `[budget] ...`. Without `--json`, the commands print nothing on
+stdout except `open`'s fallback URL.
 
 | Command | Effect |
 |---|---|
 | `init --server-only [--json]` | The manifest's init hook (above). When the server has exactly one budget afterwards, the `done` line also carries it as `"result": {"sync_id": ..., "name": ...}`, which `addon.sh enable actual --json` returns as `done.result` |
-| `budgets --json` | Reads `server` and `session_token` or `password` on stdin and lists the budgets that credential can open |
+| `budgets --json` | Reads `server` and `session_token` or `password` on stdin and lists the budgets that credential can open: `{"phase":"done","budgets":[{"sync_id":...,"name":...,"encrypted":...}]}` |
 | `connect` / `disconnect --slug SLUG --json` | The manifest's instance hooks; `addon.sh` runs them. `connect` prints `{"phase":"done","account":"<slug>","mcp":["budget-<slug>"]}` |
-| `status [--slug SLUG] --json` | Opens each connected budget with its stored token: one `{"phase":"budget","slug":...,"access":...,"state":...}` line each |
+| `status [--slug SLUG] --json` | Opens each connected budget with its stored token: `{"phase":"done","instances":[{"slug":...,"access":...,"state":...}]}` |
 | `access SLUG read\|write [--json]` | Writes the row's bind (see [Access and bind](#access-and-bind)) |
 | `connect-cli`, `disconnect-cli` | `make budget-connect` and `make budget-disconnect` |
 | `open` | `make budget-open` |

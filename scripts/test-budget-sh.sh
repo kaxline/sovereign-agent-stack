@@ -156,11 +156,14 @@ budgets_run() {
   brc=0
   printf '%s' "$1" | STACK_PYTHON=host ASSISTANT_DATA_ROOT="$tmp/data" "$budget" budgets --json > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
   cat "$tmp/jout" "$tmp/jerr" >> "$all"
+  jlines_ok
 }
-jlines_ok() { python3 -c 'import json,sys; [json.loads(l) for l in sys.stdin]' < "$tmp/jout"; }
-jget() { # LINE FIELD (FIELD may be a.b for a nested object)
+# Every --json run's stdout is protocol lines: one done or error line, last.
+jlines_ok() { assert_json_lines "$tmp/jout"; }
+jl_check() { case " $* " in *" --json "*) assert_json_lines "$tmp/jout" ;; esac; }
+jget() { # LINE FIELD (FIELD may be a.b for a nested object, a.0.b for a list)
   sed -n "${1}p" "$tmp/jout" | python3 -c 'import json,sys; v=json.load(sys.stdin)
-for k in sys.argv[1].split("."): v=v[k]
+for k in sys.argv[1].split("."): v=v[int(k)] if isinstance(v,list) else v[k]
 print(json.dumps(v) if isinstance(v,bool) else v)' "$2"
 }
 
@@ -188,13 +191,13 @@ printf 'right-SECRET' > "$STUB/server_pw"
 budgets_run '{"server":"https://budget.example.com","password":"right-SECRET"}'
 [ "$brc" = 0 ] || fail "budgets with the right password exits 0 (got $brc: $(cat "$tmp/jout" "$tmp/jerr"))"
 jlines_ok || fail "every budgets line is JSON ($(cat "$tmp/jout"))"
-[ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 3 ] || fail "two budget lines and done ($(cat "$tmp/jout"))"
-[ "$(jget 1 phase)" = budget ] || fail "first line is a budget"
-[ "$(jget 1 sync_id)" = sync-a ] || fail "sync_id"
-[ "$(jget 1 name)" = 'Fam "q" \ x y é' ] || fail "the name round-trips ($(sed -n 1p "$tmp/jout"))"
-[ "$(jget 1 encrypted)" = false ] || fail "no encryptKeyId is encrypted:false"
-[ "$(jget 2 encrypted)" = true ] || fail "an encryptKeyId is encrypted:true"
-[ "$(jget 3 phase)" = "done" ] || fail "the last line is done"
+[ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] || fail "one done line with the budgets ($(cat "$tmp/jout"))"
+[ "$(jget 1 phase)" = "done" ] || fail "the line is done"
+[ "$(jget 1 budgets.0.sync_id)" = sync-a ] || fail "sync_id"
+[ "$(jget 1 budgets.0.name)" = 'Fam "q" \ x y é' ] || fail "the name round-trips ($(sed -n 1p "$tmp/jout"))"
+[ "$(jget 1 budgets.0.encrypted)" = false ] || fail "no encryptKeyId is encrypted:false"
+[ "$(jget 1 budgets.1.sync_id)" = sync-b ] && [ "$(jget 1 budgets.1.encrypted)" = true ] || fail "an encryptKeyId is encrypted:true"
+[ "$(python3 -c 'import json,sys; print(len(json.load(sys.stdin)["budgets"]))' < "$tmp/jout")" = 2 ] || fail "a deleted budget is left out"
 [ ! -s "$tmp/jerr" ] || fail "a good run writes nothing to stderr ($(cat "$tmp/jerr"))"
 
 budgets_run '{"server":"https://budget.example.com/","password":"wrong-SECRET"}'
@@ -202,7 +205,8 @@ budgets_run '{"server":"https://budget.example.com/","password":"wrong-SECRET"}'
 jlines_ok || fail "the error line is JSON"
 [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] || fail "a wrong password gives one line"
 [ "$(jget 1 error)" = login_refused ] || fail "a wrong password is login_refused ($(cat "$tmp/jout"))"
-grep -q '^error: ' "$tmp/jerr" || fail "the error text also goes to stderr"
+grep -q '^\[budget\] ERROR: ' "$tmp/jerr" || fail "the error text also goes to stderr as [budget] ERROR"
+[ "$(jget 1 step)" = None ] || fail "an error line has a null step"
 
 touch "$STUB/html"
 budgets_run '{"server":"https://budget.example.com","password":"right-SECRET"}'
@@ -224,7 +228,7 @@ grep -q -- '-m 45' "$STUB/curl.argv" || fail "the budgets calls wait 45 s"
 mkdir -p "$tmp/data/addons/actual/secrets"
 printf 'right-SECRET' > "$tmp/data/addons/actual/secrets/server_password"
 budgets_run '{"server":"local"}'
-[ "$brc" = 0 ] && [ "$(jget 1 sync_id)" = sync-a ] || fail "local uses the stored server password ($(cat "$tmp/jout" "$tmp/jerr"))"
+[ "$brc" = 0 ] && [ "$(jget 1 budgets.0.sync_id)" = sync-a ] || fail "local uses the stored server password ($(cat "$tmp/jout" "$tmp/jerr"))"
 grep -q 'http://127.0.0.1:5006/account/login' "$STUB/curl.argv" || fail "local talks to 127.0.0.1:5006"
 rm "$tmp/data/addons/actual/secrets/server_password"
 budgets_run '{"server":"local"}'
@@ -233,19 +237,26 @@ jget 1 message | grep -q 'addon.sh enable actual --reinit' || fail "not_found na
 # A password with a tab, a newline and a quote still signs in.
 printf 'tab\there\nnl "q" \\ SECRET' > "$STUB/server_pw"
 budgets_run '{"server":"https://budget.example.com","password":"tab\there\nnl \"q\" \\ SECRET"}'
-[ "$brc" = 0 ] && [ "$(jget 3 phase)" = "done" ] || fail "a password with control characters signs in ($(cat "$tmp/jout" "$tmp/jerr"))"
+[ "$brc" = 0 ] && [ "$(jget 1 phase)" = "done" ] || fail "a password with control characters signs in ($(cat "$tmp/jout" "$tmp/jerr"))"
 printf 'right-SECRET' > "$STUB/server_pw"
 
 # A session token skips the login; a stale one is token_expired.
 budgets_run '{"server":"https://budget.example.com","session_token":"tok-1"}'
-[ "$brc" = 0 ] && [ "$(jget 3 phase)" = "done" ] || fail "a session token lists the budgets ($(cat "$tmp/jout" "$tmp/jerr"))"
+[ "$brc" = 0 ] && [ "$(jget 1 phase)" = "done" ] || fail "a session token lists the budgets ($(cat "$tmp/jout" "$tmp/jerr"))"
 budgets_run '{"server":"https://budget.example.com","session_token":"tok-old"}'
 [ "$brc" = 4 ] && [ "$(jget 1 error)" = token_expired ] || fail "a stale token is token_expired ($(cat "$tmp/jout"))"
 
 budgets_run '{"server":"ftp://x","password":"right-SECRET"}'
 [ "$brc" = 4 ] && [ "$(jget 1 error)" = server_unreachable ] || fail "a non-http server is an error ($(cat "$tmp/jout"))"
 budgets_run 'not json'
-[ "$brc" = 2 ] && [ "$(jget 1 phase)" = error ] || fail "bad stdin is an error line ($(cat "$tmp/jout"))"
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_input ] || fail "bad stdin is a bad_input line ($(cat "$tmp/jout"))"
+budgets_run '[1]'
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_input ] || fail "stdin that is not an object is bad_input ($(cat "$tmp/jout"))"
+# A name longer than 500 bytes comes through whole.
+long="$(printf 'n%.0s' $(seq 1 600))"
+budget_entry sync-long "$long" > "$STUB/files.json"
+budgets_run '{"server":"https://budget.example.com","password":"right-SECRET"}'
+[ "$(jget 1 budgets.0.name | wc -c | tr -d ' ')" = 601 ] || fail "a 600-character budget name is not cut"
 grep -q 'budgets' <("$budget" --help) || fail "usage mentions budgets"
 
 # --- connect ---
@@ -262,6 +273,7 @@ connect_run() { # SLUG INPUT
   # shellcheck disable=SC2086
   printf '%s' "$2" | STACK_PYTHON=host ASSISTANT_DATA_ROOT="$tmp/data" "$budget" connect --slug "$1" ${CONNECT_FLAGS:-} --json > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
   cat "$tmp/jout" "$tmp/jerr" >> "$all"
+  jlines_ok
 }
 nofiles() { ! ls "$sec"/main.* > /dev/null 2>&1; }
 srv='"server":"https://budget.example.com","sync_id":"sync-a"'
@@ -322,6 +334,10 @@ touch "$STUB/down"; connect_run main "$pwin"; expect_err "server down" 4 server_
 rm -f "$STUB/down"
 connect_run Bad_Slug "$pwin"
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_slug ] || fail "bad slug"
+# Unreadable stdin: bad_input (it was not_found), exit 2, nothing written.
+connect_run main 'not json'
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_input ] || fail "connect with unreadable stdin is bad_input ($(cat "$tmp/jout" "$tmp/jerr"))"
+nofiles || fail "unreadable stdin leaves secrets empty"
 # addon_store.SLUG_RE's rule: a slug starts with a letter.
 connect_run 9lives "$pwin"
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_slug ] || fail "a slug starting with a digit is bad_slug"
@@ -397,6 +413,7 @@ disconnect_run() { # SLUG
   brc=0
   STACK_PYTHON=host ASSISTANT_DATA_ROOT="$tmp/data" "$budget" disconnect --slug "$1" --json < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
   cat "$tmp/jout" "$tmp/jerr" >> "$all"
+  jlines_ok
 }
 printf 'tok-1' > "$sec/main.session_token"; printf 'enc-SECRET' > "$sec/main.encryption_password"
 printf 'keep' > "$sec/other.session_token"
@@ -411,6 +428,8 @@ disconnect_run nope
 [ -e "$sec/other.session_token" ] || fail "disconnect with no files touches nothing else"
 disconnect_run Bad_Slug
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_slug ] || fail "disconnect bad slug"
+[ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] || fail "a bad slug is one error line"
+grep -q '^\[budget\] ERROR: slug must be' "$tmp/jerr" || fail "a bad slug prints [budget] ERROR on stderr ($(cat "$tmp/jerr"))"
 rm -f "$sec/other.session_token"
 
 # --- status ---
@@ -432,6 +451,7 @@ status_run() { # [ARGS...]
   brc=0
   STACK_PYTHON=host ASSISTANT_DATA_ROOT="$tmp/data" "$budget" status "$@" --json < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
   cat "$tmp/jout" "$tmp/jerr" >> "$all"
+  jlines_ok
 }
 inst main write
 inst second read
@@ -440,21 +460,19 @@ printf 'tok-old' > "$sec/second.session_token"
 status_run
 [ "$brc" = 0 ] || fail "status exits 0 ($(cat "$tmp/jout" "$tmp/jerr"))"
 jlines_ok || fail "every status line is JSON"
-[ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 3 ] || fail "two budget lines and done ($(cat "$tmp/jout"))"
-grep -qx '{"phase":"budget","slug":"main","access":"write","state":"ok"}' "$tmp/jout" || fail "main is ok ($(cat "$tmp/jout"))"
-grep -qx '{"phase":"budget","slug":"second","access":"read","state":"token_expired"}' "$tmp/jout" || fail "second is token_expired ($(cat "$tmp/jout"))"
-[ "$(jget 3 phase)" = "done" ] || fail "status ends with done"
+[ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] || fail "one done line with both budgets ($(cat "$tmp/jout"))"
+grep -qx '{"phase":"done","instances":\[{"slug":"main","access":"write","state":"ok"},{"slug":"second","access":"read","state":"token_expired"}\]}' "$tmp/jout" || fail "status lists main ok and second token_expired ($(cat "$tmp/jout"))"
 grep -q -- '-e ACTUAL_SESSION_TOKEN' "$STUB/docker.argv" || fail "status passes the token by name"
 
 status_run --slug main
-[ "$brc" = 0 ] && [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 2 ] && [ "$(jget 1 state)" = ok ] || fail "status --slug main ($(cat "$tmp/jout"))"
+[ "$brc" = 0 ] && [ "$(jget 1 instances.0.state)" = ok ] && [ "$(python3 -c 'import json,sys; print(len(json.load(sys.stdin)["instances"]))' < "$tmp/jout")" = 1 ] || fail "status --slug main ($(cat "$tmp/jout"))"
 status_run --slug nope
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] || fail "status --slug nope is not_found ($(cat "$tmp/jout"))"
 # A budget another stack shares (connect --endpoint) gets no line.
 printf '{"endpoint":"http://host.docker.internal:45123","access":"read","trust":"trusted"}' > "$idir/shared.json"
 printf 'synthetic-ep' > "$sec/shared.endpoint_ro"
 status_run
-[ "$brc" = 0 ] && [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 3 ] && ! grep -q '"shared"' "$tmp/jout" \
+[ "$brc" = 0 ] && [ "$(grep -o '"slug"' "$tmp/jout" | wc -l | tr -d ' ')" = 2 ] && ! grep -q '"shared"' "$tmp/jout" \
   || fail "status lists no line for a shared budget ($(cat "$tmp/jout"))"
 status_run --slug shared
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] || fail "status --slug of a shared budget is not_found ($(cat "$tmp/jout"))"
@@ -468,7 +486,7 @@ state_for() { # RC
   status_run --slug main
   rm -f "$STUB/admin_rc"
   [ "$brc" = 0 ] || fail "status exits 0 on a bad state ($1)"
-  jget 1 state
+  jget 1 instances.0.state
 }
 [ "$(state_for 2)" = encryption_password ] || fail "exit 2 is encryption_password"
 [ "$(state_for 3)" = token_expired ] || fail "exit 3 is token_expired"
@@ -481,26 +499,26 @@ state_for() { # RC
 # default decides.
 inst main none
 status_run --slug main
-grep -qx '{"phase":"budget","slug":"main","access":"read","state":"ok"}' "$tmp/jout" || fail "no bind is read ($(cat "$tmp/jout"))"
+grep -qx '{"phase":"done","instances":\[{"slug":"main","access":"read","state":"ok"}\]}' "$tmp/jout" || fail "no bind is read ($(cat "$tmp/jout"))"
 printf '{"server":"https://budget.example.com","sync_id":"sync-a","bind":"rw"}' > "$idir/main.json"
 status_run --slug main
-[ "$(jget 1 access)" = read ] && [ "$(jget 1 state)" = ok ] || fail "a bind that isn't a map is read ($(cat "$tmp/jout"))"
+[ "$(jget 1 instances.0.access)" = read ] && [ "$(jget 1 instances.0.state)" = ok ] || fail "a bind that isn't a map is read ($(cat "$tmp/jout"))"
 printf '{"server":"https://budget.example.com","sync_id":"sync-a","bind":{"browser":"rw"}}' > "$idir/main.json"
 status_run --slug main
-[ "$(jget 1 access)" = read ] || fail "access follows bind.default only ($(cat "$tmp/jout"))"
+[ "$(jget 1 instances.0.access)" = read ] || fail "access follows bind.default only ($(cat "$tmp/jout"))"
 printf '{"server":"https://budget.example.com","sync_id":"sync-a","profile":"default","access":"write"}' > "$idir/main.json"
 status_run --slug main
-grep -qx '{"phase":"budget","slug":"main","access":"read","state":"ok"}' "$tmp/jout" || fail "old access/profile keys are ignored ($(cat "$tmp/jout"))"
+grep -qx '{"phase":"done","instances":\[{"slug":"main","access":"read","state":"ok"}\]}' "$tmp/jout" || fail "old access/profile keys are ignored ($(cat "$tmp/jout"))"
 # no token file, an encryption password file, local.
 inst main read
 rm -f "$sec/main.session_token"
 status_run --slug main
-[ "$(jget 1 state)" = token_expired ] || fail "no token file is token_expired"
+[ "$(jget 1 instances.0.state)" = token_expired ] || fail "no token file is token_expired"
 printf 'tok-1' > "$sec/main.session_token"
 printf 'enc-SECRET' > "$sec/main.encryption_password"
 printf 'enc-SECRET' > "$STUB/enc_pw"
 status_run --slug main
-[ "$(jget 1 state)" = ok ] || fail "status passes the stored encryption password ($(cat "$tmp/jout"))"
+[ "$(jget 1 instances.0.state)" = ok ] || fail "status passes the stored encryption password ($(cat "$tmp/jout"))"
 rm -f "$STUB/enc_pw" "$sec/main.encryption_password"
 printf 'COMPOSE_PROFILES=core\nACTUAL_LOCAL_ENABLED=1\n' > "$ENV_FILE"
 inst main read local
@@ -519,25 +537,25 @@ for lv in 0 "" no; do
   status_run
   [ "$brc" = 0 ] || fail "status with the local server off ('${lv}') exits 0 ($(cat "$tmp/jout" "$tmp/jerr"))"
   jlines_ok || fail "every status line is JSON with the local server off"
-  grep -qx '{"phase":"budget","slug":"loc","access":"write","state":"server_off"}' "$tmp/jout" || fail "a local row is server_off ('${lv}') ($(cat "$tmp/jout"))"
-  grep -qx '{"phase":"budget","slug":"main","access":"read","state":"ok"}' "$tmp/jout" || fail "a remote row is still checked ($(cat "$tmp/jout"))"
-  [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 3 ] || fail "two budget lines and done ($(cat "$tmp/jout"))"
+  grep -qF '{"slug":"loc","access":"write","state":"server_off"}' "$tmp/jout" || fail "a local row is server_off ('${lv}') ($(cat "$tmp/jout"))"
+  grep -qF '{"slug":"main","access":"read","state":"ok"}' "$tmp/jout" || fail "a remote row is still checked ($(cat "$tmp/jout"))"
+  [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] || fail "one done line ($(cat "$tmp/jout"))"
   [ "$(grep -c . "$STUB/admin.log")" = 1 ] || fail "only the remote row is checked by a container ($(cat "$STUB/admin.log"))"
   ! grep -q 'actual-server' "$STUB/admin.log" || fail "only the remote row is checked by a container ($(cat "$STUB/admin.log"))"
   [ ! -s "$STUB/curl.argv" ] || fail "status signs in nowhere ($(cat "$STUB/curl.argv"))"
 done
 status_run --slug loc
-[ "$brc" = 0 ] && [ "$(jget 1 state)" = server_off ] || fail "status --slug on a local row with the server off ($(cat "$tmp/jout"))"
+[ "$brc" = 0 ] && [ "$(jget 1 instances.0.state)" = server_off ] || fail "status --slug on a local row with the server off ($(cat "$tmp/jout"))"
 rm -f "$sec/main.session_token"
 status_run --slug loc
-[ "$(jget 1 state)" = server_off ] || fail "server_off needs no token file ($(cat "$tmp/jout"))"
+[ "$(jget 1 instances.0.state)" = server_off ] || fail "server_off needs no token file ($(cat "$tmp/jout"))"
 printf 'COMPOSE_PROFILES=core\nACTUAL_LOCAL_ENABLED=1\n' > "$ENV_FILE"
 status_run --slug loc
-[ "$(jget 1 state)" = token_expired ] || fail "with the local server on the local row is checked again ($(cat "$tmp/jout"))"
+[ "$(jget 1 instances.0.state)" = token_expired ] || fail "with the local server on the local row is checked again ($(cat "$tmp/jout"))"
 
 rm -f "$idir"/*.json "$sec"/*
 status_run
-[ "$brc" = 0 ] && [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] && [ "$(jget 1 phase)" = "done" ] || fail "no rows is just done ($(cat "$tmp/jout"))"
+[ "$brc" = 0 ] && [ "$(cat "$tmp/jout")" = '{"phase":"done","instances":[]}' ] || fail "no rows is done with no instances ($(cat "$tmp/jout"))"
 grep -q 'status' <("$budget" --help) || fail "usage mentions status"
 
 # --- access ---
@@ -566,6 +584,7 @@ access_run() { # ARGS...
   STACK_PYTHON=host ASSISTANT_DATA_ROOT="$tmp/data" BUDGET_ADDON_SH="$tmp/bin/addon-stub" BUDGET_VAULT_SH="$tmp/bin/vault-stub" \
     "$budget" access "$@" < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
   cat "$tmp/jout" "$tmp/jerr" >> "$all"
+  jl_check "$@"
 }
 rm -f "$STUB"/addon.argv "$STUB"/addon.stdin "$STUB"/vault.argv "$STUB"/addon_fail "$STUB/docker.argv"
 inst main read
@@ -583,10 +602,12 @@ access_run main read --json
 grep -qx '{"bind":{"default":"ro","browser":"ro","api-server":"ro"}}' "$STUB/addon.stdin" || fail "access read sends the ro bind ($(cat "$STUB/addon.stdin"))"
 grep -qx '{"phase":"done","mcp":\["budget-main"\]}' "$tmp/jout" || fail "read lists budget-main ($(cat "$tmp/jout"))"
 access_run main read
-[ "$brc" = 0 ] && grep -q '^\[budget\] Set access read for main' "$tmp/jout" || fail "access without --json logs a line ($(cat "$tmp/jout" "$tmp/jerr"))"
+[ "$brc" = 0 ] && grep -q '^\[budget\] Set access read for main' "$tmp/jerr" && [ ! -s "$tmp/jout" ] || fail "access without --json logs a line on stderr and prints nothing on stdout ($(cat "$tmp/jout" "$tmp/jerr"))"
 : > "$STUB/addon.argv"
 access_run main sudo --json
-[ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_access ] || fail "access main sudo is bad_access"
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_input ] || fail "access main sudo is bad_input"
+access_run main sideways --json
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_input ] || fail "access main sideways is bad_input ($(cat "$tmp/jout"))"
 access_run nope write --json
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] || fail "access nope write is not_found"
 access_run Bad_Slug write --json
@@ -622,6 +643,7 @@ so_run() { # ARGS...
   brc=0
   STACK_PYTHON=host ASSISTANT_DATA_ROOT="$so_data" "$budget" init --server-only "$@" < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
   cat "$tmp/jout" "$tmp/jerr" >> "$all"
+  jl_check "$@"
 }
 so_reset() {
   reset
@@ -654,8 +676,8 @@ so_reset
 printf 'COMPOSE_PROFILES=core\nACTUAL_LOCAL_ENABLED=0\n' > "$ENV_FILE"
 so_run
 [ "$brc" = 0 ] || fail "--server-only off without --json ($(cat "$tmp/jout" "$tmp/jerr"))"
-grep -q 'ACTUAL_LOCAL_ENABLED' "$tmp/jout" || fail "--server-only off without --json logs why ($(cat "$tmp/jout" "$tmp/jerr"))"
-grep -q -- '--reinit' "$tmp/jout" || fail "--server-only off names addon.sh enable actual --reinit"
+grep -q 'ACTUAL_LOCAL_ENABLED' "$tmp/jerr" && [ ! -s "$tmp/jout" ] || fail "--server-only off without --json logs why on stderr only ($(cat "$tmp/jout" "$tmp/jerr"))"
+grep -q -- '--reinit' "$tmp/jerr" || fail "--server-only off names addon.sh enable actual --reinit"
 # A fresh server: bootstrapped with a generated password kept in secrets/, a
 # budget created, and ACTUAL_MCP_ENABLED left alone.
 so_reset
@@ -725,13 +747,20 @@ touch "$STUB/timeout"
 so_run --json
 [ "$brc" = 4 ] && [ "$(jget 1 error)" = timeout ] || fail "--server-only create timeout ($(cat "$tmp/jout" "$tmp/jerr"))"
 rm -f "$STUB/timeout"
+# A failure inside a captured helper (the stubbed actual-admin.mjs inside
+# $(...)): one error line, exit 4, and a [budget] ERROR line on stderr.
+printf '1' > "$STUB/admin_rc"
+so_run --json
+[ "$brc" = 4 ] && [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] && [ "$(jget 1 error)" = server_unreachable ] || fail "--server-only with a failing admin script is one error line ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
+[ "$(grep -c 'ERROR' "$tmp/jerr")" = 1 ] || fail "the failure prints one ERROR line ($(cat "$tmp/jerr"))"
+rm -f "$STUB/admin_rc"
 pws="$pws $(cat "$STUB/server_pw" 2>/dev/null || true)"
 
 # Without --json: log lines, no JSON.
 so_reset
 so_run
 [ "$brc" = 0 ] || fail "--server-only without --json ($(cat "$tmp/jout" "$tmp/jerr"))"
-grep -q '^\[budget\]' "$tmp/jout" || fail "--server-only without --json logs ($(cat "$tmp/jout" "$tmp/jerr"))"
+grep -q '^\[budget\]' "$tmp/jerr" && [ ! -s "$tmp/jout" ] || fail "--server-only without --json logs on stderr and prints nothing on stdout ($(cat "$tmp/jout" "$tmp/jerr"))"
 pws="$pws $(cat "$STUB/server_pw")"
 
 # --- connect-cli (make budget-connect) ---
@@ -855,11 +884,12 @@ pp_run() { # ARGS...
   brc=0
   STACK_PYTHON=host ASSISTANT_DATA_ROOT="$pp_data" "$budget" prepare "$@" < /dev/null > "$tmp/jout" 2> "$tmp/jerr" || brc=$?
   cat "$tmp/jout" "$tmp/jerr" >> "$all"
+  jl_check "$@"
 }
 reset
 rm -rf "$pp_data"
 pp_run --json
-[ "$brc" = 0 ] && [ ! -s "$tmp/jout" ] && [ ! -e "$pp_data/addons" ] || fail "prepare with host_ports off writes nothing ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
+[ "$brc" = 0 ] && [ "$(cat "$tmp/jout")" = '{"phase":"done"}' ] && [ ! -e "$pp_data/addons" ] || fail "prepare with host_ports off writes nothing and prints done ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
 printf 'ACTUAL_HOST_PORTS_ENABLED=0\n' >> "$ENV_FILE"
 pp_run --json
 [ "$brc" = 0 ] && [ ! -e "$pp_data/addons" ] && ! grep -q 'ACTUAL_MCP_R._PORT' "$ENV_FILE" || fail "prepare with the flag 0 writes nothing"

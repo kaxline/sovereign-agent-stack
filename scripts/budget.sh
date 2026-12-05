@@ -20,6 +20,12 @@ source "${ROOT}/scripts/lib/secret.sh"
 source "${ROOT}/scripts/lib/python.sh"
 # shellcheck source=lib/addon-human.sh
 source "${ROOT}/scripts/lib/addon-human.sh"
+# shellcheck source=lib/json-lines.sh
+source "${ROOT}/scripts/lib/json-lines.sh"
+# shellcheck disable=SC2034  # read by lib/json-lines.sh
+JL_PREFIX=budget
+JL_JSON=0
+jl_init
 # Test hooks for addon-human.sh's addon.sh and vault.sh.
 # shellcheck disable=SC2034  # read by lib/addon-human.sh
 ADDON_SH="${BUDGET_ADDON_SH:-${ROOT}/scripts/addon.sh}"
@@ -45,11 +51,11 @@ Usage: scripts/budget.sh <command> [options]
         it does nothing and prints {"phase":"done"}; after turning it on, run
         scripts/addon.sh enable actual --reinit.
   budgets --json
-        The budgets a credential can open, as JSON lines on stdout: one
-        {"phase":"budget","sync_id":...,"name":...,"encrypted":...} each, then
-        {"phase":"done"}, or one {"phase":"error",...}. Reads a JSON object
-        on stdin: server ("local" or an http(s) URL) and session_token or
-        password (local falls back to its stored server password).
+        The budgets a credential can open, as one line on stdout:
+        {"phase":"done","budgets":[{"sync_id":...,"name":...,"encrypted":...}]},
+        or one {"phase":"error",...}. Reads a JSON object on stdin: server
+        ("local" or an http(s) URL) and session_token or password (local
+        falls back to its stored server password).
   connect --slug SLUG [--replace] --json
         A hook addon.sh runs. Reads the budget's input on stdin (server,
         sync_id, session_token or password, optional encryption_password;
@@ -65,14 +71,15 @@ Usage: scripts/budget.sh <command> [options]
         done also when there are none.
   status [--slug SLUG] --json
         Opens each connected budget (addons/actual/instances/*.json) with its
-        stored session token. One {"phase":"budget","slug","access","state"}
-        line each, access write when the row's bind gives default rw, else
-        read; state ok, token_expired, no_access, encryption_password,
-        timeout, server_unreachable or server_off (a local row while
-        ACTUAL_LOCAL_ENABLED is off; no sign-in and no Actual check), then
-        {"phase":"done"}. A bad state doesn't change the exit code. A
-        budget another stack shares (addon.sh connect --endpoint) gets no
-        line, and --slug of one is not_found.
+        stored session token. Prints
+        {"phase":"done","instances":[{"slug","access","state"}]}, access
+        write when the row's bind gives default rw, else read; state ok,
+        token_expired, no_access, encryption_password, timeout,
+        server_unreachable or server_off (a local row while
+        ACTUAL_LOCAL_ENABLED is off; no sign-in and no Actual check). A bad
+        state doesn't change the exit code. A budget another stack shares
+        (addon.sh connect --endpoint) is not listed, and --slug of one is
+        not_found.
   access SLUG read|write [--json]
         What chats may do with one connected budget. read binds every profile
         ro; write binds default and browser rw, api-server ro. Saves the bind
@@ -83,13 +90,13 @@ Usage: scripts/budget.sh <command> [options]
         encryption passwords (or takes ACTUAL_PASSWORD and
         ACTUAL_BUDGET_ENCRYPTION_PASSWORD), sends them on a pipe to addon.sh
         connect actual --instance SLUG --json and prints its result as
-        [budget] lines. --access write adds the bind access SLUG write
+        [budget] lines on stderr. --access write adds the bind access SLUG write
         stores. With local no server password is asked. --force passes
         --force to addon.sh connect, which replaces an existing connection of
         that name. Refuses while ACTUAL_MCP_ENABLED is off.
   disconnect-cli --slug SLUG
         make budget-disconnect: addon.sh disconnect actual --instance SLUG,
-        printed as [budget] lines.
+        printed as [budget] lines on stderr.
   open  Open the local server's web app and copy its stored server password
         to the clipboard.
   prepare [--json]
@@ -101,7 +108,8 @@ Usage: scripts/budget.sh <command> [options]
         ACTUAL_MCP_RW_PORT to .env when they are unset, each a free loopback
         port. A token or port that exists is kept. A token path that is a
         folder (Docker makes one when the file is missing) is an error. With
-        host_ports off it does nothing. Prints no token.
+        host_ports off it does nothing. Prints no token. With --json it ends
+        with {"phase":"done"}.
   ensure  Create <data root>/addons/actual/instances, secrets and share (0700).
           With ACTUAL_HOST_PORTS_ENABLED on it also writes the share tokens
           that don't exist (not the ports). make ensure-local and make up run
@@ -111,8 +119,9 @@ Usage: scripts/budget.sh <command> [options]
 EOF
 }
 
-log() { printf '[budget] %s\n' "$1"; }
-die() { printf '[budget] ERROR: %s\n' "$1" >&2; exit 1; }
+# JSON lines and stderr text follow docs/extending.md#json-lines.
+# lib/secret.sh reports a failed write through warn (secret_file_fail).
+warn() { jl_log "warning: $1"; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -120,21 +129,18 @@ trap 'rm -rf "$WORK"' EXIT
 # The MCP containers run as uid 1000 and read the connected budgets' secret
 # files, mode 600, through a bind mount. On Linux that only works when the
 # files' owner is uid 1000. Docker Desktop on macOS maps ownership, so it
-# isn't affected. require_uid WHAT names what they read; in --json mode the
-# refusal is a not_found line.
+# isn't affected. require_uid WHAT names what they read; the refusal is a
+# not_found error.
 require_uid() {
   [[ "$(uname -s)" == Linux ]] || return 0
   local uid what="$1"
   uid="$(id -u)"
   [[ "$uid" == 1000 ]] && return 0
-  if [[ "$JSON" == 1 ]]; then
-    emit_error not_found "on Linux the MCP containers read ${what} as uid 1000 (the image's node user), and the files would be mode 600 owned by uid ${uid}, so they couldn't open them. Run this as the uid 1000 user; nothing written"
-  fi
-  die "on Linux the MCP containers read ${what} as uid 1000 (the image's node user), and the file would be mode 600 owned by uid ${uid}, so they couldn't open it. Run this as the uid 1000 user; nothing written"
+  jl_fail not_found "" "on Linux the MCP containers read ${what} as uid 1000 (the image's node user), and the files would be mode 600 owned by uid ${uid}, so they couldn't open them. Run this as the uid 1000 user; nothing written"
 }
 
-
-
+# json_escape TEXT: TEXT escaped for inside a JSON string, for the bodies sent
+# to the Actual server and to addon.sh (not for the lines this script prints).
 json_escape() {
   local s="$1"
   s="${s//\\/\\\\}"
@@ -232,17 +238,7 @@ parse_user_files() {
     }'
 }
 
-# --- JSON lines (--json) ---
-
-JSON=0
-
-# json_str TEXT: TEXT as a JSON string. Control characters become spaces;
-# other characters, non-ASCII included, pass through.
-json_str() {
-  local s="$1"
-  s="$(printf '%s' "$s" | tr '\001-\037' ' ')"
-  printf '"%s"' "$(json_escape "$s")"
-}
+# --- Input ---
 
 # json_escape_exact TEXT: TEXT escaped for inside a JSON string with every
 # character kept: control characters become \uXXXX (or \t, \n, \r).
@@ -264,62 +260,10 @@ json_escape_exact() {
   printf '%s' "$s"
 }
 
-# emit_line JSON: one line on stdout in --json mode, nothing otherwise.
-emit_line() {
-  [[ "$JSON" == 1 ]] && printf '%s\n' "$1"
-  return 0
-}
-
-# emit_done [KEY JSON_VALUE]...: {"phase":"done",...}. VALUE is already JSON.
-# shellcheck disable=SC2120
-emit_done() {
-  local out='{"phase":"done"'
-  while [[ $# -ge 2 ]]; do
-    out="${out},$(json_str "$1"):$2"
-    shift 2
-  done
-  emit_line "${out}}"
-}
-
-# emit_error NAME MESSAGE: the error line on stdout, "error: MESSAGE" on
-# stderr, then exit: 2 for bad_slug, bad_access, not_found;
-# 4 for the rest. Without --json it is today's "[budget] ERROR:" and exit 1.
-emit_error() {
-  if [[ "$JSON" != 1 ]]; then
-    die "$2"
-  fi
-  printf '{"phase":"error","error":%s,"message":%s}\n' "$(json_str "$1")" "$(json_str "$2")"
-  printf 'error: %s\n' "$2" >&2
-  case "$1" in
-    bad_slug | bad_access | not_found) exit 2 ;;
-    *) exit 4 ;;
-  esac
-}
-
 # shellcheck disable=SC2034
 in_server="" in_sync_id=""
 # shellcheck disable=SC2034
 in_session_token="" in_password="" in_encryption_password=""
-
-# read_input: one JSON object from stdin into the in_* variables. A missing
-# or non-string field is empty. The values come back shell-quoted by python,
-# never on an argv.
-read_input() {
-  local assigns
-  assigns="$(stack_python -c '
-import json, shlex, sys
-try:
-    d = json.load(sys.stdin)
-    if not isinstance(d, dict):
-        raise ValueError
-except ValueError:
-    sys.exit(3)
-for k in ("server", "sync_id", "session_token", "password", "encryption_password"):
-    v = d.get(k)
-    print("in_%s=%s" % (k, shlex.quote(v if isinstance(v, str) else "")))
-')" || emit_error not_found "stdin is not a JSON object"
-  eval "$assigns"
-}
 
 # server_base SERVER: sets base (and local_pw for "local"). The local
 # server's password comes from secrets/server_password.
@@ -332,14 +276,14 @@ server_base() {
       secrets_dir
       pwf="${sdir}/server_password"
       [[ -s "$pwf" ]] \
-        || emit_error not_found "the local server's password isn't stored (addons/actual/secrets/server_password is missing); run scripts/addon.sh enable actual --reinit"
+        || jl_fail not_found "" "the local server's password isn't stored (addons/actual/secrets/server_password is missing); run scripts/addon.sh enable actual --reinit"
       local_pw="$(cat "$pwf")"
       ;;
     http://?* | https://?*)
       base="$1"
       while [[ "$base" == */ ]]; do base="${base%/}"; done
       ;;
-    *) emit_error server_unreachable "server must be an http(s) URL or local" ;;
+    *) jl_fail server_unreachable "" "server must be an http(s) URL or local" ;;
   esac
 }
 
@@ -359,12 +303,12 @@ api_call() {
   http_max=20
   case "$rc" in
     0) ;;
-    28) emit_error timeout "$(safe_url "$base") didn't answer within 45 s" ;;
-    *) emit_error server_unreachable "no answer from $(safe_url "$base")" ;;
+    28) jl_fail timeout "" "$(safe_url "$base") didn't answer within 45 s" ;;
+    *) jl_fail server_unreachable "" "no answer from $(safe_url "$base")" ;;
   esac
   case "$api_resp" in
     "{"*) ;;
-    *) emit_error server_unreachable "$(safe_url "$base") didn't answer like an Actual server" ;;
+    *) jl_fail server_unreachable "" "$(safe_url "$base") didn't answer like an Actual server" ;;
   esac
 }
 
@@ -378,16 +322,16 @@ sign_in() {
   fi
   pw="$in_password"
   [[ -n "$pw" ]] || pw="$local_pw"
-  [[ -n "$pw" ]] || emit_error login_refused "no password or session token given"
+  [[ -n "$pw" ]] || jl_fail login_refused "" "no password or session token given"
   api_body="$(printf '{"loginMethod":"password","password":"%s"}' "$(json_escape_exact "$pw")")"
   api_call POST /account/login
   token="$(json_field "$api_resp" token)"
   [[ -n "$token" ]] && return 0
   reason="$(json_field "$api_resp" reason)"
   case "$reason" in
-    invalid-password) emit_error login_refused "the server refused the password" ;;
-    token-not-found | token-expired) emit_error token_expired "the session token has expired" ;;
-    *) emit_error server_unreachable "sign-in failed: ${reason:-unexpected answer}" ;;
+    invalid-password) jl_fail login_refused "" "the server refused the password" ;;
+    token-not-found | token-expired) jl_fail token_expired "" "the session token has expired" ;;
+    *) jl_fail server_unreachable "" "sign-in failed: ${reason:-unexpected answer}" ;;
   esac
 }
 
@@ -395,31 +339,30 @@ cmd_budgets() {
   local arg
   for arg in "$@"; do
     case "$arg" in
-      --json) JSON=1 ;;
-      *) die "usage: budget.sh budgets --json < input" ;;
+      --json) JL_JSON=1 ;;
+      *) jl_die "usage: budget.sh budgets --json < input" bad_input ;;
     esac
   done
-  [[ "$JSON" == 1 ]] || die "usage: budget.sh budgets --json < input"
-  read_input
+  [[ "$JL_JSON" == 1 ]] || jl_die "usage: budget.sh budgets --json < input" bad_input
+  jl_read_input server sync_id session_token password encryption_password
   server_base "$in_server"
   sign_in
   api_call GET /sync/list-user-files
   json_ok "$api_resp" || case "$(json_field "$api_resp" reason)" in
-    token-not-found | token-expired | unauthorized) emit_error token_expired "the session token has expired" ;;
-    *) emit_error server_unreachable "couldn't list the budgets: $(json_field "$api_resp" reason)" ;;
+    token-not-found | token-expired | unauthorized) jl_fail token_expired "" "the session token has expired" ;;
+    *) jl_fail server_unreachable "" "couldn't list the budgets: $(json_field "$api_resp" reason)" ;;
   esac
-  local rows id name enc
+  local rows id name enc list="" sep=""
   rows="$(printf '%s' "$api_resp" | parse_user_files)"
   while IFS=$'\t' read -r id name enc; do
     [[ -n "$id" ]] || continue
-    emit_line "$(printf '{"phase":"budget","sync_id":%s,"name":%s,"encrypted":%s}' \
-      "$(json_str "$id")" "$(json_str "$name")" "$([[ "$enc" == 1 ]] && echo true || echo false)")"
+    list="${list}${sep}{\"sync_id\":$(jl_value "$id"),\"name\":$(jl_value "$name"),\"encrypted\":$([[ "$enc" == 1 ]] && echo true || echo false)}"
+    sep=,
   done <<< "$rows"
-  # shellcheck disable=SC2119
-  emit_done
+  jl_done "\"budgets\":[${list}]"
 }
 
-# hook_args CMD ARGS...: sets slug and JSON=1 from "--slug SLUG --json", and
+# hook_args CMD ARGS...: sets slug and JL_JSON=1 from "--slug SLUG --json", and
 # for connect replace=1 from --replace (addon.sh connect --force).
 hook_args() {
   local cmd="$1" usage
@@ -429,15 +372,15 @@ hook_args() {
   [[ "$cmd" == connect ]] || usage="usage: budget.sh $cmd --slug SLUG --json"
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --json) JSON=1 ;;
-      --slug) [[ $# -ge 2 ]] || die "$usage"; slug="$2"; shift ;;
-      --replace) [[ "$cmd" == connect ]] || die "$usage"; replace=1 ;;
-      *) die "$usage" ;;
+      --json) JL_JSON=1 ;;
+      --slug) [[ $# -ge 2 ]] || jl_die "$usage" bad_input; slug="$2"; shift ;;
+      --replace) [[ "$cmd" == connect ]] || jl_die "$usage" bad_input; replace=1 ;;
+      *) jl_die "$usage" bad_input ;;
     esac
     shift
   done
-  [[ "$JSON" == 1 ]] || die "$usage"
-  valid_slug "$slug" || emit_error bad_slug "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
+  [[ "$JL_JSON" == 1 ]] || jl_die "$usage" bad_input
+  valid_slug "$slug" || jl_fail bad_slug "" "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
 }
 
 # secrets_dir: sets sdir to <data root>/addons/actual/secrets.
@@ -445,17 +388,14 @@ secrets_dir() {
   local root
   root="$DATA_ROOT"
   validate_data_root_path "$root" 2> "${WORK}/root.err" \
-    || emit_error not_found "$(cat "${WORK}/root.err")"
+    || jl_fail not_found "" "$(cat "${WORK}/root.err")"
   sdir="${root}/addons/actual/secrets"
 }
 
 # write_secret NAME VALUE: sdir/NAME at mode 600, through a temp file and mv.
+# write_secret_value reports its failure through warn; this ends the run.
 write_secret() {
-  local t
-  t="$(umask 077; mktemp "${sdir}/.write.XXXXXX")"
-  printf '%s' "$2" > "$t"
-  chmod 600 "$t"
-  mv -f "$t" "${sdir}/$1"
+  write_secret_value "${sdir}/$1" "$2" warn || jl_die "could not write ${sdir}/$1"
 }
 
 # admin_rc_name RC LOGIN_NAME: the error name for a nonzero exit of
@@ -482,8 +422,8 @@ cmd_connect() {
   local slug="" sdir="" rc=0 mcp name replace=0
   hook_args connect "$@"
   # Any bind in the input is addon.sh's (the store checks and keeps it).
-  read_input
-  [[ -n "$in_sync_id" ]] || emit_error no_access "no budget sync id given"
+  jl_read_input server sync_id session_token password encryption_password
+  [[ -n "$in_sync_id" ]] || jl_fail no_access "" "no budget sync id given"
   require_uid "the connected budgets' secret files"
   secrets_dir
   server_base "$in_server"
@@ -498,15 +438,15 @@ cmd_connect() {
     [[ -z "$in_session_token" ]] || login_name=token_expired
     name="$(admin_rc_name "$rc" "$login_name")"
     case "$name" in
-      encryption_password) emit_error "$name" "the budget's encryption password is missing or wrong" ;;
-      login_refused) emit_error "$name" "the server refused the password" ;;
-      token_expired) emit_error "$name" "the session token has expired" ;;
-      timeout) emit_error "$name" "$(safe_url "$a_url") didn't answer within ${ACTUAL_ADMIN_TIMEOUT_S:-45} s" ;;
-      no_access) emit_error "$name" "this account can't open that budget" ;;
+      encryption_password) jl_fail "$name" "" "the budget's encryption password is missing or wrong" ;;
+      login_refused) jl_fail "$name" "" "the server refused the password" ;;
+      token_expired) jl_fail "$name" "" "the session token has expired" ;;
+      timeout) jl_fail "$name" "" "$(safe_url "$a_url") didn't answer within ${ACTUAL_ADMIN_TIMEOUT_S:-45} s" ;;
+      no_access) jl_fail "$name" "" "this account can't open that budget" ;;
       *) if [[ "$rc" == 6 ]]; then
-           emit_error "$name" "no answer from $(safe_url "$a_url")"
+           jl_fail "$name" "" "no answer from $(safe_url "$a_url")"
          else
-           emit_error "$name" "opening the budget failed: $(admin_error)"
+           jl_fail "$name" "" "opening the budget failed: $(admin_error)"
          fi ;;
     esac
   fi
@@ -517,7 +457,7 @@ cmd_connect() {
   else
     rm -f "${sdir}/${slug}.encryption_password"
   fi
-  emit_done account "$(json_str "$slug")" mcp "[$(json_str "budget-${slug}")]"
+  jl_done "\"account\":$(jl_value "$slug"),\"mcp\":[$(jl_value "budget-${slug}")]"
 }
 
 # disconnect: done with or without files to remove. addon.sh reports an
@@ -530,8 +470,7 @@ cmd_disconnect() {
     [[ -e "$f" ]] || continue
     rm -f "$f"
   done
-  # shellcheck disable=SC2119
-  emit_done
+  jl_done
 }
 
 # --- actual-admin.mjs in the MCP image ---
@@ -568,40 +507,34 @@ safe_url() {
 
 # --- Commands ---
 
-# note TEXT: a [budget] log line, except in --json mode (stdout is JSON only).
-note() {
-  [[ "$JSON" == 1 ]] || log "$1"
-  return 0
-}
-
 # probe_server: sets base and resp (the needs-bootstrap answer), or fails.
 probe_server() {
   base="http://127.0.0.1:$(env_get ACTUAL_PORT 5006)"
   resp="$(http GET /account/needs-bootstrap)" || resp=""
   json_ok "$resp" \
-    || emit_error server_unreachable "actual-server isn't answering on ${base}; ./scripts/setup.sh --budget (or ACTUAL_LOCAL_ENABLED=1), then make up"
+    || jl_fail server_unreachable "" "actual-server isn't answering on ${base}; ./scripts/setup.sh --budget (or ACTUAL_LOCAL_ENABLED=1), then make up"
 }
 
 # bootstrap_server PASSWORD: sets the server password of a new server.
 bootstrap_server() {
   resp="$(printf '{"password":"%s"}' "$1" | http POST /account/bootstrap)" || resp=""
-  json_ok "$resp" || emit_error server_unreachable "bootstrap failed: $(json_field "$resp" reason)"
-  note "Set a generated server password on actual-server"
+  json_ok "$resp" || jl_fail server_unreachable "" "bootstrap failed: $(json_field "$resp" reason)"
+  jl_log "Set a generated server password on actual-server"
 }
 
 # create_budget PASSWORD: creates a budget named Budget; sets created_sync.
 created_sync=""
 create_budget() {
   local rc=0 created
-  note "Creating a budget named Budget"
+  jl_log "Creating a budget named Budget"
   a_url="$LOCAL_URL" a_pw="$1" a_sync="" a_enc=""
   created="$(admin create Budget 2> "${WORK}/admin.err")" || rc=$?
   if [[ "$rc" -eq 4 ]]; then
-    emit_error timeout "no answer from $(safe_url "$a_url") within ${ACTUAL_ADMIN_TIMEOUT_S:-45} s (ACTUAL_ADMIN_TIMEOUT_S); nothing written"
+    jl_fail timeout "" "no answer from $(safe_url "$a_url") within ${ACTUAL_ADMIN_TIMEOUT_S:-45} s (ACTUAL_ADMIN_TIMEOUT_S); nothing written"
   fi
-  [[ "$rc" -eq 0 ]] || emit_error server_unreachable "couldn't create a budget: $(admin_error)"
+  [[ "$rc" -eq 0 ]] || jl_fail server_unreachable "" "couldn't create a budget: $(admin_error)"
   created_sync="$(printf '%s\n' "$created" | grep -v '^[[:space:]]*$' | tail -1)"
-  [[ -n "$created_sync" ]] || emit_error server_unreachable "creating a budget printed no sync id"
+  [[ -n "$created_sync" ]] || jl_fail server_unreachable "" "creating a budget printed no sync id"
 }
 
 # init --server-only [--json]: the add-on's hooks.init. --server-only is
@@ -611,12 +544,12 @@ cmd_init() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --server-only) server_only=1; shift ;;
-      --json) JSON=1; shift ;;
-      *) die "unknown option for init: $1" ;;
+      --json) JL_JSON=1; shift ;;
+      *) jl_die "unknown option for init: $1" bad_input ;;
     esac
   done
   [[ -n "$server_only" ]] \
-    || die "usage: budget.sh init --server-only [--json] (scripts/addon.sh enable actual runs it)"
+    || jl_die "usage: budget.sh init --server-only [--json] (scripts/addon.sh enable actual runs it)" bad_input
   init_server_only
 }
 
@@ -630,14 +563,13 @@ cmd_init() {
 init_server_only() {
   local sdir="" pwf pw="" resp files n sync="" name=""
   if ! env_true ACTUAL_LOCAL_ENABLED; then
-    note "ACTUAL_LOCAL_ENABLED is off, so there is no local server to set up; after turning it on, run scripts/addon.sh enable actual --reinit"
-    # shellcheck disable=SC2119
-    emit_done
+    jl_log "ACTUAL_LOCAL_ENABLED is off, so there is no local server to set up; after turning it on, run scripts/addon.sh enable actual --reinit"
+    jl_done
     return 0
   fi
-  docker info > /dev/null 2>&1 || emit_error server_unreachable "Docker daemon is not running"
+  docker info > /dev/null 2>&1 || jl_fail server_unreachable "" "Docker daemon is not running"
   secrets_dir
-  mkdir -p "$sdir" || emit_error not_found "couldn't create ${sdir}"
+  mkdir -p "$sdir" || jl_fail not_found "" "couldn't create ${sdir}"
   pwf="${sdir}/server_password"
   probe_server
   if [[ "$resp" == *'"bootstrapped":false'* ]]; then
@@ -651,13 +583,13 @@ init_server_only() {
     bootstrap_server "$pw"
   else
     [[ -s "$pwf" ]] && pw="$(cat "$pwf")"
-    [[ -n "$pw" ]] || emit_error login_refused "actual-server already has a password and none is stored (addons/actual/secrets/server_password is missing)"
+    [[ -n "$pw" ]] || jl_fail login_refused "" "actual-server already has a password and none is stored (addons/actual/secrets/server_password is missing)"
   fi
   in_session_token="" in_password="$pw"
   sign_in
 
   api_call GET /sync/list-user-files
-  json_ok "$api_resp" || emit_error server_unreachable "couldn't list the server's budgets: $(json_field "$api_resp" reason)"
+  json_ok "$api_resp" || jl_fail server_unreachable "" "couldn't list the server's budgets: $(json_field "$api_resp" reason)"
   files="$(printf '%s' "$api_resp" | parse_user_files)"
   n="$(printf '%s' "$files" | grep -c . || true)"
   if [[ "$n" -eq 0 ]]; then
@@ -667,39 +599,37 @@ init_server_only() {
   elif [[ "$n" -eq 1 ]]; then
     sync="$(printf '%s' "$files" | cut -f1)"
     name="$(printf '%s' "$files" | cut -f2)"
-    note "The server has the budget '${name}'"
+    jl_log "The server has the budget '${name}'"
   else
-    note "The server has ${n} budgets"
+    jl_log "The server has ${n} budgets"
   fi
   if [[ -n "$sync" ]]; then
     # With exactly one budget, also as result: what addon.sh enable returns to
     # its caller.
-    emit_done sync_id "$(json_str "$sync")" name "$(json_str "$name")" \
-      result "{\"sync_id\":$(json_str "$sync"),\"name\":$(json_str "$name")}"
+    jl_done "\"sync_id\":$(jl_value "$sync"),\"name\":$(jl_value "$name"),\"result\":{\"sync_id\":$(jl_value "$sync"),\"name\":$(jl_value "$name")}"
   else
-    # shellcheck disable=SC2119
-    emit_done
+    jl_done
   fi
-  note "Set up actual-server"
+  jl_log "Set up actual-server"
 }
 
 # open: the bundled server's web app, with its stored server password on the
 # clipboard (pbcopy) when there is one.
 cmd_open() {
-  [[ $# -eq 0 ]] || die "open takes no options"
+  [[ $# -eq 0 ]] || jl_die "open takes no options" bad_input
   env_true ACTUAL_LOCAL_ENABLED \
-    || die "open is for the bundled server, and ACTUAL_LOCAL_ENABLED is off; open a remote server's web app at its own URL"
+    || jl_die "open is for the bundled server, and ACTUAL_LOCAL_ENABLED is off; open a remote server's web app at its own URL"
   local url sdir="" pwf
   url="http://localhost:$(env_get ACTUAL_PORT 5006)/"
   secrets_dir
   pwf="${sdir}/server_password"
   if [[ -s "$pwf" ]] && command -v pbcopy >/dev/null 2>&1; then
     pbcopy < "$pwf"
-    log "Copied the server password to the clipboard"
+    jl_log "Copied the server password to the clipboard"
   elif [[ -s "$pwf" ]]; then
-    log "The server password is in ${pwf}"
+    jl_log "The server password is in ${pwf}"
   else
-    log "No stored server password (${pwf}); scripts/addon.sh enable actual --reinit sets one up"
+    jl_log "No stored server password (${pwf}); scripts/addon.sh enable actual --reinit sets one up"
   fi
   if command -v open >/dev/null 2>&1; then
     open "$url"
@@ -716,14 +646,15 @@ instances_dir() {
   idir="${sdir%/secrets}/instances"
 }
 
-# status_row SLUG: one {"phase":"budget",...} line for the instance. access
-# is write when the row's bind gives the default profile rw, else read. A
-# shared budget (an endpoint instance, served by another stack) gets no line
-# and sets ROW_SHARED=1.
+# status_row SLUG: sets ROW to the {"slug","access","state"} object of the
+# instance. access is write when the row's bind gives the default profile rw,
+# else read. A shared budget (an endpoint instance, served by another stack)
+# gets no object and sets ROW_SHARED=1.
 status_row() {
   local s="$1" assigns state="" rc=0 tf ef
   local i_server="" i_sync="" i_access="" i_shared=0
   ROW_SHARED=0
+  ROW=""
   assigns="$(stack_python --mount "$idir" -c '
 import json, shlex, sys
 try:
@@ -771,40 +702,42 @@ print("i_shared=%d" % isinstance(d.get("endpoint"), str))
       state="$(admin_rc_name "$rc" token_expired)"
     fi
   fi
-  emit_line "$(printf '{"phase":"budget","slug":%s,"access":%s,"state":%s}' \
-    "$(json_str "$s")" "$(json_str "$i_access")" "$(json_str "$state")")"
+  ROW="{\"slug\":$(jl_value "$s"),\"access\":$(jl_value "$i_access"),\"state\":$(jl_value "$state")}"
 }
 
 cmd_status() {
-  local slug="" idir="" sdir="" f s
+  local slug="" idir="" sdir="" f s list="" sep=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --json) JSON=1 ;;
-      --slug) [[ $# -ge 2 ]] || die "usage: budget.sh status [--slug SLUG] --json"; slug="$2"; shift ;;
-      *) die "usage: budget.sh status [--slug SLUG] --json" ;;
+      --json) JL_JSON=1 ;;
+      --slug) [[ $# -ge 2 ]] || jl_die "usage: budget.sh status [--slug SLUG] --json" bad_input; slug="$2"; shift ;;
+      *) jl_die "usage: budget.sh status [--slug SLUG] --json" bad_input ;;
     esac
     shift
   done
-  [[ "$JSON" == 1 ]] || die "usage: budget.sh status [--slug SLUG] --json"
+  [[ "$JL_JSON" == 1 ]] || jl_die "usage: budget.sh status [--slug SLUG] --json" bad_input
   if [[ -n "$slug" ]]; then
-    valid_slug "$slug" || emit_error bad_slug "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
+    valid_slug "$slug" || jl_fail bad_slug "" "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
   fi
   instances_dir
   if [[ -n "$slug" ]]; then
-    [[ -f "${idir}/${slug}.json" ]] || emit_error not_found "no budget connected as ${slug}"
+    [[ -f "${idir}/${slug}.json" ]] || jl_fail not_found "" "no budget connected as ${slug}"
     status_row "$slug"
     [[ "$ROW_SHARED" == 0 ]] \
-      || emit_error not_found "${slug} is a budget shared with this stack; scripts/addon.sh instances actual --json lists it"
+      || jl_fail not_found "" "${slug} is a budget shared with this stack; scripts/addon.sh instances actual --json lists it"
+    list="$ROW"
   else
     for f in "${idir}"/*.json; do
       [[ -e "$f" ]] || continue
       s="$(basename "$f" .json)"
       valid_slug "$s" || continue
       status_row "$s"
+      [[ "$ROW_SHARED" == 1 ]] && continue
+      list="${list}${sep}${ROW}"
+      sep=,
     done
   fi
-  # shellcheck disable=SC2119
-  emit_done
+  jl_done "\"instances\":[${list}]"
 }
 
 # access SLUG read|write [--json]: one connected budget's bind. read binds
@@ -815,37 +748,37 @@ cmd_access() {
   local slug="" want="" arg n=0 idir="" sdir=""
   for arg in "$@"; do
     case "$arg" in
-      --json) JSON=1 ;;
+      --json) JL_JSON=1 ;;
       *)
         n=$((n + 1))
         case "$n" in
           1) slug="$arg" ;;
           2) want="$arg" ;;
-          *) die "usage: budget.sh access SLUG read|write [--json]" ;;
+          *) jl_die "usage: budget.sh access SLUG read|write [--json]" bad_input ;;
         esac
         ;;
     esac
   done
-  [[ "$n" == 2 ]] || die "usage: budget.sh access SLUG read|write [--json]"
-  valid_slug "$slug" || emit_error bad_slug "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
+  [[ "$n" == 2 ]] || jl_die "usage: budget.sh access SLUG read|write [--json]" bad_input
+  valid_slug "$slug" || jl_fail bad_slug "" "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
   case "$want" in
     read | write) ;;
-    *) emit_error bad_access "access must be read or write" ;;
+    *) jl_fail bad_input "" "access must be read or write" ;;
   esac
   instances_dir
-  [[ -f "${idir}/${slug}.json" ]] || emit_error not_found "no budget connected as ${slug}"
+  [[ -f "${idir}/${slug}.json" ]] || jl_fail not_found "" "no budget connected as ${slug}"
   local rw=ro
   [[ "$want" == write ]] && rw=rw
   printf '{"bind":{"default":"%s","browser":"%s","api-server":"ro"}}' "$rw" "$rw" \
     | "$ADDON_SH" configure actual --instance "$slug" > /dev/null 2> "${WORK}/addon.err" \
-    || emit_error server_unreachable "couldn't save the access: $(grep -v '^[[:space:]]*$' "${WORK}/addon.err" | tail -1 || true)"
+    || jl_fail server_unreachable "" "couldn't save the access: $(grep -v '^[[:space:]]*$' "${WORK}/addon.err" | tail -1 || true)"
   local rrc=0
   hermes_reload "${WORK}/reload.err" || rrc=$?
   [[ "$rrc" != 1 ]] \
-    || emit_error server_unreachable "saved the access, but a Hermes bootstrap failed: $(grep -v '^[[:space:]]*$' "${WORK}/reload.err" | tail -1 || true)"
-  [[ "$rrc" != 2 ]] || log "WARNING: vault.sh reload-plugins failed; run make hermes-reload"
-  [[ "$JSON" == 1 ]] || log "Set access ${want} for ${slug}"
-  emit_done mcp "[$(json_str "budget-${slug}")]"
+    || jl_fail server_unreachable "" "saved the access, but a Hermes bootstrap failed: $(grep -v '^[[:space:]]*$' "${WORK}/reload.err" | tail -1 || true)"
+  [[ "$rrc" != 2 ]] || jl_log "WARNING: vault.sh reload-plugins failed; run make hermes-reload"
+  jl_log "Set access ${want} for ${slug}"
+  jl_done "\"mcp\":[$(jl_value "budget-${slug}")]"
 }
 
 # port_free PORT: nothing accepts connections on 127.0.0.1:PORT.
@@ -872,20 +805,20 @@ pick_port() {
 # file that doesn't exist or is empty (0600, 32 random bytes as hex). The
 # fronts' containers run as uid 1000 and read share/ through a bind mount, so
 # on Linux this needs that uid, as the secret files do. Keeps existing tokens
-# and prints none. Errors go through emit_error.
+# and prints none. Errors go through jl_fail.
 write_share_tokens() {
   local store level f
   store="${DATA_ROOT}/addons/actual"
   require_uid "the share tokens"
   validate_data_root_path "$DATA_ROOT" 2> "${WORK}/root.err" \
-    || emit_error not_found "$(cat "${WORK}/root.err")"
+    || jl_fail not_found "" "$(cat "${WORK}/root.err")"
   for level in ro rw; do
     f="${store}/share/${level}.token"
-    [[ ! -d "$f" ]] || emit_error command_failed "${f} is a folder (Docker creates one when the token file is missing); stop the stack, remove it with rmdir and run this again"
+    [[ ! -d "$f" ]] || jl_fail command_failed "" "${f} is a folder (Docker creates one when the token file is missing); stop the stack, remove it with rmdir and run this again"
     if ! ensure_secret_file "$f" warn bare; then
-      emit_error command_failed "could not write the ${level} share token at ${f}"
+      jl_fail command_failed "" "could not write the ${level} share token at ${f}"
     fi
-    [[ "$SECRET_FILE_CREATED" == 0 ]] || log "Created the ${level} share token (${f})" >&2
+    [[ "$SECRET_FILE_CREATED" == 0 ]] || jl_log "Created the ${level} share token (${f})"
   done
 }
 
@@ -898,8 +831,8 @@ write_share_tokens() {
 cmd_prepare() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --json) JSON=1; shift ;;
-      *) die "usage: budget.sh prepare [--json]" ;;
+      --json) JL_JSON=1; shift ;;
+      *) jl_die "usage: budget.sh prepare [--json]" bad_input ;;
     esac
   done
   local root store stored envf ro_port rw_port
@@ -907,6 +840,7 @@ cmd_prepare() {
   store="${root}/addons/actual"
   stored="$(env_get_file "${store}/config/settings.env" ADDON_ACTUAL_HOST_PORTS 0)"
   if ! env_true ACTUAL_HOST_PORTS_ENABLED && ! env_truthy "$stored"; then
+    jl_done
     return 0
   fi
   write_share_tokens
@@ -914,22 +848,23 @@ cmd_prepare() {
   ro_port="$(env_get ACTUAL_MCP_RO_PORT)"
   rw_port="$(env_get ACTUAL_MCP_RW_PORT)"
   if [[ -z "$ro_port" ]]; then
-    ro_port="$(pick_port 5007 "$rw_port")" || emit_error command_failed "no free loopback port found from 5007 for ACTUAL_MCP_RO_PORT"
+    ro_port="$(pick_port 5007 "$rw_port")" || jl_fail command_failed "" "no free loopback port found from 5007 for ACTUAL_MCP_RO_PORT"
     upsert_env "$envf" ACTUAL_MCP_RO_PORT "$ro_port"
-    log "ACTUAL_MCP_RO_PORT=${ro_port}" >&2
+    jl_log "ACTUAL_MCP_RO_PORT=${ro_port}"
   fi
   if [[ -z "$rw_port" ]]; then
-    rw_port="$(pick_port 5008 "$ro_port")" || emit_error command_failed "no free loopback port found from 5008 for ACTUAL_MCP_RW_PORT"
+    rw_port="$(pick_port 5008 "$ro_port")" || jl_fail command_failed "" "no free loopback port found from 5008 for ACTUAL_MCP_RW_PORT"
     upsert_env "$envf" ACTUAL_MCP_RW_PORT "$rw_port"
-    log "ACTUAL_MCP_RW_PORT=${rw_port}" >&2
+    jl_log "ACTUAL_MCP_RW_PORT=${rw_port}"
   fi
+  jl_done
 }
 
 # The actual-mcp containers and the Hermes bootstraps bind-mount the store.
 # Not fatal: on a store Docker already created root-owned, make up goes on and
 # the warning says how to fix it.
 cmd_ensure() {
-  [[ $# -eq 0 ]] || die "ensure takes no options"
+  [[ $# -eq 0 ]] || jl_die "ensure takes no options" bad_input
   local root store
   root="$DATA_ROOT"
   if ! validate_data_root_path "$root" 2> "${WORK}/root.err"; then
@@ -972,44 +907,59 @@ cmd_connect_cli() {
       shift
       continue
     fi
-    [[ $# -ge 2 ]] || die "$usage"
+    [[ $# -ge 2 ]] || jl_die "$usage" bad_input
     case "$1" in
       --slug) slug="$2" ;;
       --url) url="$2" ;;
       --access) access="$2" ;;
       --sync-id) sync="$2" ;;
-      *) die "$usage" ;;
+      *) jl_die "$usage" bad_input ;;
     esac
     shift 2
   done
-  [[ -n "$slug" && -n "$url" ]] || die "$usage"
+  [[ -n "$slug" && -n "$url" ]] || jl_die "$usage" bad_input
   case "$access" in
     "" | read | write) ;;
-    *) die "$usage" ;;
+    *) jl_die "$usage" bad_input ;;
   esac
   # addon.sh connect stores the row either way, but Hermes registers nothing
   # for it while the add-on is off.
   env_true ACTUAL_MCP_ENABLED \
-    || emit_error not_found "the Actual add-on is off; run scripts/addon.sh enable actual first"
+    || jl_fail not_found "" "the Actual add-on is off; run scripts/addon.sh enable actual first"
   local pw="" enc=""
   if [[ "$url" != local ]]; then
     pw="${ACTUAL_PASSWORD:-}"
     [[ -n "$pw" ]] || pw="$(ask 1 "Server password for $(safe_url "$url")")"
-    [[ -n "$pw" ]] || die "set ACTUAL_PASSWORD (no terminal to ask in)"
+    [[ -n "$pw" ]] || jl_die "set ACTUAL_PASSWORD (no terminal to ask in)" bad_input
   fi
   enc="${ACTUAL_BUDGET_ENCRYPTION_PASSWORD:-}"
   [[ -n "$enc" ]] || enc="$(ask 1 "Encryption password (Enter if the budget isn't end-to-end encrypted)")"
   if [[ -z "$sync" ]]; then
-    local lines n=0 id="" ph
+    local lines found n id msg
     lines="$(printf '{"server":"%s","password":"%s"}' "$(json_escape_exact "$url")" "$(json_escape_exact "$pw")" \
-      | "${BASH_SOURCE[0]}" budgets --json || true)"
-    while IFS= read -r ph; do
-      case "$ph" in
-        '{"phase":"budget"'*) n=$((n + 1)); id="$(printf '%s' "$ph" | stack_python -c 'import json,sys; print(json.load(sys.stdin)["sync_id"])')" ;;
-        '{"phase":"error"'*) die "couldn't list the budgets: $ph" ;;
-      esac
-    done <<< "$lines"
-    [[ "$n" == 1 ]] || die "the server has ${n} budgets; run again with SYNC_ID=... (budget.sh budgets --json lists them)"
+      | "${BASH_SOURCE[0]}" budgets --json 2> /dev/null || true)"
+    # One line per answer: "ok N ID" or "error MESSAGE", fields split on tabs.
+    found="$(printf '%s\n' "$lines" | stack_python -c '
+import json, sys
+for line in sys.stdin:
+    try:
+        d = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(d, dict):
+        continue
+    if d.get("phase") == "done":
+        b = [x for x in d.get("budgets") or [] if isinstance(x, dict)]
+        print("ok\t%d\t%s" % (len(b), b[0].get("sync_id", "") if len(b) == 1 else ""))
+        break
+    if d.get("phase") == "error":
+        print("error\t%s" % d.get("message", ""))
+        break
+')"
+    IFS=$'\t' read -r msg n id <<< "$found"
+    [[ "$msg" != error ]] || jl_die "couldn't list the budgets: ${n}"
+    [[ "$msg" == ok ]] || jl_die "couldn't list the budgets: budget.sh budgets printed no result"
+    [[ "$n" == 1 ]] || jl_die "the server has ${n} budgets; run again with SYNC_ID=... (budget.sh budgets --json lists them)" bad_input
     sync="$id"
   fi
   local body
@@ -1024,7 +974,7 @@ cmd_connect_cli() {
 # with [budget] lines instead of JSON.
 cmd_disconnect_cli() {
   local slug="" usage="usage: budget.sh disconnect-cli --slug SLUG"
-  [[ $# -eq 2 && "$1" == --slug && -n "$2" ]] || die "$usage"
+  [[ $# -eq 2 && "$1" == --slug && -n "$2" ]] || jl_die "$usage" bad_input
   slug="$2"
   addon_human budget actual disconnect "$slug" < /dev/null
 }

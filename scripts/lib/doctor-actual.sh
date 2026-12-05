@@ -78,14 +78,17 @@ actual_services() {
 # budget.sh status, which re-checks the stored credential, then, for each
 # budget in state ok, tools/list on its /<slug>/mcp path: actual-mcp-ro must
 # list no write tool, and actual-mcp-rw must answer for a budget with access
-# write. Its error lines (no data root, say) print nothing; no rows is the
-# normal case.
+# write. The done line carries the rows as "instances"; an error line (no data
+# root, say) prints nothing; no rows is the normal case.
 actual_budget_rows() {
   local lines line slug state access good=""
   lines="$("${ROOT}/scripts/budget.sh" status --json 2>/dev/null || true)"
+  # One object per line: the rows' "},{" separators become line breaks.
+  lines="$(printf '%s\n' "$lines" | sed -n 's/^{"phase":"done","instances":\[\(.*\)\]}$/\1/p' | sed 's/},{/}\
+{/g')"
   while IFS= read -r line; do
     case "$line" in
-      '{"phase":"budget"'*) ;;
+      '{"slug"'*) ;;
       *) continue ;;
     esac
     slug="$(printf '%s' "$line" | sed -n 's/.*"slug":"\([^"]*\)".*/\1/p')"
