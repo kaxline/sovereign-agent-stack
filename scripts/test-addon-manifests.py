@@ -1774,11 +1774,11 @@ check("twenty: share forwards POST and keeps mode",
       TW_SHARE.get("share", {}).get("forward") == {
           "methods": ["POST"], "path": "", "query": ["mode"],
           "headers": {"request": [], "response": []}}, str(TW_SHARE.get("share")))
-check("twenty: share names the crm.sh key commands",
+check("twenty: share names the crm.sh key commands, each with --json",
       TW_SHARE.get("share", {}).get("memberKeys") == {
-          "create": ["scripts/crm.sh", "key", "create"],
-          "revoke": ["scripts/crm.sh", "key", "revoke"],
-          "list": ["scripts/crm.sh", "key", "list"]}, str(TW_SHARE.get("share")))
+          "create": ["scripts/crm.sh", "key", "create", "--json"],
+          "revoke": ["scripts/crm.sh", "key", "revoke", "--json"],
+          "list": ["scripts/crm.sh", "key", "list", "--json"]}, str(TW_SHARE.get("share")))
 check("twenty: share hands out per-person keys", TW_SHARE.get("share", {}).get("handout") is True)
 check("twenty: share keeps its key order",
       list(TW_SHARE.get("share", {})) == ["levels", "forward", "memberKeys", "handout"])

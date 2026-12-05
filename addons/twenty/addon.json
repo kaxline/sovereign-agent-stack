@@ -249,17 +249,20 @@
       "create": [
         "scripts/crm.sh",
         "key",
-        "create"
+        "create",
+        "--json"
       ],
       "revoke": [
         "scripts/crm.sh",
         "key",
-        "revoke"
+        "revoke",
+        "--json"
       ],
       "list": [
         "scripts/crm.sh",
         "key",
-        "list"
+        "list",
+        "--json"
       ]
     },
     "handout": true
