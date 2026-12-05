@@ -40,10 +40,11 @@ profile only), before `hermes` starts. Both mount `addons/` and
 | Plan | Function |
 |---|---|
 | `mcp-plan` | `register_addon_mcp_servers` |
-| `instances-plan` | `register_addon_instance_servers`, which copies each key into the profile's `.env` as `<NAME>_KEY` and puts only a header that references it in `config.yaml`. Field 15, `trust`, is `untrusted` for an instance whose stored trust is `untrusted` and empty otherwise; the adapter makes the agent ask before each call that is not read-only on an untrusted one (Hermes: `mcp_servers.<name>.trust: untrusted`, written by `set_mcp_trust`, which deletes the key when the field is empty) |
+| `instances-plan` | `register_addon_instance_servers`, which copies each key into the profile's `.env` as `<NAME>_<SUFFIX>` (`KEY` for an entry with `auth` and for an endpoint instance, the secret's name for a header secret: `CALDAV_PERSONAL_PASSWORD`) and puts only a header that references it in `config.yaml`. Field 15, `trust`, is `untrusted` for an instance whose stored trust is `untrusted` and empty otherwise; the adapter makes the agent ask before each call that is not read-only on an untrusted one (Hermes: `mcp_servers.<name>.trust: untrusted`, written by `set_mcp_trust`, which deletes the key when the field is empty) |
 | `vault-plan` | `register_addon_vault_backends` |
 | `mcp-urls` | `set_stack_mcp_parked_retry` (through `addon_mcp_urls`) |
-| `cron_fence`, `cron_fence_toolsets` | `fence_mail_from_cron` |
+| `mcp-keywords` | `write_mcp_search_keywords`, called by `register_addon_mcp_servers` and `register_addon_instance_servers` for each entry they register |
+| `cron_fence`, `cron_fence_toolsets`, `cron_client_allow` | `fence_mail_from_cron` |
 
 A run is skipped when its inputs and the profiles' config are unchanged since
 the last complete run; [hermes.md](../hermes.md#when-the-bootstrap-runs) lists
@@ -119,6 +120,7 @@ Diagrams of these rules are in [cron-fence.md](../cron-fence.md).
 | n8n, scripts | OpenAI-compatible `/v1/chat/completions` and `/v1/runs` on `api-server`, `http://localhost:8643/v1`, with `Authorization: Bearer <API_SERVER_KEY>` from `compose/hermes/api-server.env` |
 | Hermes WebUI | `POST /v1/runs` (SSE) on the `browser` profile at `http://hermes:8644`, internal only, with its own key from `compose/hermes/browser.env` |
 | Boundary | The dashboard gateway's JSON-RPC WebSocket, `/api/ws` on `:9119` |
+| ACP clients | ACP v1 over a WebSocket from the `client-gateway` service (compose profile `client-gateway`, off by default): `/acp` for the built-in assistant and `/acp/agents/<slug>` for an agent, on `127.0.0.1:8650` (`CLIENT_GATEWAY_PORT`), with `Authorization: Bearer <CLIENT_API_TOKEN>` on the upgrade. It runs turns through the dashboard's `/api/ws`. The ACP version it is built against is in [ACP.md](../../compose/client-gateway/ACP.md) |
 
 Hermes scopes API keys per profile and rejects a key presented to another
 profile. Port layout under each gateway topology is in
@@ -128,13 +130,18 @@ profile. Port layout under each gateway topology is in
 
 The browser tools are `browser_exec`, `browser_cdp`, `browser_dialog` and
 `browser_vault`. `browser_vault` takes an `action`: `list`, `fill`,
-`save_login`, `enter_code` and `unlock` upstream, plus `create_login` and
-`capture_secret` from stack overlays. Login backends are the hook: core ships
+`save_login`, `enter_code` and `unlock` upstream, plus `create_login`,
+`capture_secret`, and the Bitwarden sign-in actions `sign_in`,
+`signin_snapshot`, `signin_click`, `signin_type`, `signin_fill`,
+`signin_finish` and `signin_cancel` from stack overlays. The sign-in actions
+drive the broker's `/signin/` routes
+([credentials.md](credentials.md#current-implementation)). Login backends are the hook: core ships
 `vault`, `op` and `bw`, and an add-on's `vaultBackend` adds a Hermes plugin.
 Bitwarden's `bwbroker` plugin (`compose/hermes/plugins/bwbroker`) sends fills
 to the Bitwarden broker, which writes the value into the page over its own CDP
-connection, so the gateway never holds it (`patch-bitwarden-broker-fill.py`,
-with `patch-digest-redaction.py` scrubbing filled values). Details are in
+connection, so the gateway never holds it (`patch-bitwarden-broker-fill.py`
+and `patch-bitwarden-signin.py`, with `patch-digest-redaction.py` scrubbing
+filled values). Details are in
 [hermes.md](../hermes.md#browser-tools) and [bitwarden.md](../bitwarden.md).
 
 ### Untrusted tool results
@@ -180,8 +187,8 @@ above.
   bootstraps are written per add-on in `docker-compose.yml`. Manifests name
   identities by Hermes profile name.
 
-A neutral client API, which Boundary would use in place of the dashboard
-WebSocket, is planned. The browser runs outside the agent container when a
+The `client-gateway` service serves ACP v1, an agent-neutral client API, in
+front of the dashboard WebSocket; Boundary still uses `/api/ws` directly. The browser runs outside the agent container when a
 profile's `browser.cdp_url` points at the opt-in `web-browser` service or at
 Boundary's agent browser; with none set, Hermes launches the Chromium bundled
 in its image. The interface a browser provider has to meet is on the
