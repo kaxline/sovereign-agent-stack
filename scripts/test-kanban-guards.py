@@ -43,6 +43,23 @@ def test_final_classification() -> None:
     expect(not final(RuntimeError("something else")), "other errors keep the normal limit")
 
 
+def test_enabled_spellings() -> None:
+    import os
+    saved = os.environ.pop(kanban_guards.ENV, None)
+    try:
+        expect(kanban_guards.enabled(), "unset means on")
+        for value in ("", " ", "1", "true", "yes", "on", "anything"):
+            os.environ[kanban_guards.ENV] = value
+            expect(kanban_guards.enabled(), f"{value!r} means on")
+        for value in ("0", "false", "no", "off", "FALSE", "No", " Off ", "\toff\n"):
+            os.environ[kanban_guards.ENV] = value
+            expect(not kanban_guards.enabled(), f"{value!r} means off")
+    finally:
+        os.environ.pop(kanban_guards.ENV, None)
+        if saved is not None:
+            os.environ[kanban_guards.ENV] = saved
+
+
 IMAGE_DRIVER = r'''
 import json
 import os
@@ -136,6 +153,8 @@ filed("dir, missing but creatable", workspace_kind="dir", workspace_path=str(hom
 
 os.environ["HERMES_KANBAN_GUARDS"] = "0"
 filed("guards off", workspace_kind="worktree")
+os.environ["HERMES_KANBAN_GUARDS"] = " False "
+filed("guards off, spelled false", workspace_kind="worktree")
 os.environ.pop("HERMES_KANBAN_GUARDS")
 
 # The dashboard's POST /tasks maps the same ValueError to a 400.
@@ -230,6 +249,7 @@ print("image ok")
 
 def main() -> None:
     test_final_classification()
+    test_enabled_spellings()
     print("ok")
     hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
