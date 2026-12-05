@@ -62,9 +62,13 @@ grep -qF 'set_env_if_placeholder .env TWENTY_ENCRYPTION_KEY "$(random_value base
   || fail "setup.sh generates TWENTY_ENCRYPTION_KEY once"
 grep -qF 'set_env_if_placeholder .env TWENTY_DB_PASSWORD "$(rand_hex 32)"' "$setup" \
   || fail "setup.sh generates a hex TWENTY_DB_PASSWORD once"
-for k in TWENTY_LOCAL_ENABLED TWENTY_MCP_ENABLED TWENTY_MULTIWORKSPACE; do
-  grep -qF "set_env_if_missing .env ${k} 0" "$setup" || fail "setup.sh seeds ${k}=0"
+# The add-on flags come from the manifest table, written by setup_addon_flag_defaults.
+grep -qF 'setup_addon_flag_defaults .env' "$setup" || fail "setup.sh writes the add-on flag defaults"
+table="$(bash "${ROOT}/scripts/sync-profiles.sh" --addon-table)"
+for k in TWENTY_LOCAL_ENABLED TWENTY_MCP_ENABLED; do
+  printf '%s\n' "$table" | grep -qE "^${k} [a-z-]+ 0$" || fail "setup.sh seeds ${k}=0 (seed 0 in the add-on table)"
 done
+grep -qF "set_env_if_missing .env TWENTY_MULTIWORKSPACE 0" "$setup" || fail "setup.sh seeds TWENTY_MULTIWORKSPACE=0"
 grep -qF 'sync_twenty_multiworkspace_bool' "$setup" || fail "setup.sh derives TWENTY_MULTIWORKSPACE_BOOL"
 # setup.sh and crm.sh's sync_bool agree on every truthy spelling env_true accepts.
 mw_tmp="$(mktemp -d)"
