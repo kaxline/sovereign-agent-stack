@@ -6,31 +6,70 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
-## Unreleased
+## v0.3.21 — 2026-12-05
 
 ### Upgrade steps
 
-- Vikunja keeps its account and tokens in the add-on store now. `make up`,
-  `make ensure-local` and `make hermes-reload` run `./scripts/todo.sh migrate`
-  when `todo` is in `COMPOSE_PROFILES` (or `VIKUNJA_LOCAL_ENABLED=1`), so
-  upgrading needs no extra step beyond `make hermes-reload`. It moves
-  `VIKUNJA_USERNAME`, `VIKUNJA_PASSWORD`, `VIKUNJA_MCP_TOKEN_RO` and
-  `VIKUNJA_MCP_TOKEN_RW` from `.env` into instance `main`
-  (`data/addons/vikunja/`), writes the proxy's login map and reloads a running
-  `vikunja-proxy`, and sets the new `VIKUNJA_LOCAL_ENABLED` from
+- `git checkout v0.3.21 && scripts/setup.sh && scripts/upgrade.sh --from
+  v0.3.20`, or `scripts/install.sh --version v0.3.21 --dir DIR`.
+  `upgrade.sh` runs the `upgrades/v0.3.21.sh` hook, then starts the stack
+  with the rebuilds and the Hermes reload it asks for.
+
+- Vikunja keeps its account and tokens in the add-on store now. The start
+  runs `./scripts/todo.sh migrate` (so do `make up`, `make ensure-local` and
+  `make hermes-reload`) when `todo` is in `COMPOSE_PROFILES` or
+  `VIKUNJA_LOCAL_ENABLED=1`. It moves `VIKUNJA_USERNAME`, `VIKUNJA_PASSWORD`,
+  `VIKUNJA_MCP_TOKEN_RO` and `VIKUNJA_MCP_TOKEN_RW` from `.env` into instance
+  `main` (`data/addons/vikunja/`), writes the proxy's login map and reloads a
+  running `vikunja-proxy`, and sets the new `VIKUNJA_LOCAL_ENABLED` from
   `VIKUNJA_MCP_ENABLED`. It removes the four variables only once `main` holds
-  both tokens and the password, and it is safe to repeat. To run it by hand:
-  `./scripts/todo.sh migrate`, then `make hermes-reload`. Until `main` is
+  both tokens and the password, and it is safe to repeat. Until `main` is
   stored, the bootstrap keeps the old `todos` entry, its pins and `TODOS_KEY`.
+  When `.env` holds some of the four but not all, the hook reports
+  `needs_user` `vikunja-main`: run `./scripts/todo.sh init`, then
+  `make hermes-reload`. Without `upgrade.sh`: `./scripts/todo.sh migrate`,
+  then `make hermes-reload`.
+
+- The hook prints a notice when the install has Vikunja: Hermes' tools are
+  `mcp__todos_main__*` now (see Breaking), so cron jobs, skills and prompts
+  that name `mcp__todos__*` need the new names.
+
+- With `ACTUAL_MCP_ENABLED` on, the hook rebuilds `actual-mcp-rw` and
+  `actual-mcp-ro`, whose launcher now passes over shared budgets. With
+  `EMAIL_ENABLED` or `EMAIL_DRAFTS_ENABLED` on, it rebuilds `email-indexer` or
+  `email-outbox` for the mail config reader change. Without `upgrade.sh`:
+  `docker compose up -d --build` with those services.
+
 - If you run your own compose overrides for the bootstrap services or
   `vikunja-proxy`, add what the stack's `docker-compose.yml` now sets: the
   bootstrap services mount `${ASSISTANT_DATA_ROOT}/addons/vikunja` read-only at
   `/bootstrap/addon-data/vikunja` and take `VIKUNJA_LOCAL_ENABLED` (default
   `0`; when it is unset, instance `main` isn't registered), and
   `vikunja-proxy` mounts `${ASSISTANT_DATA_ROOT}/addons/vikunja/proxy`
-  read-only at `/etc/nginx/vikunja`.
+  read-only at `/etc/nginx/vikunja`. The hook reports `needs_user`
+  `vikunja-env-override` for an override (`COMPOSE_FILE` entries and
+  `docker-compose.override.yml`) that still sets one of the removed
+  `VIKUNJA_*` variables.
 
 ### Breaking
+
+- Hermes' Vikunja server is `todos-main` now, not `todos`, so its tools are
+  `mcp__todos_main__*`, and its key in each profile's `.env` is
+  `TODOS_MAIN_KEY`, not `TODOS_KEY`. The bootstrap removes
+  the old `todos` entry, its pinned tools and `TODOS_KEY` from every profile.
+
+- `VIKUNJA_USERNAME`, `VIKUNJA_PASSWORD`, `VIKUNJA_MCP_TOKEN_RO`,
+  `VIKUNJA_MCP_TOKEN_RW` and `VIKUNJA_MCP_URL` are gone from `.env`, the
+  `.env.example` and the bootstrap services' environment. `VIKUNJA_USERNAME`
+  is still read to pick the account `todo.sh init` adopts when Vikunja has
+  several.
+
+- Manifests: `mcp.auth` was removed; the validator says "mcp.auth was removed
+  in 0.3.21; use mcp.instances.auth". `mcp.keywords` is allowed on an `mcp`
+  entry with `instances` and applies to every server under its prefix.
+  `addon_manifest.py mcp-plan` prints 11 fields per line, without the
+  `keysrc`, `keyenv`, `header` and `scheme` columns; an adapter that reads it
+  by position needs the shorter shape.
 
 `budget.sh`, `crm.sh`, `todo.sh` and `vault.sh` follow one host script
 protocol ([docs/extending.md#json-lines](docs/extending.md#json-lines)),
@@ -105,6 +144,15 @@ output needs these changes:
   failures print `[PREFIX] ERROR: text`. Results (a token, a URL from `open`,
   `sync` and `requests` text) stay on stdout.
 
+### New optional `.env` keys
+
+- `VIKUNJA_LOCAL_ENABLED` (profile `todo`) runs the bundled Vikunja and
+  `vikunja-proxy`; `VIKUNJA_MCP_ENABLED` (profile `todo-mcp`) registers
+  instances and starts nothing. `setup.sh` sets the first from the second on
+  an existing `.env`, and `--todo` sets both. The add-on's `local` setting
+  (default true) owns the first flag once stored, so `addon.sh enable vikunja`
+  starts the bundled server as before.
+
 ### Changes
 
 - `setup.sh` writes `FLAG=0` for add-on flags that are absent from `.env`,
@@ -176,30 +224,12 @@ output needs these changes:
 - Actual's MCP launcher, `budget.sh status` and `make doctor` pass over shared
   budgets.
 
-- Breaking for clients of Hermes' Vikunja tools: the server is `todos-main`
-  now, not `todos`, so its tools are `mcp__todos_main__*`, and its key in each
-  profile's `.env` is `TODOS_MAIN_KEY`, not `TODOS_KEY`. The bootstrap removes
-  the old `todos` entry, its pinned tools and `TODOS_KEY` from every profile.
-
-- Breaking: `VIKUNJA_USERNAME`, `VIKUNJA_PASSWORD`, `VIKUNJA_MCP_TOKEN_RO`,
-  `VIKUNJA_MCP_TOKEN_RW` and `VIKUNJA_MCP_URL` are gone from `.env`, the
-  `.env.example` and the bootstrap services' environment. `VIKUNJA_USERNAME`
-  is still read to pick the account `todo.sh init` adopts when Vikunja has
-  several.
-
-- New `VIKUNJA_LOCAL_ENABLED` (profile `todo`) runs the bundled Vikunja and
-  `vikunja-proxy`; `VIKUNJA_MCP_ENABLED` (profile `todo-mcp`) registers
-  instances and starts nothing. `setup.sh` sets the first from the second on
-  an existing `.env`, and `--todo` sets both. The add-on's `local` setting
-  (default true) owns the first flag once stored, so `addon.sh enable vikunja`
-  starts the bundled server as before.
-
 - Vikunja is an instance add-on like Twenty. Each instance is one Hermes
   server, `todos-<slug>`; the bundled Vikunja is instance `main`.
   `addon.sh connect vikunja --instance S` takes `url`, `access`, `local`,
   `token_ro` and `token_rw` as JSON on stdin, checks each token with an MCP
   `initialize` at `<url>/api/v2/mcp` and its tool list, and stores nothing on
-  failure: `bad_value`, `local_mismatch`, `local_off`, `missing_token`,
+  failure: `bad_input`, `local_mismatch`, `local_off`, `missing_token`,
   `login_refused`, `no_mcp`, `server_unreachable`, `timeout`,
   `ro_can_write` (the read-only token lists write tools) or `rw_cant_write`
   (the read/write token lists none). `disconnect` of `main` notes that the
@@ -215,18 +245,11 @@ output needs these changes:
   because Vikunja 2.8.0's MCP endpoint keeps no session, answers `GET` and
   `DELETE` with 405, and replies as `text/event-stream`.
   `todo.sh key create --name N --access read|write`, `key revoke --id ID` and
-  `key list --name N --json` (each with `--slug S` and, for a remote
+  `key list --name N` (each with `--slug S`, `--json` and, for a remote
   instance, `--owner-stdin`) manage one person's token, titled
   `member:N:ro` or `member:N:rw`. `revoke` refuses tokens whose title doesn't
-  start with `member:`. A failure is one `{"error","message"}` line on stdout
-  and exit 4.
-
-- Manifests: `mcp.auth` was removed; the validator says "mcp.auth was removed
-  in 0.3.21; use mcp.instances.auth". `mcp.keywords` is allowed on an `mcp`
-  entry with `instances` and applies to every server under its prefix.
-  `addon_manifest.py mcp-plan` prints 11 fields per line, without the
-  `keysrc`, `keyenv`, `header` and `scheme` columns; an adapter that reads it
-  by position needs the shorter shape.
+  start with `member:`. Their output and errors follow the host script
+  protocol (see Breaking).
 
 - `make doctor` checks each profile's `todos-*` entries for a header that
   references `<NAME>_KEY` and the key in the profile's `.env`, warns on a
