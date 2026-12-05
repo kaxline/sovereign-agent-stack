@@ -698,14 +698,16 @@ EOF
     fi
   else
     [[ -n "$owner_stdin" ]] || key_error bad_input "instance '${slug}' is a remote Vikunja; pass --owner-stdin with {\"username\", \"password\"} on stdin"
-    local value
+    local value=""
     while IFS="$(printf '\t')" read -r line_name line_value; do
       if [[ "$line_name" == url ]]; then value="$line_value"; fi
     done <<EOF
 $info
 EOF
-    base="${value:--}"
-    [[ "$base" != - ]] || key_error failed "instance '${slug}' has no URL"
+    [[ -n "$value" && "$value" != - ]] || key_error failed "instance '${slug}' has no URL"
+    # addon.sh stores the URL as connect received it, which may end in a
+    # slash or /api/v2/mcp.
+    base="$(norm_url "$value")"
   fi
 
   local rc=0

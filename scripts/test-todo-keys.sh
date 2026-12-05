@@ -144,6 +144,8 @@ m = json.load(open(sys.argv[1] + "/addons/vikunja/addon.json"))
 root = Path(os.environ["ASSISTANT_DATA_ROOT"])
 addon_store.apply_instance(m, root, "team", {"url": sys.argv[2], "access": "write", "token_rw": "tk-team"})
 addon_store.apply_instance(m, root, "down", {"url": "http://127.0.0.1:9", "access": "write", "token_rw": "tk-down"})
+# Stored as entered: addon.sh keeps the URL as connect received it.
+addon_store.apply_instance(m, root, "slashed", {"url": sys.argv[2] + "/api/v2/mcp/", "access": "write", "token_rw": "tk-slashed"})
 PY
 [ -f "$store/instances/team.json" ] || fail "the test store has no instance team"
 
@@ -247,6 +249,11 @@ run "" list --name carol --json; ok
 quiet
 run "$OWNER" revoke --id 900 --slug team --owner-stdin; fails not_found
 run "$OWNER" revoke --id "$carol" --slug team --owner-stdin; ok
+quiet
+# A URL stored with a trailing slash or /api/v2/mcp signs in at the base.
+run "$OWNER" create --name erin --access read --slug slashed --owner-stdin; ok
+erin="$(json_get id)"
+run "$OWNER" revoke --id "$erin" --slug slashed --owner-stdin; ok
 quiet
 run "" create --name carol --access write --slug team; fails bad_input
 run "" list --name carol --slug team --json; fails bad_input
