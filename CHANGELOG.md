@@ -35,6 +35,10 @@ the stack under another app.
 - `data-dir.sh migrate <to>` copies from the root the stack uses: an exported
   `ASSISTANT_DATA_ROOT` when set, else the one in `.env`. It used to read
   `.env` only. `migrate <from> <to>` is unchanged.
+- `HERMES_KANBAN_GUARDS` now turns the kanban guards off for `false`, `no`
+  and `off` as well as `0`, in any case and with surrounding spaces, like the
+  stack's other flags. Before, only `0` did; any other value left them on.
+  Unset or empty still means on.
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
   stdin takes `ro`, and `rw` for `write`; they are stored as
@@ -113,6 +117,10 @@ the stack under another app.
   fails when `api-server` holds an instance's read/write token, and compares
   `VIKUNJA_LOCAL_ENABLED` with profile `todo` and `VIKUNJA_MCP_ENABLED` with
   `todo-mcp`.
+
+- `bitwarden-setup admin-token` and `tls` without `--dir` name the directory
+  they wrote to (`/local`, or `/local/tls`) when a write fails, instead of
+  "None". Exit codes and other output are unchanged.
 
 ## v0.3.20 — 2026-12-03
 
