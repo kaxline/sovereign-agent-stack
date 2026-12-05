@@ -30,7 +30,7 @@ for.
 | `services` | One entry per compose service: `compose` (the service name), `port`, `when: {gate}`, and `mounts` for the instance store (below) |
 | `uses` | Stack services the add-on needs (`llm`, `search`, `storage`, `postgres`, `neo4j`, `redis`, `secrets`, `scheduler`) |
 | `permissions` | `reads` (personal-data classes), `writes`, `sends`, `exposesToAgent`, `egress`, `cron` (`true`, `false` or `"ro"`), and `cronClientAllow` (`true` lets a client's entry at the add-on's address be marked `cron_fence: allowed`; needs `cron` false, refused on an add-on that sends or reads `mail`, `messages` or `credentials`) |
-| `mcp` | One server entry or a list: `name`, `title`, `service`, `path`, `transport`, `timeout`, `connectTimeout`, `tools`, `pin`, `writeTools`, `profiles`, `env`, `when`, and `auth` (`{header, scheme, env: {ro, rw}}`, the variable holding the token for each level) |
+| `mcp` | One server entry or a list: `name`, `title`, `service`, `path`, `transport`, `timeout`, `connectTimeout`, `tools`, `pin`, `writeTools`, `keywords`, `profiles`, `env`, `when` and `instances` (below) |
 | `mcp.instances` | In place of `service`, `path` and `name`: one server per stored instance, with `name` (`<prefix>{slug}`), a `url` template (`{setting:...}`, `{access}`, `{slug}`), and optional `access`, `auth` or `headers` (extra request headers filled from instance settings and secrets, not with `auth`), and `gate` |
 | `vaultBackend` | A login backend for the agent's browser vault: `name`, `plugin`, `toolset`, `tools`, `profiles` |
 | `settings` | The add-on's settings schema, each with a `type`, optional `default`, `label`, `optional` and, for a `bool`, a gate `flag` |
@@ -124,18 +124,14 @@ skipped with a warning on stderr. Invalid manifests are reported on stderr.
 fixed `mcp` entry:
 
 ```text
-name|title|enabled|access|url|timeout|connect_timeout|transport|tools|pins|all_urls|keysrc|keyenv|header|scheme
+name|title|enabled|access|url|timeout|connect_timeout|transport|tools|pins|all_urls
 ```
 
 `enabled` is `1` or `0` from the entry's `when.gate` flag, else
 `builtin.flag`. `access` is `rw`, `ro`, or empty when the identity gets no
 entry. `tools`, `pins` and `all_urls` are space-separated, and at `ro` `tools`
 and `pins` leave out `writeTools`. `all_urls` lists every URL the entry can
-register, so the adapter can drop the ones this identity must not keep. For an
-entry with `auth`, `keysrc` is the variable holding the token for this
-identity's level (empty when the identity gets no entry), `keyenv` the
-variable the adapter copies it to (`instance_key_env()` of the name), and
-`header` and `scheme` come from `auth`. Without `auth` all four are empty. The
+register, so the adapter can drop the ones this identity must not keep. The
 plan never prints a token. An invalid manifest still gets a line with
 `enabled` `0` for each URL no valid manifest registers, so its stale entries
 are dropped.

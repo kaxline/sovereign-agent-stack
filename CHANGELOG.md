@@ -8,21 +8,108 @@ the stack under another app.
 
 ## Unreleased
 
+### Upgrade steps
+
+- Vikunja keeps its account and tokens in the add-on store now. `make up`,
+  `make ensure-local` and `make hermes-reload` run `./scripts/todo.sh migrate`
+  when `todo` is in `COMPOSE_PROFILES` (or `VIKUNJA_LOCAL_ENABLED=1`), so
+  upgrading needs no extra step beyond `make hermes-reload`. It moves
+  `VIKUNJA_USERNAME`, `VIKUNJA_PASSWORD`, `VIKUNJA_MCP_TOKEN_RO` and
+  `VIKUNJA_MCP_TOKEN_RW` from `.env` into instance `main`
+  (`data/addons/vikunja/`), writes the proxy's login map and reloads a running
+  `vikunja-proxy`, and sets the new `VIKUNJA_LOCAL_ENABLED` from
+  `VIKUNJA_MCP_ENABLED`. It removes the four variables only once `main` holds
+  both tokens and the password, and it is safe to repeat. To run it by hand:
+  `./scripts/todo.sh migrate`, then `make hermes-reload`. Until `main` is
+  stored, the bootstrap keeps the old `todos` entry, its pins and `TODOS_KEY`.
+- If you run your own compose overrides for the bootstrap services or
+  `vikunja-proxy`, add what the stack's `docker-compose.yml` now sets: the
+  bootstrap services mount `${ASSISTANT_DATA_ROOT}/addons/vikunja` read-only at
+  `/bootstrap/addon-data/vikunja` and take `VIKUNJA_LOCAL_ENABLED` (default
+  `0`; when it is unset, instance `main` isn't registered), and
+  `vikunja-proxy` mounts `${ASSISTANT_DATA_ROOT}/addons/vikunja/proxy`
+  read-only at `/etc/nginx/vikunja`.
+
+### Changes
+
 - `addon.sh connect actual --instance <slug> --endpoint <url> --json`
   registers a budget another stack shares, as for Twenty (CR 0052 R1, #60).
   stdin takes `ro`, and `rw` for `write`; they are stored as
   `secrets/<slug>.endpoint_ro` and `endpoint_rw`, and the entry sends
   `Authorization: Bearer <key>`. A profile gets `rw` only where the
   instance's `bind` gives it `rw`, so pass `bind` for a write share.
+
 - `connect --endpoint` accepts `bind` on stdin, for any add-on.
+
 - An endpoint instance's stored `access` caps its level for every add-on, not
   only for add-ons whose `mcp.instances.access` reads a setting named
   `access`. Twenty's behaviour is unchanged.
+
 - `addon.sh instances <id> --json` gives an endpoint instance its stored
   `access`, and `levels` follow the member's stored keys rather than the
   provider's share tokens.
+
 - Actual's MCP launcher, `budget.sh status` and `make doctor` pass over shared
   budgets.
+
+- Breaking for clients of Hermes' Vikunja tools: the server is `todos-main`
+  now, not `todos`, so its tools are `mcp__todos_main__*`, and its key in each
+  profile's `.env` is `TODOS_MAIN_KEY`, not `TODOS_KEY`. The bootstrap removes
+  the old `todos` entry, its pinned tools and `TODOS_KEY` from every profile.
+
+- Breaking: `VIKUNJA_USERNAME`, `VIKUNJA_PASSWORD`, `VIKUNJA_MCP_TOKEN_RO`,
+  `VIKUNJA_MCP_TOKEN_RW` and `VIKUNJA_MCP_URL` are gone from `.env`, the
+  `.env.example` and the bootstrap services' environment. `VIKUNJA_USERNAME`
+  is still read to pick the account `todo.sh init` adopts when Vikunja has
+  several.
+
+- New `VIKUNJA_LOCAL_ENABLED` (profile `todo`) runs the bundled Vikunja and
+  `vikunja-proxy`; `VIKUNJA_MCP_ENABLED` (profile `todo-mcp`) registers
+  instances and starts nothing. `setup.sh` sets the first from the second on
+  an existing `.env`, and `--todo` sets both. The add-on's `local` setting
+  (default true) owns the first flag once stored, so `addon.sh enable vikunja`
+  starts the bundled server as before.
+
+- Vikunja is an instance add-on like Twenty. Each instance is one Hermes
+  server, `todos-<slug>`; the bundled Vikunja is instance `main`.
+  `addon.sh connect vikunja --instance S` takes `url`, `access`, `local`,
+  `token_ro` and `token_rw` as JSON on stdin, checks each token with an MCP
+  `initialize` at `<url>/api/v2/mcp` and its tool list, and stores nothing on
+  failure: `bad_value`, `local_mismatch`, `local_off`, `missing_token`,
+  `login_refused`, `no_mcp`, `server_unreachable`, `timeout`,
+  `ro_can_write` (the read-only token lists write tools) or `rw_cant_write`
+  (the read/write token lists none). `disconnect` of `main` notes that the
+  account and its lists stay on the bundled server.
+
+- `vikunja-proxy` reads the login for `/login-local` from
+  `data/addons/vikunja/proxy/login-map.conf`, mounted read-only, instead of
+  from environment variables. `/login-local?instance=<slug>` selects a line;
+  only the default and `main` have one, and an unknown value answers 503.
+
+- Vikunja can be shared through Boundary: the manifest's `share` block maps
+  `read` to `token_ro` and `write` to `token_rw` and forwards `POST` only,
+  because Vikunja 2.8.0's MCP endpoint keeps no session, answers `GET` and
+  `DELETE` with 405, and replies as `text/event-stream`.
+  `todo.sh key create --name N --access read|write`, `key revoke --id ID` and
+  `key list --name N --json` (each with `--slug S` and, for a remote
+  instance, `--owner-stdin`) manage one person's token, titled
+  `member:N:ro` or `member:N:rw`. `revoke` refuses tokens whose title doesn't
+  start with `member:`. A failure is one `{"error","message"}` line on stdout
+  and exit 4.
+
+- Manifests: `mcp.auth` was removed; the validator says "mcp.auth was removed
+  in 0.3.21; use mcp.instances.auth". `mcp.keywords` is allowed on an `mcp`
+  entry with `instances` and applies to every server under its prefix.
+  `addon_manifest.py mcp-plan` prints 11 fields per line, without the
+  `keysrc`, `keyenv`, `header` and `scheme` columns; an adapter that reads it
+  by position needs the shorter shape.
+
+- `make doctor` checks each profile's `todos-*` entries for a header that
+  references `<NAME>_KEY` and the key in the profile's `.env`, warns on a
+  leftover `todos` entry or `.env` variables `todo.sh migrate` should move,
+  fails when `api-server` holds an instance's read/write token, and compares
+  `VIKUNJA_LOCAL_ENABLED` with profile `todo` and `VIKUNJA_MCP_ENABLED` with
+  `todo-mcp`.
 
 ## v0.3.20 — 2026-12-03
 

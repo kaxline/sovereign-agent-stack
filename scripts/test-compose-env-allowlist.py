@@ -34,11 +34,6 @@ SECRET_KEYS = {
     "VIKUNJA_DATABASE_PASSWORD": {"vikunja"},
     "VIKUNJA_SECRET": set(),
     "VIKUNJA_SERVICE_SECRET": {"vikunja"},
-    # The managed account's password; only the /login-local proxy needs it.
-    "VIKUNJA_PASSWORD": {"vikunja-proxy"},
-    # Bootstrap copies each token into one profile's .env; hermes reads it there.
-    "VIKUNJA_MCP_TOKEN_RO": {"hermes-api-bootstrap", "hermes-browser-bootstrap"},
-    "VIKUNJA_MCP_TOKEN_RW": {"hermes-api-bootstrap", "hermes-browser-bootstrap"},
     # Twenty (crm profile). The stack-level names never reach a container;
     # Twenty's own names carry them to the server and worker only.
     "TWENTY_ENCRYPTION_KEY": set(),
@@ -154,7 +149,6 @@ REQUIRED = {
     "sql-mcp-rw": {"DATABASE_URI"},
     "hermes-webui": {"API_SERVER_KEY"},
     "vikunja": {"VIKUNJA_SERVICE_SECRET"},
-    "vikunja-proxy": {"VIKUNJA_PASSWORD"},
     "twenty-server": {"ENCRYPTION_KEY", "PG_DATABASE_URL"},
     "twenty-worker": {"ENCRYPTION_KEY", "PG_DATABASE_URL"},
     "twenty-db": {"POSTGRES_PASSWORD"},

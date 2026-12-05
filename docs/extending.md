@@ -1027,16 +1027,13 @@ entry, with the reason in the bootstrap log. Without `auth`, the level fills
 `{access}` and picks the tool list. Entries, keys and pins of an instance that
 was removed are dropped. Field rules and the prefix rule across add-ons are in
 [addons/README.md](../addons/README.md); Twenty ([docs/crm.md](crm.md)) and
-Actual ([docs/budget.md](budget.md)) use it.
+Actual ([docs/budget.md](budget.md)) and Vikunja ([docs/todo.md](todo.md))
+use it. Vikunja's instance servers are `todos-<slug>`, keyed by
+`TODOS_<SLUG>_KEY`; the token's scopes decide which tools each server lists,
+so `tools` and `writeTools` only decide the pins.
 
-An `mcp` entry without `instances` may carry `auth` as `{header, scheme, env:
-{ro, rw}}`, naming the `.env` variable that holds the token for each level
-`mcp.profiles` uses. The bootstrap copies the token into each profile's `.env`
-as `<NAME>_KEY` (`TODOS_KEY`) and writes a header that references it. Such an
-entry gets no `tools.include`, because the token's scopes decide which tools
-the server lists; `tools` and `writeTools` still decide the pins. A profile
-whose token variable is empty gets no entry, with a warning in the bootstrap
-log. Vikunja ([docs/todo.md](todo.md)) uses it.
+`mcp.auth`, which put a fixed server's token in a `.env` variable, was removed
+in 0.3.21 (use `mcp.instances.auth`).
 
 `disable` keeps `data/addons/<short-id>/`; `disable --purge` deletes it, as
 described under [Removing data](#removing-data).

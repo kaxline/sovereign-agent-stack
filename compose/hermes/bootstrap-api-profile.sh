@@ -865,14 +865,8 @@ addon_mcp_urls() {
 # for reconcile_stack_eager_tools.
 addon_mcp_pin_args() {
   addon_mcp_plan "$1" 2>/dev/null | while IFS='|' read -r _amp_name _amp_title _amp_on _amp_access \
-      _amp_url _amp_timeout _amp_connect _amp_transport _amp_tools _amp_pins _amp_all_urls \
-      _amp_keysrc _amp_rest; do
+      _amp_url _amp_timeout _amp_connect _amp_transport _amp_tools _amp_pins _amp_all_urls; do
     { [ "$_amp_on" = 1 ] && [ -n "$_amp_access" ]; } || continue
-    if [ -n "$_amp_keysrc" ]; then
-      eval "_amp_key=\${${_amp_keysrc}:-}"
-      [ -n "$_amp_key" ] || continue
-      _amp_key=""
-    fi
     for _amp_t in $_amp_pins; do
       printf ' %s %s' "$_amp_t" "$(mcp_tool_name "$_amp_name" "$_amp_t")"
     done
@@ -889,28 +883,18 @@ register_addon_mcp_servers() {
   fi
   [ -n "$_ram_plan" ] || return 0
   printf '%s\n' "$_ram_plan" | while IFS='|' read -r _ram_name _ram_title _ram_on _ram_access \
-      _ram_url _ram_timeout _ram_connect _ram_transport _ram_tools _ram_pins _ram_all_urls \
-      _ram_keysrc _ram_keyenv _ram_header _ram_scheme; do
+      _ram_url _ram_timeout _ram_connect _ram_transport _ram_tools _ram_pins _ram_all_urls; do
     _ram_skip=""
     if [ "$_ram_on" != 1 ]; then
       _ram_skip="Skipping ${_ram_title} MCP registration (add-on flag is off)"
     elif [ -z "$_ram_access" ]; then
       _ram_skip="Skipping ${_ram_title} MCP on '${_ram_profile:-default}' (not in the manifest's mcp.profiles)"
-    elif [ -n "$_ram_keysrc" ]; then
-      # mcp.auth: the token is in the variable the plan names (validated as
-      # [A-Z][A-Z0-9_]*, so the eval only reads it).
-      eval "_ram_key=\${${_ram_keysrc}:-}"
-      [ -n "$_ram_key" ] \
-        || _ram_skip="WARNING: ${_ram_title} is on but ${_ram_keysrc} is empty; no '${_ram_name}' on '${_ram_profile:-default}'"
     fi
     if [ -n "$_ram_skip" ]; then
       log "$_ram_skip"
       for _ram_u in $_ram_all_urls; do
         drop_mcp_entries_for_url "$_ram_profile" "" "$_ram_u"
       done
-      if [ -n "$_ram_keyenv" ]; then
-        remove_env_key "$(profile_env_file "$_ram_profile")" "$_ram_keyenv"
-      fi
       continue
     fi
     # An add-on with a service per access level has a second URL, which this
@@ -918,22 +902,9 @@ register_addon_mcp_servers() {
     for _ram_u in $_ram_all_urls; do
       [ "$_ram_u" = "$_ram_url" ] || drop_mcp_entries_for_url "$_ram_profile" "" "$_ram_u"
     done
-    if [ -n "$_ram_keysrc" ]; then
-      # Like an instance with auth: the token goes into the profile's .env
-      # and config.yaml holds only the header that references it. No
-      # tools.include: the token's scopes decide which tools the server lists.
-      _ram_env="$(profile_env_file "$_ram_profile")"
-      mkdir -p "$(dirname "$_ram_env")"
-      upsert_env "$_ram_env" "$_ram_keyenv" "$_ram_key"
-      _ram_key=""
-      log "Registering ${_ram_title} MCP server '${_ram_name}' for profile '${_ram_profile:-default}' at ${_ram_url}"
-      write_bearer_mcp_entry "$_ram_profile" "$_ram_name" "$_ram_url" "$_ram_keyenv" \
-        "$_ram_timeout" "$_ram_connect" "$_ram_header" "$_ram_scheme"
-    else
-      # shellcheck disable=SC2086
-      register_mcp_server "$_ram_profile" "$_ram_name" "$_ram_title" \
-        "$_ram_url" "$_ram_timeout" "$_ram_connect" $_ram_tools
-    fi
+    # shellcheck disable=SC2086
+    register_mcp_server "$_ram_profile" "$_ram_name" "$_ram_title" \
+      "$_ram_url" "$_ram_timeout" "$_ram_connect" $_ram_tools
     # A profile cloned from default can carry another key at this URL, with
     # its own (unfiltered) tool list.
     drop_mcp_entries_for_url "$_ram_profile" "$_ram_name" "$_ram_url"
@@ -1329,6 +1300,17 @@ ours = sorted(k for k in servers if isinstance(k, str) and k.startswith(prefixes
 removed = [k for k in ours if k not in keep]
 for key in removed:
     del servers[key]
+# Before 0.3.21 Vikunja registered one plain server, todos, keyed by TODOS_KEY.
+# Its instances replace it, so the old entry goes with its key (below), but
+# only once an instance is kept for this profile. Until migrate has stored
+# instance main, the old entry stays and keeps Hermes' todo tools working.
+legacy_pairs = [(prefix, old) for prefix, old in (("todos-", "todos"),) if prefix in bare]
+replaced = [old for prefix, old in legacy_pairs if any(k.startswith(prefix) for k in keep)]
+legacy = [old for old in replaced if old in servers]
+for key in legacy:
+    del servers[key]
+# Legacy servers that stay, with the prefix that would replace them.
+legacy_kept = [(prefix, old) for prefix, old in legacy_pairs if old in servers]
 
 
 def sanitize(name):
@@ -1342,10 +1324,15 @@ unpinned = 0
 tool_search = ((config.get("tools") or {}).get("tool_search") or {})
 pins = tool_search.get("always_include")
 if isinstance(pins, list):
-    left = {p: any(k.startswith(p) for k in servers) for p in prefixes}
+    left = {
+        p: any(k.startswith(p) for k in servers) or any(p == lp for lp, _ in legacy_kept)
+        for p in prefixes
+    }
 
     def stale(name):
         if not isinstance(name, str):
+            return False
+        if any(name.startswith((f"mcp__{sanitize(o)}__", f"mcp__{o}__")) for _, o in legacy_kept):
             return False
         for p in prefixes:
             if name.startswith((f"mcp__{sanitize(p)}", f"mcp__{p}")):
@@ -1356,14 +1343,18 @@ if isinstance(pins, list):
     unpinned = len(pins) - len(kept_pins)
     tool_search["always_include"] = kept_pins
 
-if removed or unpinned:
+if removed or unpinned or legacy:
     save(cfg_path, config)
 if unpinned:
     print(f"Removed {unpinned} stale add-on instance tool pins")
 if removed:
     print("Removed stale add-on instance MCP entries: " + ", ".join(removed))
+if legacy:
+    print("Removed legacy add-on MCP entry: " + ", ".join(legacy))
 for key in removed:
     print("REMOVED " + key)
+if "todos" in replaced:
+    print("LEGACY TODOS_KEY")
 for key in ours:
     print("SEEN " + key)
 PY
@@ -1384,6 +1375,7 @@ PY
           esac
         done
         ;;
+      LEGACY\ *) remove_env_key "$_rais_env" "${_rais_line#LEGACY }" ;;
       SEEN\ crm-*)
         # Twenty only, for the 0.3.13 upgrade: a crm-* entry still in the
         # config may have its key under the old name. A legacy key whose
@@ -1519,6 +1511,8 @@ register_addon_instance_servers() {
     # An untrusted instance (another member's shared one) makes Hermes ask
     # before each call that is not read-only; a trusted one carries no key.
     set_mcp_trust "$_rai_profile" "$_rai_name" "$_rai_trust"
+    write_mcp_search_keywords "$_rai_profile" "$_rai_name" \
+      "$(python3 "$ADDON_MANIFEST_PY" mcp-keywords "$ADDONS_DIR" "$_rai_name" 2>/dev/null || true)"
     # shellcheck disable=SC2086
     pin_mcp_tools "$_rai_profile" "$_rai_name" $_rai_pins
     _rai_keep="${_rai_keep} ${_rai_name}"

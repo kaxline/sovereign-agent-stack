@@ -281,7 +281,7 @@ env = {"GPTR_MCP_ENABLED": "1"}
 plan = am.mcp_plan(ROOT / "addons", "browser", env)
 want = ("gptr|GPT Researcher|1|rw|http://gptr-mcp:8000/sse|900|30|sse|"
         "deep_research quick_search write_report get_research_sources get_research_context|"
-        "deep_research quick_search write_report|http://gptr-mcp:8000/sse||||")
+        "deep_research quick_search write_report|http://gptr-mcp:8000/sse")
 check("plan for browser with the flag on", want in plan, str(plan))
 plan = am.mcp_plan(ROOT / "addons", "api-server", env)
 check("plan leaves api-server without access", any(line.startswith("gptr|GPT Researcher|1||") for line in plan),
@@ -322,7 +322,7 @@ with tempfile.TemporaryDirectory() as tmp:
             plan = am.mcp_plan(Path(tmp), "api-server", e)
             row = plan[0].split("|") if len(plan) == 1 else []
             check(f"invalid manifest drops {url} on api-server (flag {flag})",
-                  len(row) == 15 and row[2] == "0" and row[3] == "" and row[4] == url
+                  len(row) == 11 and row[2] == "0" and row[3] == "" and row[4] == url
                   and row[10] == url, str(plan))
     _plan = am.mcp_plan(Path(tmp), "default", {})
     check("invalid manifest drops LightRAG on default too",
@@ -582,7 +582,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("mcp-plan prints one line per entry", len(plan) == 2, str(plan))
     check("the first entry follows builtin.flag", first[:3] == ["gptr", "GPT Researcher", "0"], str(plan))
     check("the second entry follows its gate and title", second[:3] == ["gptr-extra", "Extra", "1"], str(plan))
-    check("each line keeps the 15 fields", len(first) == 15 and len(second) == 15, str(plan))
+    check("each line keeps the 11 fields", len(first) == 11 and len(second) == 11, str(plan))
     plan = am.mcp_plan(Path(tmp), "default", {"GPTR_MCP_ENABLED": "1"})
     check("a gate that is unset is off", [p.split("|")[2] for p in plan] == ["1", "0"], str(plan))
 
@@ -591,37 +591,43 @@ for prof in ("default", "api-server", "browser"):
     check(f"mcp-plan over addons/ for {prof} matches the fixture",
           am.mcp_plan(ROOT / "addons", prof, {}) == fixture, str(am.mcp_plan(ROOT / "addons", prof, {})))
 
-# --- mcp.auth on an entry without instances -----------------------------------
+# --- mcp.auth was removed ------------------------------------------------------
 VK = json.loads((ROOT / "addons" / "vikunja" / "addon.json").read_text())
 
-
-def vk_variant(**auth):
-    m = copy.deepcopy(VK)
-    for k, v in auth.items():
-        if v is None:
-            m["mcp"]["auth"].pop(k, None)
-        else:
-            m["mcp"]["auth"][k] = v
-    return m
-
-
 check("vikunja manifest is valid", am.validate(VK) == [], str(am.validate(VK)))
+refused("mcp.auth is refused", {**copy.deepcopy(VK), "mcp": {**VK["mcp"], "auth": {
+    "header": "Authorization", "scheme": "Bearer", "env": {"ro": "A_RO", "rw": "A_RW"}}}},
+        "mcp.auth was removed in 0.3.21; use mcp.instances.auth")
+check("mcp-plan lists no todos line: Vikunja is instance-only",
+      not any(p.startswith("todos") for p in am.mcp_plan(ROOT / "addons", "default", {})))
 
-# projects_create is pinned on the read-write profiles. The read-only token
+# projects_create is pinned on the read-write levels. The read-only token
 # doesn't list it, so api-server's pins stay as they were.
-for prof, want in (("default", True), ("browser", True), ("api-server", False)):
-    vk_line = next(p for p in am.mcp_plan(ROOT / "addons", prof, {}) if p.startswith("todos|"))
-    check(f"vikunja pins projects_create on {prof}: {want}",
-          ("projects_create" in vk_line.split("|")[9].split()) == want, vk_line)
-refused("auth.env must cover every level in mcp.profiles",
-        vk_variant(env={"rw": "VIKUNJA_MCP_TOKEN_RW"}), "names no token for ro")
-refused("auth.env ro and rw must differ",
-        vk_variant(env={"ro": "VIKUNJA_MCP_TOKEN_RW", "rw": "VIKUNJA_MCP_TOKEN_RW"}), "different variable")
-refused("auth.env values are env var names", vk_variant(env={"ro": "lower", "rw": "X"}), "mcp.auth.env")
-refused("auth.env keys are ro and rw", vk_variant(env={"admin": "X", "rw": "Y"}), "mcp.auth.env")
-refused("auth.header is a header name", vk_variant(header="Bad Header"), "mcp.auth.header")
-refused("auth takes no unknown fields", vk_variant(secret={"ro": "a", "rw": "b"}), "mcp.auth has unknown fields")
-refused("auth must be an object", {**copy.deepcopy(VK), "mcp": {**VK["mcp"], "auth": "Bearer"}}, "mcp.auth must be")
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root / "addons" / "vikunja").mkdir(parents=True)
+    (root / "addons" / "vikunja" / "addon.json").write_text(am.canonical(VK))
+    store = root / "data" / "vikunja"
+    (store / "instances").mkdir(parents=True)
+    (store / "secrets").mkdir()
+    (store / "instances" / "main.json").write_text(
+        '{"url": "http://vikunja:3456", "access": "write", "local": true}\n')
+    (store / "secrets" / "main.token_ro").write_text("secret-ro")
+    (store / "secrets" / "main.token_rw").write_text("secret-rw")
+    on = {"VIKUNJA_MCP_ENABLED": "1", "VIKUNJA_LOCAL_ENABLED": "1"}
+    for prof, want in (("default", True), ("browser", True), ("api-server", False)):
+        lines = am.instances_plan(root / "addons", root / "data", prof, on)
+        row = next(l for l in lines if l.startswith("todos-main|")).split("|")
+        check(f"vikunja pins projects_create on {prof}: {want}",
+              ("projects_create" in row[8].split()) == want, str(row))
+        check(f"vikunja todos-main on {prof} reads its token from the store",
+              row[3] == "http://vikunja:3456/api/v2/mcp" and row[4] == "TODOS_MAIN_KEY"
+              and row[5].endswith(f"main.token_{'ro' if prof == 'api-server' else 'rw'}"), str(row))
+        check(f"vikunja plan on {prof} never prints a token", not any("secret-" in l for l in lines), str(lines))
+    gate_off = am.instances_plan(root / "addons", root / "data", "default",
+                                 {"VIKUNJA_MCP_ENABLED": "1", "VIKUNJA_LOCAL_ENABLED": "0"})
+    row = next(l for l in gate_off if l.startswith("todos-main|")).split("|")
+    check("vikunja main is off while VIKUNJA_LOCAL_ENABLED is off", row[2] == "0", str(row))
 
 
 # --- mcp.keywords ---------------------------------------------------------------
@@ -631,14 +637,21 @@ def vk_keywords(value):
     return m
 
 
+check("keywords on an instance entry are accepted",
+      am.validate(vk_keywords({"*": ["vikunja"]})) == [], str(am.validate(vk_keywords({"*": ["vikunja"]}))))
+
+
 refused("keywords must be an object", vk_keywords(["vikunja"]), "mcp.keywords must map")
 refused("keywords may not be empty", vk_keywords({}), "mcp.keywords must map")
 refused("a keywords glob must match a tool", vk_keywords({"boards_*": ["list"]}), "matches none of mcp.tools")
 refused("a keywords glob holds tool-name characters", vk_keywords({"projects create": ["x"]}), "tool-name characters")
 refused("keywords are lowercase words", vk_keywords({"*": ["Vikunja"]}), "lowercase words")
 refused("keywords list at least one word", vk_keywords({"*": []}), "lowercase words")
-check("mcp-keywords prints Vikunja's keywords",
-      am.mcp_keywords(ROOT / "addons", "todos") == VK["mcp"]["keywords"], str(am.mcp_keywords(ROOT / "addons", "todos")))
+check("mcp-keywords prints Vikunja's keywords for an instance's server name",
+      am.mcp_keywords(ROOT / "addons", "todos-main") == VK["mcp"]["keywords"],
+      str(am.mcp_keywords(ROOT / "addons", "todos-main")))
+check("mcp-keywords gives None for the bare prefix, a bad slug and another prefix",
+      all(am.mcp_keywords(ROOT / "addons", n) is None for n in ("todos", "todos-", "todos-Bad_Slug", "todo-main")))
 check("mcp-keywords gives None for a server without keywords", am.mcp_keywords(ROOT / "addons", "sql") is None)
 
 # web: the page a person opens (Boundary CR 0032 R3).
@@ -675,27 +688,6 @@ with tempfile.TemporaryDirectory() as tmp:
     check("two add-ons may not declare the same schema",
           all(any("data.schemas 'shared_x'" in e for e in conflicts.get(d / sid / "addon.json", []))
               for sid in ("one", "two")), str(conflicts))
-with tempfile.TemporaryDirectory() as tmp:
-    (Path(tmp) / "vikunja").mkdir()
-    (Path(tmp) / "vikunja" / "addon.json").write_text(am.canonical(VK))
-    on = {"VIKUNJA_MCP_ENABLED": "1", "VIKUNJA_MCP_TOKEN_RO": "secret-ro", "VIKUNJA_MCP_TOKEN_RW": "secret-rw"}
-    rows = {p: am.mcp_plan(Path(tmp), p, on)[0].split("|") for p in ("api-server", "browser", "other")}
-    check("auth: api-server names the ro token variable",
-          rows["api-server"][11:] == ["VIKUNJA_MCP_TOKEN_RO", "TODOS_KEY", "Authorization", "Bearer"],
-          str(rows["api-server"]))
-    check("auth: browser names the rw token variable", rows["browser"][11] == "VIKUNJA_MCP_TOKEN_RW",
-          str(rows["browser"]))
-    check("auth: a profile without access gets no variable but keeps keyenv",
-          rows["other"][3] == "" and rows["other"][11:13] == ["", "TODOS_KEY"], str(rows["other"]))
-    check("auth: write pins stay off the ro profile",
-          "tasks_create" not in rows["api-server"][9].split(), rows["api-server"][9])
-    check("auth: token values are never printed",
-          not any("secret-" in f for r in rows.values() for f in r), str(rows))
-    # Not canonical, so invalid: the drop-only line still names the key to remove.
-    (Path(tmp) / "vikunja" / "addon.json").write_text(json.dumps(VK))
-    row = am.mcp_plan(Path(tmp), "browser", on)[0].split("|")
-    check("auth: an invalid manifest's drop line carries keyenv",
-          row[2] == "0" and row[11:] == ["", "TODOS_KEY", "", ""], str(row))
 
 # --- hooks.prepare ------------------------------------------------------------
 check("prepare is a hook name", "prepare" in am.HOOK_NAMES)
@@ -1071,7 +1063,9 @@ with tempfile.TemporaryDirectory() as tmp:
               "monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||",
               "caldav-*|CalDAV calendars|0||PASSWORD||60|30|" + " ".join(CD_TOOLS)
               + "|CALDAV_MCP_ENABLED|||||",
-              "crm-*|Twenty CRM|1||||60|30|" + TW_PINS + "|TWENTY_MCP_ENABLED|||||"])
+              "crm-*|Twenty CRM|1||||60|30|" + TW_PINS + "|TWENTY_MCP_ENABLED|||||",
+              "todos-*|Todo lists|0||||60|30|tasks_list tasks_read tasks_create tasks_update "
+              "projects_list projects_create|VIKUNJA_MCP_ENABLED|||||"])
 
 # A broken manifest with mcp.instances still names its prefix, off, so the
 # bootstrap drops its entries.

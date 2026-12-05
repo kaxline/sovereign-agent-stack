@@ -49,13 +49,23 @@ expect "flag off removes managed profile" COMPOSE_PROFILES core
 expect "flag off drops managed entry" COMPOSE_PROFILES_MANAGED ""
 
 # A profile added by hand with its flag at 0 keeps running, with a warning.
-printf 'COMPOSE_PROFILES=core,todo\nVIKUNJA_MCP_ENABLED=0\n' > "${tmp}/.env"
+# The todo profile is gated by VIKUNJA_LOCAL_ENABLED, todo-mcp by VIKUNJA_MCP_ENABLED.
+printf 'COMPOSE_PROFILES=core,todo\nVIKUNJA_LOCAL_ENABLED=0\n' > "${tmp}/.env"
 sync
 expect "hand-added profile with flag off is kept" COMPOSE_PROFILES core,todo
-if grep -q "VIKUNJA_MCP_ENABLED is not 1" "${tmp}/out"; then
+if grep -q "'todo' is in COMPOSE_PROFILES but VIKUNJA_LOCAL_ENABLED is not 1" "${tmp}/out"; then
   echo "ok: hand-added profile with flag off warns"
 else
   echo "FAIL: hand-added profile with flag off warns"
+  fail=1
+fi
+printf 'COMPOSE_PROFILES=core,todo-mcp\nVIKUNJA_MCP_ENABLED=0\n' > "${tmp}/.env"
+sync
+expect "hand-added todo-mcp with flag off is kept" COMPOSE_PROFILES core,todo-mcp
+if grep -q "'todo-mcp' is in COMPOSE_PROFILES but VIKUNJA_MCP_ENABLED is not 1" "${tmp}/out"; then
+  echo "ok: hand-added todo-mcp with flag off warns"
+else
+  echo "FAIL: hand-added todo-mcp with flag off warns"
   fail=1
 fi
 

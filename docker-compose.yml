@@ -745,8 +745,8 @@ services:
       start_period: 20s
 
   # Loopback front for vikunja. Passes everything through and serves
-  # /login-local, which signs the browser in with the account make todo-init
-  # manages (VIKUNJA_USERNAME / VIKUNJA_PASSWORD), so there is no password to
+  # /login-local, which signs the browser in with the account in the login map
+  # todo.sh writes to data/addons/vikunja/proxy/, so there is no password to
   # keep. Anyone who can reach 127.0.0.1:3456 gets in. compose/vikunja-proxy/
   vikunja-proxy:
     profiles: ["todo"]
@@ -756,8 +756,6 @@ services:
     ports:
       - "127.0.0.1:${VIKUNJA_PORT:-3456}:8080"
     environment:
-      - VIKUNJA_USERNAME=${VIKUNJA_USERNAME:-}
-      - VIKUNJA_PASSWORD=${VIKUNJA_PASSWORD:-}
       # Render only these into the template; nginx's own $variables stay.
       - NGINX_ENVSUBST_FILTER=^VIKUNJA_
       # One worker per allowed CPU (the cpus cap below), not one per host core.
@@ -767,6 +765,7 @@ services:
     volumes:
       - ./compose/vikunja-proxy/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./compose/vikunja-proxy/login-local.html:/usr/share/nginx/html/login-local.html:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/vikunja/proxy:/etc/nginx/vikunja:ro
     depends_on:
       vikunja:
         condition: service_healthy
@@ -1601,13 +1600,12 @@ services:
       - SQL_MCP_RW_URL=${SQL_MCP_RW_URL:-http://sql-mcp-rw:8000/sse}
       - SQL_MCP_TIMEOUT=${SQL_MCP_TIMEOUT:-60}
       - SQL_MCP_CONNECT_TIMEOUT=${SQL_MCP_CONNECT_TIMEOUT:-30}
-      # Vikunja MCP (todo profile): read-only token here, read/write on default + browser.
+      # Vikunja MCP (todo-mcp profile): one MCP entry per list store in the add-on's instance store.
       - VIKUNJA_MCP_ENABLED=${VIKUNJA_MCP_ENABLED:-0}
-      - VIKUNJA_MCP_URL=${VIKUNJA_MCP_URL:-http://vikunja:3456/api/v2/mcp}
+      # 0: the bundled instance (main) isn't registered (no vikunja to reach).
+      - VIKUNJA_LOCAL_ENABLED=${VIKUNJA_LOCAL_ENABLED:-0}
       - VIKUNJA_MCP_TIMEOUT=${VIKUNJA_MCP_TIMEOUT:-60}
       - VIKUNJA_MCP_CONNECT_TIMEOUT=${VIKUNJA_MCP_CONNECT_TIMEOUT:-30}
-      - VIKUNJA_MCP_TOKEN_RO=${VIKUNJA_MCP_TOKEN_RO:-}
-      - VIKUNJA_MCP_TOKEN_RW=${VIKUNJA_MCP_TOKEN_RW:-}
       # Mail MCP (mail profile): default + browser only, never api-server.
       - MAIL_MCP_ENABLED=${MAIL_MCP_ENABLED:-0}
       - MAIL_MCP_URL=${MAIL_MCP_URL:-http://mail-mcp:8000/mcp}
@@ -1668,6 +1666,8 @@ services:
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/instances:/bootstrap/addon-data/actual/instances:ro
       # CalDAV accounts: instances/<slug>.json and secrets/<slug>.password.
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/caldav:/bootstrap/addon-data/caldav:ro
+      # Vikunja list stores: instances/<slug>.json and secrets/<slug>.token_ro|token_rw.
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/vikunja:/bootstrap/addon-data/vikunja:ro
       # Built-in add-on manifests and the reader for them (GPT Researcher so far).
       - ./addons:/bootstrap/addons:ro
       - ./scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro
@@ -1905,7 +1905,7 @@ services:
         Short durable facts belong in the memory tool (USER.md / MEMORY.md);
         longer notes belong under /opt/memory.
         Living todos (cross-session task list) live in the todo app when its
-        tools (tasks_list, tasks_create, mcp__todos__*) are available — use
+        tools (tasks_list, tasks_create, mcp__todos_*) are available — use
         those, and call it the user's todo list; otherwise they live at
         /opt/projects/project-todo-list/README.md — read and edit that file.
         Either way, do not use the session-only todo tool for the user's todo
