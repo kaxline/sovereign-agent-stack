@@ -1069,4 +1069,23 @@ grep -qF '{"file":"nocause.json","slug":"nocause","state":"refused","error":"bad
 rm -rf "$INST"
 mv "$tmp/inst-rows" "$INST" 2>/dev/null || mkdir -p "$INST"
 
+# --- Every --json run ends in one done or error line -----------------------------
+for args in "status --json bogus" "prepare --json bogus" "nosuch --json" "api-token --json" "reload-plugins --json" "pre-up --json" "up-hook --json" "open --json" "backup --json" "init --json"; do
+  rc=0
+  # shellcheck disable=SC2086  # the words are the arguments
+  "$vault" $args < /dev/null > "$out" 2> "$tmp/jerr" || rc=$?
+  [ "$rc" = 2 ] || fail "vault.sh $args exits 2 (got $rc)"
+  assert_json_lines "$out" error
+  [ "$(dfield error)" = bad_input ] || fail "vault.sh $args is bad_input"
+done
+
+# --- Human mode: stdout holds only the result ---------------------------------------
+reset_stub
+inst hm '{"mode":"cloud","scope":"folder:Agent","unlock":"manual"}'
+touch "$STUB/broker-running"
+"$vault" lock --slug hm < /dev/null > "$out" 2> "$tmp/jerr" || fail "human lock"
+[ ! -s "$out" ] || fail "human lock printed on stdout: $(cat "$out")"
+grep -q '^\[vault\] hm is locked' "$tmp/jerr" || fail "human lock logs its [vault] line on stderr"
+rm -f "$INST/hm.json"
+
 printf 'OK vault.sh\n'

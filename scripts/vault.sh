@@ -112,6 +112,14 @@ EOF
 WARN_LAST=""
 warn() { WARN_LAST="$1"; return 0; }
 
+# usage_error MESSAGE: a bad_input error line with --json, else the usage text
+# and exit 1.
+usage_error() {
+  [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "$1"
+  usage >&2
+  exit 1
+}
+
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # A regex, not a glob: bash 3.2 bracket ranges follow the locale.
@@ -1053,10 +1061,10 @@ cmd_status() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --json) json=1; shift ;;
-      *) usage >&2; exit 1 ;;
+      *) usage_error "unknown option '${1}'; run vault.sh --help" ;;
     esac
   done
-  [[ "$json" == 1 ]] || { usage >&2; exit 1; }
+  [[ "$json" == 1 ]] || usage_error "status needs --json; run vault.sh --help"
   local up=0
   if broker_running && load_accounts; then
     up=1
@@ -1334,11 +1342,10 @@ cmd_pre_up() {
 # BITWARDEN_ENABLED, so it does not read the flag. Creates what the broker
 # mounts from the add-on's data dir, the API token included.
 cmd_prepare() {
-  case "${1:-}" in
-    "") ;;
-    --json) ;;
-    *) usage >&2; exit 1 ;;
-  esac
+  local a
+  for a in "$@"; do
+    [[ "$a" == --json ]] || usage_error "unknown option '${a}'; run vault.sh --help"
+  done
   broker_dirs
   cmd_api_token
   jl_done ""
@@ -1638,6 +1645,12 @@ for _arg in "$@"; do
   [[ "$_arg" != --json ]] || JL_JSON=1
 done
 
+# Commands that print no done line reject --json.
+case "${1:-}" in
+  init | open | backup | restore | up-hook | pre-up | api-token | reload-plugins | help | -h | --help)
+    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${1} does not take --json; run vault.sh --help" ;;
+esac
+
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;
   add) shift; cmd_add "$@" ;;
@@ -1656,5 +1669,5 @@ case "${1:-}" in
   backup) shift; cmd_backup "$@" ;;
   restore) shift; cmd_restore "$@" ;;
   -h | --help | help) usage ;;
-  *) usage >&2; exit 1 ;;
+  *) usage_error "unknown command '${1:-}'; run vault.sh --help" ;;
 esac

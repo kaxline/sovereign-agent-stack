@@ -439,14 +439,15 @@ running or does not answer for it.
 
 `status` reports `broker_down` per account and exits 0 when the broker is not running. Every
 other command that needs the broker ends with a `broker_down` error and exit 4. Errors use the
-shared names and exit codes in [JSON lines](extending.md#json-lines); `vault.sh` adds these:
+shared names and exit codes in [JSON lines](extending.md#json-lines); `vault.sh` adds these, both
+with exit 4:
 
 | Error | Meaning |
 |---|---|
 | `broker_down` | The broker is not running |
 | `rate_limited` | Bitwarden is limiting sign-ins. The line carries `retryAfter` (whole seconds) when the broker knows it |
 
-Both exit 4.
+An unknown command or option, and `--json` on a command without it, is a `bad_input` error.
 
 `addon.sh connect bitwarden --instance S --json` runs `vault.sh add --json` and `disconnect` runs
 `vault.sh remove --json`. `addon.sh` writes the instance file only after the hook, and the broker
