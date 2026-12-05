@@ -350,4 +350,51 @@ out="$(v320)" || fail "v0.3.20 bare: $out"
 case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.20 bare result: $out" ;; esac
 [ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.20 bare up.sh args: $(cat "${stack}/up.args")"
 
+# --- v0.3.21 -------------------------------------------------------------------
+new_stack v321
+cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+v321() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.20 --to v0.3.21 --json); }
+
+# Actual and both email add-ons on, three of the four Vikunja keys (no
+# password), and an override that still sets a token for the bootstrap.
+printf '%s\n' 'ACTUAL_MCP_ENABLED=1' 'EMAIL_ENABLED=1' 'EMAIL_DRAFTS_ENABLED=yes' \
+  'VIKUNJA_USERNAME=me' 'VIKUNJA_MCP_TOKEN_RO=ro' 'VIKUNJA_MCP_TOKEN_RW=rw' > "${stack}/.env"
+printf 'services:\n  hermes-api-bootstrap:\n    environment:\n      - VIKUNJA_MCP_TOKEN_RO=ro\n' \
+  > "${stack}/docker-compose.override.yml"
+cp "${stack}/.env" "${tmp}/env.before"
+for _ in 1 2; do
+  out="$(v321)" || fail "v0.3.21 hook failed: $out"
+  [ "$(cat "${stack}/up.args")" = "--build actual-mcp-rw --build actual-mcp-ro --build email-indexer --build email-outbox --reload-hermes" ] \
+    || fail "v0.3.21 up.sh args: $(cat "${stack}/up.args")"
+  python3 - "$(printf '%s\n' "$out" | tail -1)" << 'EOF' || fail "v0.3.21 done line: $out"
+import json, sys
+d = json.loads(sys.argv[1])
+assert [n["id"] for n in d["needs_user"]] == ["vikunja-main", "vikunja-env-override"], d
+assert "no VIKUNJA_PASSWORD," in d["needs_user"][0]["message"], d
+assert d["needs_user"][1]["message"].startswith("docker-compose.override.yml sets"), d
+assert len(d["notices"]) == 1 and "mcp__todos_main__" in d["notices"][0]["message"], d
+EOF
+done
+cmp -s "${stack}/.env" "${tmp}/env.before" || fail "v0.3.21 changed .env"
+
+# All four keys: todo.sh migrate can move them, so nothing to ask. Instance main
+# already stored (a second upgrade, keys gone): the same.
+printf '%s\n' 'VIKUNJA_USERNAME=me' 'VIKUNJA_PASSWORD=pw' 'VIKUNJA_MCP_TOKEN_RO=ro' \
+  'VIKUNJA_MCP_TOKEN_RW=rw' > "${stack}/.env"
+rm "${stack}/docker-compose.override.yml"
+out="$(v321)" || fail "v0.3.21 all keys: $out"
+case "$out" in *'"needs_user":[],"notices":[{'*) ;; *) fail "v0.3.21 all keys: $out" ;; esac
+mkdir -p "${stack}/data/addons/vikunja/instances"
+: > "${stack}/data/addons/vikunja/instances/main.json"
+printf 'VIKUNJA_USERNAME=me\n' > "${stack}/.env"
+out="$(v321)" || fail "v0.3.21 main stored: $out"
+case "$out" in *'"needs_user":[],"notices":[{'*) ;; *) fail "v0.3.21 main stored: $out" ;; esac
+
+# No add-ons and no Vikunja: only the Hermes reload.
+rm -r "${stack}/data/addons"
+: > "${stack}/.env"
+out="$(v321)" || fail "v0.3.21 bare: $out"
+case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.21 bare result: $out" ;; esac
+[ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.21 bare up.sh args: $(cat "${stack}/up.args")"
+
 echo "ok upgrade.sh"

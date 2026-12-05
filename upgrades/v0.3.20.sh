@@ -25,20 +25,6 @@ if enabled ACTUAL_MCP_ENABLED; then
   rebuild actual-mcp-ro
 fi
 
-# override_files: the compose files beside docker-compose.yml that this install
-# adds, from .env's COMPOSE_FILE and the default override file.
-override_files() {
-  local list f
-  list="$(env_get COMPOSE_FILE)"
-  local IFS=':'
-  for f in $list; do
-    [[ "$f" == docker-compose.yml || "$f" == ./docker-compose.yml ]] && continue
-    [[ -f "$f" ]] && printf '%s\n' "$f"
-  done
-  [[ -f docker-compose.override.yml ]] && printf '%s\n' docker-compose.override.yml
-  return 0
-}
-
 # Both bootstraps now read their key file at /bootstrap/profile.env. An
 # override that still mounts the old paths, or sets BOOTSTRAP_API_ENV, gives
 # the bootstraps a file nothing reads.

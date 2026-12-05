@@ -33,3 +33,17 @@ hermes_env_files() {
   done
   return 0
 }
+
+# override_files: the compose files beside docker-compose.yml that this install
+# adds, from .env's COMPOSE_FILE and the default override file.
+override_files() {
+  local list f
+  list="$(env_get COMPOSE_FILE)"
+  local IFS=':'
+  for f in $list; do
+    [[ "$f" == docker-compose.yml || "$f" == ./docker-compose.yml ]] && continue
+    [[ -f "$f" ]] && printf '%s\n' "$f"
+  done
+  [[ -f docker-compose.override.yml ]] && printf '%s\n' docker-compose.override.yml
+  return 0
+}
