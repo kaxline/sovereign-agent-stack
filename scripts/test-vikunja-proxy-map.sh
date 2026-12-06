@@ -17,7 +17,12 @@ docker info >/dev/null 2>&1 || skip "the Docker daemon is not running"
 # The image the compose file pins for vikunja-proxy.
 IMAGE="$(sed -n 's/.*VIKUNJA_PROXY_IMAGE:-\([^}]*\)}.*/\1/p' "${ROOT}/docker-compose.yml" | head -1)"
 [ -n "$IMAGE" ] || fail "no vikunja-proxy image in docker-compose.yml"
-docker image inspect "$IMAGE" >/dev/null 2>&1 || skip "$IMAGE is not pulled"
+# Pulled when missing: CI's runners start without it, and run-tests.py --strict
+# fails a skip.
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "pulling ${IMAGE}" >&2
+  docker pull -q "$IMAGE" >/dev/null 2>&1 || skip "$IMAGE is not pulled and docker pull failed"
+fi
 
 tmp="$(mktemp -d)"
 suffix="$$"
