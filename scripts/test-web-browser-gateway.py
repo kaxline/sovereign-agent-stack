@@ -5,7 +5,8 @@ proxy itself inside the image (docs/contracts/browser.md).
 The host part imports compose/web-browser/gateway/rules.py, which is stdlib
 only. The proxy part needs websockets, so it runs inside
 ${IMAGE_PREFIX:-assistant}-web-browser:local against a fake CDP upstream, and
-skips with a line when the image is absent (make web-browser-build).
+skips with a line when the image is absent (make web-browser-build). --image,
+or run-tests.py --strict, makes a missing image a failure.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 sys.path.insert(0, str(ROOT / "compose" / "web-browser"))
 
-from testkit import Checks  # noqa: E402
+from testkit import Checks, soft_skip  # noqa: E402
 
 from gateway import rules  # noqa: E402
 
@@ -234,15 +235,15 @@ def image_name() -> str:
 
 def image_checks(checks: Checks, argv: list[str]) -> None:
     name = image_name()
-    required = "--image" in argv or os.environ.get("WEB_BROWSER_IMAGE_REQUIRED") == "1"
     if "--host-only" in argv:
         return
     if not shutil.which("docker") or subprocess.run(["docker", "image", "inspect", name],
                                                     capture_output=True).returncode != 0:
-        if required:
-            checks.fail(f"image checks: {name} is not built (make web-browser-build)")
+        missing = f"image checks ({name} not present; make web-browser-build)"
+        if "--image" in argv:
+            checks.fail(missing)
         else:
-            print(f"skip image checks ({name} not present; make web-browser-build)")
+            soft_skip(missing, checks.fail)
         return
     out = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none",
                           "--entrypoint", "/usr/bin/python3", name, "-c", IMAGE_DRIVER],

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import client_gateway_testkit as kit  # noqa: E402
-from testkit import Checks  # noqa: E402
+from testkit import Checks, soft_skip  # noqa: E402
 
 
 async def socket_checks(c: Checks) -> None:
@@ -64,12 +64,12 @@ def startup_refusal(c: Checks) -> None:
 
 def compose_checks(c: Checks) -> None:
     if not shutil.which("docker"):
-        print("skip compose checks (no docker)")
+        soft_skip("compose checks (no docker)", c.fail)
         return
     if not (ROOT / ".env").exists():
         # compose interpolates the whole file, which needs .env's required keys.
-        # ci.yml writes a stub .env and runs these; hermes-image.yml has none.
-        print("skip compose checks (no .env)")
+        # ci.yml and hermes-image.yml write a stub .env (scripts/ci-stub-env.sh).
+        soft_skip("compose checks (no .env)", c.fail)
         return
     import compose_config
 

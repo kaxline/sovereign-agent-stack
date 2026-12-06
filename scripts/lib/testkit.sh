@@ -11,6 +11,18 @@ fail() {
   exit 1
 }
 
+# soft_skip MESSAGE: leaves out a check this machine can't run (a missing tool
+# or image) with a `skip: MESSAGE` line, and the test goes on. Under
+# `run-tests.py --strict`, which sets TESTS_STRICT=1, it fails instead, so a
+# CI job can't pass without the check. A skip that is fine even then prints
+# its own line ending in `# strict-ok: REASON` (see scripts/tests.manifest).
+soft_skip() {
+  if [ "${TESTS_STRICT:-}" = 1 ]; then
+    fail "skipped under --strict: $1"
+  fi
+  printf 'skip: %s\n' "$1"
+}
+
 # fn_source FILE NAME: prints the definition of shell function NAME in FILE,
 # from `NAME() {` at the start of a line to the first `}` line. Fails when
 # FILE has no such function.

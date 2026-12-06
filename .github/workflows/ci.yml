@@ -37,9 +37,27 @@ jobs:
           echo "=== core without the N8N_* keys ==="
           grep -v '^N8N_' .env > /tmp/no-n8n.env
           COMPOSE_PROFILES=core docker compose --env-file /tmp/no-n8n.env config -q
+      # Host tools that tests skip checks without (soft_skip in
+      # scripts/lib/testkit.*), which --strict below turns into failures:
+      # node, sqlite3 and git, and cryptography for host python3. The runner
+      # image usually has them; this installs what it lacks.
+      - name: Host tools the tests need
+        run: |
+          set -e
+          node --version
+          git --version
+          missing=""
+          command -v sqlite3 > /dev/null || missing="$missing sqlite3"
+          python3 -c 'import cryptography' 2> /dev/null || missing="$missing python3-cryptography"
+          if [ -n "$missing" ]; then
+            echo "installing:$missing"
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq $missing
+          fi
       # Every test tagged ci in scripts/tests.manifest. Image tests run their
       # host part here; hermes-image.yml runs the image part. --strict: a
-      # test that would skip (no Docker, say) fails the job.
+      # test that would skip (no Docker, say) or leave out one of its checks
+      # (soft_skip) fails the job.
       - name: Tests (scripts/tests.manifest, tag ci)
         run: python3 scripts/run-tests.py --tag ci --host-only --strict --tail 0 -j 4
       - name: actual-mcp unit tests (vitest in the image's build stage)
