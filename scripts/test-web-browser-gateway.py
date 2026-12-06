@@ -3,10 +3,11 @@
 proxy itself inside the image (docs/contracts/browser.md).
 
 The host part imports compose/web-browser/gateway/rules.py, which is stdlib
-only. The proxy part needs websockets, so it runs inside
-${IMAGE_PREFIX:-assistant}-web-browser:local against a fake CDP upstream, and
-skips with a line when the image is absent (make web-browser-build). --image,
-or run-tests.py --strict, makes a missing image a failure.
+only. The proxy part needs websockets, so it runs against a fake CDP upstream
+inside ${IMAGE_PREFIX:-assistant}-web-browser:local, or, when that is not
+built, inside the Dockerfile's gateway stage, which this test builds (about
+150 MB; Docker's cache makes later builds quick). Without Docker it skips
+with a line; --image, or run-tests.py --strict, makes that a failure.
 """
 
 from __future__ import annotations
@@ -233,18 +234,31 @@ def image_name() -> str:
     return f"{os.environ.get('IMAGE_PREFIX') or 'assistant'}-web-browser:local"
 
 
+def gateway_stage(checks: Checks) -> str | None:
+    """Build the Dockerfile's gateway stage and return its tag, or None after a failure."""
+    name = f"{os.environ.get('IMAGE_PREFIX') or 'assistant'}-web-browser-gateway:test"
+    out = subprocess.run(["docker", "build", "-q", "--target", "gateway", "-t", name,
+                          str(ROOT / "compose" / "web-browser")], capture_output=True, text=True)
+    if out.returncode != 0:
+        checks.fail(f"image checks: building the gateway stage failed:\n{out.stdout}{out.stderr}")
+        return None
+    return name
+
+
 def image_checks(checks: Checks, argv: list[str]) -> None:
-    name = image_name()
     if "--host-only" in argv:
         return
-    if not shutil.which("docker") or subprocess.run(["docker", "image", "inspect", name],
-                                                    capture_output=True).returncode != 0:
-        missing = f"image checks ({name} not present; make web-browser-build)"
+    if not shutil.which("docker") or subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
         if "--image" in argv:
-            checks.fail(missing)
+            checks.fail("image checks: Docker is not running")
         else:
-            soft_skip(missing, checks.fail)
+            soft_skip("image checks (Docker is not running)", checks.fail)
         return
+    name = image_name()
+    if subprocess.run(["docker", "image", "inspect", name], capture_output=True).returncode != 0:
+        name = gateway_stage(checks)
+        if name is None:
+            return
     out = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none",
                           "--entrypoint", "/usr/bin/python3", name, "-c", IMAGE_DRIVER],
                          capture_output=True, text=True)
