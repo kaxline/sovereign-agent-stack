@@ -90,7 +90,7 @@ ran=()
 needs_json=""
 notices_json=""
 log="$(mktemp)"
-trap 'rm -f "$log"' EXIT
+jl_on_exit "rm -f '$log'"
 
 for f in ${hooks[@]+"${hooks[@]}"}; do
   v="$(basename "$f" .sh)"

@@ -50,6 +50,7 @@ done
 die() { jl_fail "$1" "" "$2"; }
 
 usage() {
+  [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "usage: scripts/env.sh set KEY VALUE [--json] | unset KEY [--json]"
   printf 'Usage: scripts/env.sh set KEY VALUE [--json] | unset KEY [--json]\n' >&2
   exit 2
 }
@@ -87,7 +88,7 @@ lock() {
   data_root="$(resolve_data_root_path)"
   stack_lock "${data_root}/addons/.lock" || rc=$?
   case "$rc" in
-    0) trap stack_unlock EXIT ;;
+    0) jl_on_exit stack_unlock ;;
     2) jl_fail busy "" "${data_root}/addons/.lock is not a lock symlink; remove it if no change is running" ;;
     *)
       who="$(stack_lock_busy_text)"

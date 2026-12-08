@@ -36,7 +36,15 @@ lock() {
   lockfile="$(resolve_data_root_path)/addons/.lock"
   stack_lock "$lockfile" || rc=$?
   case "$rc" in
-    0) trap stack_unlock EXIT ;;
+    0)
+      # jl_on_exit keeps lib/json-lines.sh's EXIT trap; context-root.sh
+      # doesn't source that lib.
+      if declare -F jl_on_exit > /dev/null; then
+        jl_on_exit stack_unlock
+      else
+        trap stack_unlock EXIT
+      fi
+      ;;
     2) busy "${lockfile} is not a lock symlink; remove it if no change is running" ;;
     *)
       who="$(stack_lock_busy_text)"

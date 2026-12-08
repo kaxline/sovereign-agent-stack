@@ -88,7 +88,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+jl_on_exit "rm -rf '$TMP'"
 LOG="${TMP}/log"
 : > "$LOG"
 

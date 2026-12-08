@@ -308,6 +308,13 @@ out="$(run unset LLM_MODEL --json)" || fail "unset failed: $out"
 grep -q '^LLM_MODEL=' "${stack}/.env" && fail "unset left LLM_MODEL"
 out="$(run unset LLM_MODEL --json)"
 [ "$out" = '{"phase":"done","key":"LLM_MODEL","changed":false}' ] || fail "second unset: $out"
+rc=0
+out="$(run set LLM_MODEL --json 2> /dev/null)" || rc=$?
+[ "$rc" = 2 ] || fail "set without a value exits $rc, want 2"
+case "$out" in
+  '{"phase":"error","error":"bad_input","step":null,"message":"usage: scripts/env.sh set KEY VALUE [--json] | unset KEY [--json]","logTail":[]}') ;;
+  *) fail "set without a value under --json: $out" ;;
+esac
 
 expect_refused() {
   key="$1" reason="$2"

@@ -322,7 +322,7 @@ cmd_create() {
   fi
 
   STOPPED_SERVICES="$(require_stopped)" || exit $?
-  trap restart_stopped EXIT
+  jl_on_exit restart_stopped
 
   local version stamp out total=0 bytes
   version="$(stack_version)"

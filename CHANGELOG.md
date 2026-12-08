@@ -114,12 +114,15 @@ the stack under another app.
   status and line shape are unchanged. `budget.sh` keeps a trailing newline in
   a password it sends to the Actual server; it used to drop it.
 
-- `crm.sh`, `budget.sh`, `todo.sh`, `vault.sh` and `credentials.sh` with
-  `--json`: a run where a command fails before the done or error line (the
+- `--json` runs of `env.sh`, `backup.sh`, `upgrade.sh`, `sessions.sh`,
+  `credentials.sh`, `coding-root.sh`, `budget.sh`, `crm.sh`, `todo.sh` and
+  `vault.sh`: a run where a command fails before the done or error line (the
   `mkdir -p` of `todo.sh prepare`'s files folder or of `budget.sh connect`'s
   secrets folder, say) now ends with one `command_failed` line naming the
   command, where it used to end with no line. The exit status is the failed
-  command's, as before.
+  command's, as before. `env.sh set` or `unset` with the wrong number of
+  arguments now prints a `bad_input` line (exit 2, as before) instead of only
+  the usage text.
 
 ## v0.3.21 — 2026-12-05
 
