@@ -478,7 +478,7 @@ cmd_connect() {
     esac
   done
   [[ -n "$json" ]] || jl_die "connect is addon.sh's hook: todo.sh connect --slug S --json, values on stdin" bad_input
-  valid_slug "$slug" || jl_fail bad_slug "" "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
+  jl_need_slug "$slug"
 
   new_tmpd connect
   local parsed
@@ -593,7 +593,7 @@ cmd_disconnect() {
     esac
   done
   [[ -n "$json" ]] || jl_die "disconnect is addon.sh's hook: todo.sh disconnect --slug S --json" bad_input
-  valid_slug "$slug" || jl_fail bad_slug "" "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
+  jl_need_slug "$slug"
   # Read straight from the file (addon_store writes json.dumps(indent=2)), so
   # an unreadable store can't fail the hook.
   if grep -Eq '"local": *true' "${STORE}/instances/${slug}.json" 2>/dev/null; then
@@ -665,7 +665,7 @@ cmd_key() {
       *) jl_die "unknown option for key ${action}: $1" bad_input ;;
     esac
   done
-  valid_slug "$slug" || jl_die "--slug must use lowercase letters, digits and hyphens" bad_slug
+  jl_need_slug "$slug"
   local args=("$action" --slug "$slug")
   case "$action" in
     create)
@@ -750,14 +750,9 @@ case "$cmd" in
   -h|--help) usage; exit 0 ;;
   "") usage >&2; exit 2 ;;
 esac
-for a in "$@"; do
-  # shellcheck disable=SC2034  # read by lib/json-lines.sh
-  [[ "$a" != --json ]] || JL_JSON=1
-done
-case "$cmd" in
-  open | ensure)
-    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${cmd} does not take --json; run todo.sh --help" ;;
-esac
+jl_scan_json "$@"
+# Commands that print no done line reject --json.
+jl_reject_json todo.sh "$cmd" open ensure
 # Results go to fd 3, the stdout jl_init saved; stray stdout becomes stderr.
 exec 1>&2
 case "$cmd" in

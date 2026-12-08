@@ -293,7 +293,8 @@ def test_forwarder(tmp: Path) -> None:
             sent.append(event)
         return up["ok"]
 
-    f = fw.Forwarder(outbox, "http://hermes:8646/webhooks/messages", SECRET, post=post, log=lambda _: None)
+    logged: list[str] = []
+    f = fw.Forwarder(outbox, "http://hermes:8646/webhooks/messages", SECRET, post=post, log=logged.append)
     counts = f.tick()
     expect(counts["dropped"] == 1 and counts["failed"] == 1 and counts["waiting"] == 3, f"down: {counts}")
     expect(counts["rejected"] == 0, "garbage after a failure waits too")
@@ -301,6 +302,14 @@ def test_forwarder(tmp: Path) -> None:
     counts = f.tick()
     expect(counts["delivered"] == 3 and counts["rejected"] == 1, f"up: {counts}")
     expect([e["id"] for e in sent] == [e["id"] for e in events], "delivered in order")
+    rejected = [json.loads(line) for line in logged if '"rejected"' in line and "type" in line]
+    expect(rejected == [{"forwarder": "rejected", "type": "unknown", "rule": "not json"}],
+           f"a rejected file is logged by rule: {rejected}")
+    bad = dict(events[0], senders=["s"] * 51)
+    mw.write_outbox(outbox, bad)
+    logged.clear()
+    f.tick()
+    expect('"type": "messages.test", "rule": "bad senders"' in "".join(logged), f"rule named: {logged}")
     expect([p.name for p in outbox.iterdir()] == [".triage.json"], "delivered and rejected files are gone")
 
     # End to end: watcher event file -> forwarder -> signed POST.

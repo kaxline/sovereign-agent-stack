@@ -347,7 +347,7 @@ cmd_init() {
     esac
   done
   [[ -n "$json" ]] && json_mode
-  valid_slug "$slug" || jl_die "slug '${slug}' must use lowercase letters, digits and hyphens" bad_slug
+  jl_need_slug "$slug"
   if [[ -n "$json" ]] && ! env_true TWENTY_LOCAL_ENABLED; then
     jl_done "\"message\":\"local instance off\",\"mcp\":[$(registered_mcp_json "$(env_get TWENTY_MCP_ENABLED 0)")]"
     exit 0
@@ -464,7 +464,7 @@ cmd_connect() {
   done
   [[ -n "$json" ]] || jl_die "connect is addon.sh's hook: crm.sh connect --slug S --json, values on stdin" bad_input
   json_mode
-  valid_slug "$slug" || jl_fail bad_slug "" "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
+  jl_need_slug "$slug"
 
   local tmpd
   tmpd="$(umask 077 && mktemp -d)"
@@ -560,7 +560,7 @@ cmd_disconnect() {
   done
   [[ -n "$json" ]] || jl_die "disconnect is addon.sh's hook: crm.sh disconnect --slug S --json (crm.sh remove forgets a workspace)" bad_input
   json_mode
-  valid_slug "$slug" || jl_fail bad_slug "" "slug '${slug}' must use lowercase letters, digits and hyphens, a letter first"
+  jl_need_slug "$slug"
   # Read straight from the file (addon_store writes json.dumps(indent=2)), so
   # an unreadable store can't fail the hook.
   if grep -Eq '"local": *true' "${STORE}/instances/${slug}.json" 2>/dev/null; then
@@ -568,16 +568,6 @@ cmd_disconnect() {
   else
     jl_done "\"account\":$(jl_value "$slug")"
   fi
-}
-
-# JSON string content for values crm.sh sends on: backslash and quote
-# escaped. A control character is left as it is, so the JSON doesn't parse
-# and addon.sh refuses it.
-json_escape() {
-  local v="$1"
-  v="${v//\\/\\\\}"
-  v="${v//\"/\\\"}"
-  printf '%s' "$v"
 }
 
 # add (make crm-add): asks for the keys in a terminal and pipes the
@@ -595,7 +585,7 @@ cmd_add() {
       *) jl_die "unknown option for add: $1" bad_input ;;
     esac
   done
-  valid_slug "$slug" || jl_die "--slug must use lowercase letters, digits and hyphens" bad_slug
+  jl_need_slug "$slug"
   [[ -n "$url" ]] || jl_die "usage: crm.sh add --slug S --url URL [--force]" bad_input
   # Before asking for keys, which addon.sh would refuse to store anyway.
   if stored "$slug" && [[ -z "$force" ]]; then
@@ -621,10 +611,11 @@ cmd_add() {
 
   local local_=false body
   [[ "$url" == "$LOCAL_URL" ]] && local_=true
-  body="{\"url\":\"$(json_escape "$url")\",\"access\":\"$(json_escape "$access")\",\"local\":${local_}"
-  body="${body},\"workspace_url\":\"$(json_escape "${TWENTY_WORKSPACE_URL:-${url}/}")\""
-  [[ -z "$ro" ]] || body="${body},\"key_ro\":\"$(json_escape "$ro")\""
-  [[ -z "$rw" ]] || body="${body},\"key_rw\":\"$(json_escape "$rw")\""
+  # jl_escape leaves a control character in, so addon.sh refuses the JSON.
+  body="{\"url\":\"$(jl_escape "$url")\",\"access\":\"$(jl_escape "$access")\",\"local\":${local_}"
+  body="${body},\"workspace_url\":\"$(jl_escape "${TWENTY_WORKSPACE_URL:-${url}/}")\""
+  [[ -z "$ro" ]] || body="${body},\"key_ro\":\"$(jl_escape "$ro")\""
+  [[ -z "$rw" ]] || body="${body},\"key_rw\":\"$(jl_escape "$rw")\""
   local rc=0
   printf '%s}' "$body" | addon_human crm twenty connect "$slug" ${force:+"$force"} >&2 || rc=$?
   rw=""; ro=""; body=""
@@ -664,7 +655,7 @@ cmd_access() {
       *) jl_die "usage: crm.sh access --slug S read|write" bad_input ;;
     esac
   done
-  valid_slug "$slug" || jl_die "--slug must use lowercase letters, digits and hyphens" bad_slug
+  jl_need_slug "$slug"
   [[ -n "$access" ]] || jl_die "usage: crm.sh access --slug S read|write" bad_input
   stored "$slug" || jl_die "no workspace '${slug}' in ${STORE}" not_found
   load_rows
@@ -710,10 +701,10 @@ cmd_login_link() {
       *) jl_die "unknown option for login-link: $1" bad_input ;;
     esac
   done
-  [[ -z "$slug" ]] || valid_slug "$slug" || jl_die "--slug must use lowercase letters, digits and hyphens" bad_slug
+  [[ -z "$slug" ]] || jl_need_slug "$slug"
   load_rows
   [[ -n "$slug" ]] || slug="$(default_slug)"
-  valid_slug "$slug" || jl_die "--slug must use lowercase letters, digits and hyphens" bad_slug
+  jl_need_slug "$slug"
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init" not_found
   is_local_slug "$slug" || jl_die "'${slug}' isn't on the local instance; sign in on its own Twenty" bad_input
   require_running >&2
@@ -768,11 +759,7 @@ key_finish() {
 # token (create) or "id name" lines (list). A failure is the protocol's error
 # line (docs/crm.md lists the names).
 cmd_key() {
-  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login="" a json=0
-  for a in "$@"; do
-    # shellcheck disable=SC2034  # read by lib/json-lines.sh
-    [[ "$a" != --json ]] || { JL_JSON=1; json=1; }
-  done
+  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login="" json="$JL_JSON"
   [[ $# -eq 0 ]] || shift
   case "$action" in
     create | revoke | list) ;;
@@ -790,7 +777,7 @@ cmd_key() {
     esac
   done
   exec 1>&2
-  valid_slug "$slug" || jl_die "--slug must use lowercase letters, digits and hyphens" bad_slug
+  jl_need_slug "$slug"
   local args=(key "$action" --slug "$slug")
   case "$action" in
     create)
@@ -951,16 +938,9 @@ cmd_ensure() {
   mkdir -p "${dir}/db" "${dir}/storage"
 }
 
-for _a in "$@"; do
-  # shellcheck disable=SC2034  # read by lib/json-lines.sh
-  [[ "$_a" != --json ]] || JL_JSON=1
-done
-
+jl_scan_json "$@"
 # Commands that print no done line reject --json.
-case "${1:-}" in
-  add | remove | access | login-link | open | mode | ensure | grant-admin | help | -h | --help)
-    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${1} does not take --json; run crm.sh --help" ;;
-esac
+jl_reject_json crm.sh "${1:-}" add remove access login-link open mode ensure grant-admin help -h --help
 
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;

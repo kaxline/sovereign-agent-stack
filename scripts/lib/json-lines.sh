@@ -20,6 +20,38 @@ JL_PREFIX="${JL_PREFIX:-}"
 
 jl_init() { exec 3>&1; }
 
+# jl_scan_json ARGS...: JL_JSON=1 when --json is among ARGS. Call it once
+# before dispatch; per-command parsers then accept --json without setting it.
+jl_scan_json() {
+  local a
+  for a in "$@"; do
+    [[ "$a" != --json ]] || JL_JSON=1
+  done
+  return 0
+}
+
+# jl_reject_json SCRIPT CMD NAME...: bad_input in JSON mode when CMD is one of
+# the NAMEs, the commands that print no done line. SCRIPT names the --help to
+# point at.
+jl_reject_json() {
+  local script="$1" cmd="$2" n
+  shift 2
+  [[ "$JL_JSON" == 1 ]] || return 0
+  for n in "$@"; do
+    [[ "$cmd" != "$n" ]] || jl_fail bad_input "" "${cmd} does not take --json; run ${script} --help"
+  done
+  return 0
+}
+
+# jl_need_slug SLUG: bad_slug for the step in JL_STEP unless SLUG passes
+# valid_slug (source lib/env.sh first), with the rule ENV_SLUG_RE holds.
+jl_need_slug() {
+  valid_slug "$1" && return 0
+  local what="--slug"
+  [[ -z "$1" ]] || what="slug '$1'"
+  jl_fail bad_slug "${JL_STEP:-}" "${what} must be a lowercase letter followed by at most 30 of a-z, 0-9 and -"
+}
+
 # _jl_clean TEXT CUT: TEXT with tab as a space, other control characters and
 # invalid UTF-8 dropped, backslash and quote escaped, no surrounding quotes.
 # CUT=1 cuts to 500 bytes first, without leaving half a UTF-8 character.
@@ -44,6 +76,37 @@ jl_value() { printf '"%s"' "$(_jl_clean "$1" 0)"; }
 
 # jl_str_or_null TEXT: jl_str, or null for an empty TEXT.
 jl_str_or_null() { if [[ -n "$1" ]]; then jl_str "$1"; else printf 'null'; fi; }
+
+# jl_escape TEXT: TEXT for inside a JSON string, backslash and quote escaped.
+# Control characters are left as they are, so JSON holding one doesn't parse;
+# crm.sh relies on that for addon.sh to refuse the value.
+jl_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '%s' "$s"
+}
+
+# jl_escape_exact TEXT: TEXT for inside a JSON string with every character
+# kept, for secrets: control characters also become \t, \n, \r or \uXXXX.
+jl_escape_exact() {
+  local s="$1" i c
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  if [[ "$s" == *[[:cntrl:]]* ]]; then
+    for ((i = 1; i < 32; i++)); do
+      # shellcheck disable=SC2059
+      printf -v c "\\$(printf '%03o' "$i")"
+      case "$i" in
+        9) s="${s//"$c"/\\t}" ;;
+        10) s="${s//"$c"/\\n}" ;;
+        13) s="${s//"$c"/\\r}" ;;
+        *) s="${s//"$c"/$(printf '\\u%04x' "$i")}" ;;
+      esac
+    done
+  fi
+  printf '%s' "$s"
+}
 
 # jl_tail FILE: up to 20 last lines of FILE as a JSON array.
 jl_tail() {

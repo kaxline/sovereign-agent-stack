@@ -84,6 +84,29 @@ def rpc(port: int, method: str, params: dict, rid: int) -> dict:
     return {}
 
 
+def wait_health(port: int) -> dict | None:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
+                return json.loads(r.read())
+        except OSError:
+            time.sleep(0.3)
+    return None
+
+
+def run_container(name: str, index_dir: Path, events: Path, env: list[str]) -> int:
+    run = subprocess.run([
+        "docker", "run", "-d", "--rm", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}",
+        "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp",
+        "-v", f"{index_dir}:/data/messages:ro", "-v", f"{events}:/data/messages-events",
+        *[a for e in env for a in ("-e", e)], "-p", "127.0.0.1::8000", IMAGE],
+        capture_output=True, text=True)
+    expect(run.returncode == 0, f"container start: {run.stderr}")
+    return int(subprocess.run(["docker", "port", name, "8000"], capture_output=True, text=True)
+               .stdout.strip().rsplit(":", 1)[1])
+
+
 def main() -> int:
     if shutil.which("docker") is None or subprocess.run(["docker", "info"], capture_output=True).returncode:
         print("SKIP Messages MCP container (needs Docker)")
@@ -109,26 +132,11 @@ def main() -> int:
         server = ThreadingHTTPServer(("127.0.0.1", 0), Hook)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         name = f"msgmcp-test-{os.getpid()}"
-        run = subprocess.run([
-            "docker", "run", "-d", "--rm", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}",
-            "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp",
-            "-v", f"{index_dir}:/data/messages:ro", "-v", f"{events}:/data/messages-events",
-            "-e", f"MESSAGES_WEBHOOK_URL=http://host.docker.internal:{server.server_port}/webhooks/messages",
-            "-e", f"MESSAGES_WEBHOOK_SECRET={SECRET}", "-p", "127.0.0.1::8000", IMAGE],
-            capture_output=True, text=True)
-        expect(run.returncode == 0, f"container start: {run.stderr}")
+        hook_url = f"http://host.docker.internal:{server.server_port}/webhooks/messages"
         try:
-            port = int(subprocess.run(["docker", "port", name, "8000"], capture_output=True, text=True)
-                       .stdout.strip().rsplit(":", 1)[1])
-            deadline = time.monotonic() + 30
-            health = None
-            while time.monotonic() < deadline:
-                try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
-                        health = json.loads(r.read())
-                        break
-                except OSError:
-                    time.sleep(0.3)
+            port = run_container(name, index_dir, events,
+                                 [f"MESSAGES_WEBHOOK_URL={hook_url}", f"MESSAGES_WEBHOOK_SECRET={SECRET}"])
+            health = wait_health(port)
             expect(health and health["index_present"], f"health: {health}")
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/watermark", timeout=5) as r:
@@ -156,6 +164,19 @@ def main() -> int:
             expect(not any(p.suffix == ".tmp" for p in index_dir.iterdir()), "nothing written beside the index")
         finally:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+
+        # Compose always sets the URL; an empty secret turns alerts off and
+        # leaves the read MCP serving.
+        quiet = f"{name}-nosecret"
+        try:
+            port = run_container(quiet, index_dir, events,
+                                 [f"MESSAGES_WEBHOOK_URL={hook_url}", "MESSAGES_WEBHOOK_SECRET="])
+            health = wait_health(port)
+            expect(health and health["index_present"], f"health with no secret: {health}")
+            logs = subprocess.run(["docker", "logs", quiet], capture_output=True, text=True)
+            expect("new-message alerts off" in logs.stdout + logs.stderr, "the empty secret is logged")
+        finally:
+            subprocess.run(["docker", "rm", "-f", quiet], capture_output=True)
             server.shutdown()
     print("ok Messages MCP container")
     return 0
