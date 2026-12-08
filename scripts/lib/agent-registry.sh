@@ -27,6 +27,14 @@ _agent_reg_log() {
   fi
 }
 
+# Return 0 if name is a profile this stack owns, so no agent may take it.
+is_reserved_profile() {
+  case "$1" in
+    browser|api-server|default) return 0 ;;
+  esac
+  return 1
+}
+
 # Registry reads and writes live in agent_registry.py. It refuses to touch a
 # registry it cannot parse, so callers stop (exit 1) instead of dropping the
 # other agents' entries.
