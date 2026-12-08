@@ -32,6 +32,13 @@ image's python3, mounted at /bootstrap/addon_manifest.py.
         have. Invalid manifests are reported on stderr and skipped. For a
         profile whose access is ro, tools and pins leave out the manifest's
         writeTools.
+    addon_manifest.py instances-plan <addons-dir> <data-dir> <profile>
+        For each add-on with an mcp.instances entry, print a line for the
+        add-on and one per instance in its store under <data-dir>, fields
+        separated by "|":
+        name|title|on|url|keyenv|keyfile|timeout|connect|pins|reason|header|scheme|tools|headers|trust
+        The bootstrap registers the instances that are on for <profile>;
+        instances_plan() has the fields. Key values are never printed.
     addon_manifest.py services <addons-dir> <short-id>
         Print the compose name of each of the add-on's services, one per line,
         in manifest order. Exits 1 with a message when the manifest is missing
