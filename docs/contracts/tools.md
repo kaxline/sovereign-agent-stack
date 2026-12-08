@@ -48,8 +48,11 @@ for.
 
 Rules a reader of the plans can rely on, all enforced by `validate`:
 
-- An add-on with `permissions.reads` may not send, may not run in cron, and
-  may not register on `api-server`, the unattended identity.
+- An add-on with `permissions.reads` may not run in cron and may not register
+  on `api-server`, the unattended identity. It may not send either, unless it
+  is a gateway add-on with no `mcp` entry.
+- An add-on whose `uses` lists `postgres` or `neo4j` needs
+  `permissions.exposesToAgent: true`.
 - `mcp.profiles` and `vaultBackend.profiles` map each identity to `ro` or
   `rw`. For an `ro` identity, plans leave out the entry's `writeTools`.
 - A service that mounts `secrets` may not be an MCP service.
