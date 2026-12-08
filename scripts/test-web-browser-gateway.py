@@ -80,10 +80,16 @@ def host_checks(checks: Checks) -> None:
     for method in ("Page.navigate", "Target.createTarget"):
         for url in ("file:///etc/passwd", "FILE:///etc/passwd", "  file:///etc/passwd",
                     "chrome://settings", "chrome-extension://abc/page.html", "devtools://devtools/x",
-                    "chrome-untrusted://x", "view-source:file:///etc/passwd"):
+                    "chrome-untrusted://x", "view-source:file:///etc/passwd",
+                    # The URL parser deletes tab, LF and CR anywhere and strips
+                    # leading C0 controls, so these still open the refused scheme.
+                    "fil\ne:///etc/passwd", "fi\r\nle:///etc/passwd", "chrome:\t//settings",
+                    "view-source:\tfile:///x", "\x01file:///x", "\x00\x1bchrome://settings",
+                    "\x0e view-source:file:///x"):
             checks.expect(verdict(rules.AGENT, method, {"url": url}) == rules.REFUSE,
                           f"{method} to {url!r} is refused")
-        for url in ("https://example.com/login", "http://example.com/", "about:blank", ""):
+        for url in ("https://example.com/login", "http://example.com/", "about:blank", "",
+                    "https://exa\tmple.com/", " https://example.com/\n"):
             checks.expect(verdict(rules.AGENT, method, {"url": url}) == rules.ALLOW,
                           f"{method} to {url!r} passes")
         checks.expect(verdict(rules.AGENT, method, {"url": 7}) == rules.REFUSE,
