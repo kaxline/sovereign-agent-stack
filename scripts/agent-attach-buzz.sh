@@ -32,6 +32,23 @@ is_hex64() {
 source "${ROOT}/scripts/lib/agent-registry.sh"
 require_python3
 
+# Reads a database URL on stdin. "url" prints it without the password,
+# "password" prints the password (percent-decoded), or nothing.
+dburl_part() {
+  python3 -c '
+import sys
+from urllib.parse import urlsplit, urlunsplit, unquote
+u = urlsplit(sys.stdin.read().strip())
+if sys.argv[1] == "password":
+    sys.stdout.write(unquote(u.password or ""))
+    raise SystemExit
+host = u.netloc.rpartition("@")[2]
+user = u.netloc.rpartition("@")[0].partition(":")[0] if "@" in u.netloc else ""
+netloc = (user + "@" if user else "") + host
+print(urlunsplit((u.scheme, netloc, u.path, u.query, u.fragment)))
+' "$1"
+}
+
 resolve_channel_id() {
   local name_or_id="$1"
   local agent_key="$2"
@@ -50,9 +67,14 @@ resolve_channel_id() {
       dburl="$(env_get_file "${buzz_dir}/.env" DATABASE_URL)"
       if [[ -n "$dburl" ]] && command -v psql >/dev/null 2>&1 \
         && [[ "$name_or_id" =~ ^[A-Za-z0-9][A-Za-z0-9_\ -]*$ ]]; then
-        local id
+        local id dbpass
+        # psql gets the URL without its password; PGPASSWORD carries that, so
+        # the password stays out of the process list. libpq does not expand
+        # a URL given in PGDATABASE, so the URL itself stays on argv.
+        dbpass="$(printf '%s' "$dburl" | dburl_part password)"
+        dburl="$(printf '%s' "$dburl" | dburl_part url)"
         id="$(
-          psql "$dburl" -tAc \
+          PGPASSWORD="$dbpass" psql "$dburl" -tAc \
             "SELECT id::text FROM channels WHERE lower(name)=lower('${name_or_id}') AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1;" \
             2>/dev/null | tr -d '[:space:]' || true
         )"
@@ -70,10 +92,8 @@ resolve_channel_id() {
 
   local search_out
   search_out="$(
-    docker compose exec -T \
-      -e "BUZZ_PRIVATE_KEY=${agent_key}" \
-      -e "BUZZ_RELAY_URL=${relay_url}" \
-      hermes buzz channels search --query "$name_or_id" --exact 2>/dev/null || true
+    hermes_buzz "$agent_key" "$relay_url" \
+      channels search --query "$name_or_id" --exact 2>/dev/null || true
   )"
   local id
   id="$(printf '%s' "$search_out" | python3 -c '
@@ -101,9 +121,10 @@ hermes_buzz() {
   # The URL goes in unchanged: a Buzz community is keyed by the URL's host, and
   # compose/hermes/06-buzz-localhost-proxy.sh makes loopback URLs reach the
   # host's relay from inside the container.
-  docker compose exec -T \
-    -e "BUZZ_PRIVATE_KEY=${agent_key}" \
-    -e "BUZZ_RELAY_URL=${relay_url}" \
+  # Values go through the environment and -e names them, so the key stays
+  # out of the host process list.
+  BUZZ_PRIVATE_KEY="$agent_key" BUZZ_RELAY_URL="$relay_url" \
+    docker compose exec -T -e BUZZ_PRIVATE_KEY -e BUZZ_RELAY_URL \
     hermes buzz "$@"
 }
 
