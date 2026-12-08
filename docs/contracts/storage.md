@@ -121,9 +121,6 @@ a dump and restore.
 Neo4j runs with conservative memory settings (heap 512 MB to 1 GB, page cache 512 MB) and
 publishes 7474 and 7687 on loopback (`NEO4J_HTTP_HOST_PORT`, `NEO4J_BOLT_HOST_PORT`).
 
-The deprecated `postgres` service (profile `n8n-postgres-legacy`, volume `postgres_storage`) is
-not part of storage: n8n never read it, and no profile starts it.
-
 ### Backups
 
 `make db-backup` (`scripts/db.sh backup`) writes `<DB_BACKUP_DIR>/<db>-<timestamp>.dump` at mode

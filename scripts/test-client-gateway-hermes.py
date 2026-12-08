@@ -5,7 +5,8 @@ source filter, ignored cwd and cursor, and 200-row cap; load with replay (to the
 delete, and no session held after a failed load or a close), prompt turns
 and their stream mapping, queued prompts, cancel (of the running turn and of a
 queued one that would ask for approval), approvals, clarify, the error table, a live call that times
-out (reason runtime_timeout), wrong-typed nested params (invalid_params), a reaped runtime id, an upstream drop mid-turn
+out (reason runtime_timeout), a prompt.submit cancelled or timed out before
+its answer (reconciled with session.resume), wrong-typed nested params (invalid_params), a reaped runtime id, an upstream drop mid-turn
 (reason runtime_restarted), and no prompt text in the gateway's logs. Every frame validates against the ACP schema. Runs inside the
 pinned Hermes image against scripts/lib/fake_tui_gateway.py."""
 
@@ -378,6 +379,43 @@ async def checks(c: Checks) -> None:
         r = await prompt(a, sid, "hi")
         c.expect(r["stopReason"] == "end_turn" and text_of(a, sid, "agent_message_chunk") == "Hello world",
                  f"next prompt after a queued cancel: {r} {text_of(a, sid, 'agent_message_chunk')!r}")
+
+        # prompt.submit cancelled before Hermes answers it, though Hermes already
+        # runs the prompt: the gateway resumes to find out, keeps the turn for its
+        # message.complete and interrupts it, so the next prompt gets its own reply.
+        fake.delayed["prompt.submit"] = 1.0
+        interrupts = fake.methods().count("session.interrupt")
+        resumes = fake.methods().count("session.resume")
+        lrid, lost = a.start_request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "hang"}]})
+        await asyncio.sleep(0.3)
+        await a.notify("$/cancel_request", {"requestId": lrid})
+        try:
+            await asyncio.wait_for(lost, 5)
+            c.fail("$/cancel_request during prompt.submit: answered without an error")
+        except Exception as exc:  # noqa: BLE001
+            c.expect(getattr(exc, "code", None) == -32800, f"cancel during prompt.submit gives -32800: {exc}")
+        fake.delayed.clear()
+        a.updates.clear()
+        r = await prompt(a, sid, "hi")
+        c.expect(r["stopReason"] == "end_turn" and text_of(a, sid, "agent_message_chunk") == "Hello world",
+                 f"next prompt after a cancelled submit: {r} {text_of(a, sid, 'agent_message_chunk')!r}")
+        c.expect(fake.methods().count("session.resume") == resumes + 1, "reconciled with one session.resume")
+        c.expect(fake.methods().count("session.interrupt") == interrupts + 1, "the prompt Hermes held was interrupted")
+
+        # prompt.submit times out and Hermes never read it: the turn is dropped,
+        # nothing is interrupted, and the next prompt runs.
+        fake.silent.add("prompt.submit")
+        backend.call_timeout = 0.5
+        await expect_error(c, prompt(a, sid, "hi"), -32603, "runtime_timeout", "prompt.submit timeout")
+        fake.silent.clear()
+        backend.call_timeout = HermesBackend.call_timeout
+        interrupts = fake.methods().count("session.interrupt")
+        a.updates.clear()
+        r = await prompt(a, sid, "hi")
+        c.expect(r["stopReason"] == "end_turn" and text_of(a, sid, "agent_message_chunk") == "Hello world",
+                 f"next prompt after a timed-out submit: {r} {text_of(a, sid, 'agent_message_chunk')!r}")
+        c.expect(fake.methods().count("session.interrupt") == interrupts, "nothing interrupted for a prompt Hermes never read")
+        c.expect(not backend._sessions[("default", sid)].turns, "no turn left held")
 
         # A watcher that disconnects during a permission request doesn't stop the
         # other watcher from answering it.

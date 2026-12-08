@@ -320,15 +320,16 @@ t "sync-profiles adds crm with the local instance on" has_line '^COMPOSE_PROFILE
 settings="${store}/config/settings.env"
 t "no local setting stored yet" lacks_line '^ADDON_TWENTY_LOCAL=' "$settings" 2> /dev/null
 cli_plan() {
-  python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "${root}/addons" --data-root "$data" "$@" > "${tmp}/plan.json"
+  python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "${root}/addons" --data-root "$data" "$@" > "${tmp}/plan.txt"
 }
 cli_plan plan-disable twenty --flags '{"TWENTY_MCP_ENABLED":"1","TWENTY_LOCAL_ENABLED":"1"}'
-t "plan-disable zeroes TWENTY_LOCAL_ENABLED" json_file "${tmp}/plan.json" 'v["flags"]["TWENTY_LOCAL_ENABLED"] == "0"'
+t "plan-disable zeroes TWENTY_LOCAL_ENABLED" has_line '^flag TWENTY_LOCAL_ENABLED 0$' "${tmp}/plan.txt"
 t "plan-disable stores local=true" has_line '^ADDON_TWENTY_LOCAL=1$' "$settings"
 cli_plan plan-enable twenty
-t "plan-enable after it sets TWENTY_LOCAL_ENABLED=1" json_file "${tmp}/plan.json" 'v["flags"].get("TWENTY_LOCAL_ENABLED") == "1"'
+t "plan-enable after it sets TWENTY_LOCAL_ENABLED=1" has_line '^flag TWENTY_LOCAL_ENABLED 1$' "${tmp}/plan.txt"
 t "plan-enable lists the four local services under stop" \
-  json_file "${tmp}/plan.json" 'sorted(v["stop"]) == sorted(f"twenty-{s}@TWENTY_LOCAL_ENABLED" for s in ("server", "worker", "db", "redis"))'
+  test "$(sed -n 's/^stop //p' "${tmp}/plan.txt" | sort | tr '\n' ' ')" = \
+  "twenty-db@TWENTY_LOCAL_ENABLED twenty-redis@TWENTY_LOCAL_ENABLED twenty-server@TWENTY_LOCAL_ENABLED twenty-worker@TWENTY_LOCAL_ENABLED "
 
 # configure {"local": false} on the enabled add-on stores the setting and
 # writes the flag; enable then resyncs COMPOSE_PROFILES, stops the local

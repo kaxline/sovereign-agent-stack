@@ -78,13 +78,13 @@ logged() { grep -qF -- "$1" "$STUB_LOG"; }
 
 plan="$(python3 scripts/lib/addon_cli.py --addons-dir addons --data-root data plan-enable signal)"
 case "$plan" in
-  *'"sync":"scripts/sync-signal-profile.sh"'*) ok "plan-enable carries gateway.sync" ;;
+  *'sync scripts/sync-signal-profile.sh'*) ok "plan-enable carries gateway.sync" ;;
   *) bad "plan-enable carries gateway.sync: $plan" ;;
 esac
 plan="$(python3 scripts/lib/addon_cli.py --addons-dir addons --data-root data plan-enable gptr)"
 case "$plan" in
-  *'"sync":""'*) ok "an add-on without a gateway plans an empty sync" ;;
-  *) bad "an add-on without a gateway plans an empty sync: $plan" ;;
+  *sync*) bad "an add-on without a gateway plans no sync: $plan" ;;
+  *) ok "an add-on without a gateway plans no sync" ;;
 esac
 
 # --- Signal ------------------------------------------------------------------

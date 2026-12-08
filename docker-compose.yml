@@ -1151,30 +1151,6 @@ services:
       start_period: 40s
 
   # ----------------------------------------------------------------------
-  # postgres — deprecated. n8n never read it: n8n has always stored its data
-  # in SQLite on n8n_storage. No profile starts it. It stays defined so
-  # downstream overlays that override it still parse, and so the old
-  # postgres_storage data can be inspected with --profile n8n-postgres-legacy.
-  # Will be removed in a later release. docs/n8n.md#upgrading-an-existing-install
-  # ----------------------------------------------------------------------
-  postgres:
-    profiles: ["n8n-postgres-legacy"]
-    container_name: ${CONTAINER_PREFIX:-}n8n-postgres
-    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
-    restart: unless-stopped
-    environment:
-      - POSTGRES_USER
-      - POSTGRES_PASSWORD
-      - POSTGRES_DB
-    volumes:
-      - postgres_storage:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -h localhost -U ${POSTGRES_USER:-n8n} -d ${POSTGRES_DB:-n8n}']
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # ----------------------------------------------------------------------
   # postgres-db — shared Postgres for integrations and the agent
   # Profile: db (plus any integration profile added to x-db-profiles)
   # One database (DB_NAME, default assistant), one schema per owner:
@@ -2686,7 +2662,6 @@ secrets:
 volumes:
   neo4j_data:
   neo4j_logs:
-  postgres_storage:
   n8n_storage:
   opencode_config:
   opencode_data:

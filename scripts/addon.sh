@@ -177,26 +177,60 @@ cli() {
     --addons-dir "$ADDONS" --data-root "$DATA_ROOT" "$@"
 }
 
-# json_list KEY JSON: the items of a flat string list, one per line. addon_cli
-# prints compact JSON and checks that names hold no quote, comma or bracket.
-json_list() {
-  printf '%s' "$2" | sed -n "s/.*\"$1\":\[\([^]]*\)\].*/\1/p" | tr ',' '\n' | tr -d '"' | sed '/^$/d'
-}
-
-# json_flags JSON: "FLAG VALUE" per line from {"flags":{"FLAG":"1",...}}.
+# json_flags JSON: "FLAG VALUE" per line from configure's {"flags":{"FLAG":"1",...}}.
 json_flags() {
   printf '%s' "$1" | sed -n 's/.*"flags":{\([^}]*\)}.*/\1/p' | tr ',' '\n' \
     | sed -n 's/^"\([A-Z][A-Z0-9_]*\)":"\([01]\)"$/\1 \2/p'
 }
 
+# write_flags LINES: writes each "FLAG VALUE" line to .env.
 write_flags() {
   local flag value
   while read -r flag value; do
     [[ -n "$flag" ]] || continue
     upsert_env .env "$flag" "$value"
   done <<EOF_FLAGS
-$(json_flags "$1")
+$1
 EOF_FLAGS
+}
+
+# The plan plan-enable or plan-disable printed, as read_plan PLAN leaves it.
+# PLAN_FLAGS holds "FLAG VALUE" lines; every other list holds one item per
+# line, NAME or NAME@FLAG as addon_cli.py prints it.
+PLAN_BUILTIN=""
+PLAN_FLAGS=""
+PLAN_SERVICES=""
+PLAN_ONESHOTS=""
+PLAN_STOP=""
+PLAN_MOUNTS=""
+PLAN_HERMES_USER=""
+PLAN_GENERATE=""
+PLAN_MCP=""
+PLAN_USES=""
+PLAN_SYNC=""
+read_plan() {
+  local key value flag_value
+  PLAN_BUILTIN="" PLAN_FLAGS="" PLAN_SERVICES="" PLAN_ONESHOTS="" PLAN_STOP=""
+  PLAN_MOUNTS="" PLAN_HERMES_USER="" PLAN_GENERATE="" PLAN_MCP="" PLAN_USES="" PLAN_SYNC=""
+  while read -r key value flag_value; do
+    case "$key" in
+      "") ;;
+      builtin) PLAN_BUILTIN="$value" ;;
+      flag) PLAN_FLAGS+="${value} ${flag_value}"$'\n' ;;
+      service) PLAN_SERVICES+="${value}"$'\n' ;;
+      oneshot) PLAN_ONESHOTS+="${value}"$'\n' ;;
+      stop) PLAN_STOP+="${value}"$'\n' ;;
+      mount) PLAN_MOUNTS+="${value}"$'\n' ;;
+      hermes-user) PLAN_HERMES_USER+="${value}"$'\n' ;;
+      generate) PLAN_GENERATE+="${value}"$'\n' ;;
+      mcp) PLAN_MCP+="${value}"$'\n' ;;
+      uses) PLAN_USES+="${value}"$'\n' ;;
+      sync) PLAN_SYNC="$value" ;;
+      *) ev_fail command_failed flags "addon_cli.py printed an unknown plan line: ${key}" "" ;;
+    esac
+  done <<EOF_PLAN
+$1
+EOF_PLAN
 }
 
 # .env flags as {"NAME":"1"|"0"} for every line whose value is a bool word.
@@ -339,23 +373,16 @@ on_exit() {
   fi
 }
 
-# plan_sync PLAN: the plan's gateway.sync script, or nothing.
-plan_sync() {
-  printf '%s' "$1" | sed -n 's/.*"sync":"\(scripts\/[a-z0-9-]*\.sh\)".*/\1/p'
-}
-
-# apply_flags PLAN: writes the plan's flags to .env, runs a gateway add-on's
-# sync script (which reads them from .env) and syncs COMPOSE_PROFILES.
+# apply_flags: writes the plan's flags to .env, runs a gateway add-on's sync
+# script (which reads them from .env) and syncs COMPOSE_PROFILES.
 apply_flags() {
-  local sync
-  write_flags "$1"
-  sync="$(plan_sync "$1")"
+  write_flags "$PLAN_FLAGS"
   # Explicit returns: run_step calls this from an || list, where set -e is off.
-  [[ -z "$sync" ]] || "${ROOT}/${sync}" || return 1
+  [[ -z "$PLAN_SYNC" ]] || "${ROOT}/${PLAN_SYNC}" || return 1
   "${ROOT}/scripts/sync-profiles.sh"
 }
 
-# generate_secrets PLAN: writes each of the manifest's `generate` secrets to
+# generate_secrets: writes each of the manifest's `generate` secrets to
 # .env when its value is empty or a placeholder, as setup.sh does, and skips
 # one whose _FILE form is set. A set value is never replaced. Not rolled back:
 # a failed enable may already have started a service with the value.
@@ -374,17 +401,17 @@ generate_secrets() {
     upsert_env .env "$key" "$value" || return 1
     echo "Set $key"
   done <<EOF_GENERATE
-$(json_list generate "$1")
+$PLAN_GENERATE
 EOF_GENERATE
 }
 
-# enable_env PLAN: the generated secrets, then the flags (step flags).
+# enable_env: the generated secrets, then the flags (step flags).
 enable_env() {
-  generate_secrets "$1" || return 1
-  apply_flags "$1"
+  generate_secrets || return 1
+  apply_flags
 }
 
-# Rollback for enable. rollback_record PLAN saves each plan flag's .env line
+# Rollback for enable. rollback_record saves each plan flag's .env line
 # (or that it had none) and arms rollback; EV_ON_FAIL runs it on any failure,
 # including SIGINT and SIGTERM.
 ROLLBACK_FLAGS=""
@@ -392,7 +419,7 @@ ROLLBACK_STOP=0
 ROLLBACK_SERVICES=""
 ROLLBACK_SYNC=""
 rollback_record() {
-  local plan="$1" flag value line builtin
+  local flag value line
   ROLLBACK_FLAGS=""
   while read -r flag value; do
     [[ -n "$flag" ]] || continue
@@ -402,13 +429,12 @@ rollback_record() {
       ROLLBACK_FLAGS="${ROLLBACK_FLAGS}${flag} 0"$'\n'
     fi
   done <<EOF_FLAGS
-$(json_flags "$plan")
+$PLAN_FLAGS
 EOF_FLAGS
-  builtin="$(printf '%s' "$plan" | sed -n 's/.*"builtin":"\([A-Z][A-Z0-9_]*\)".*/\1/p')"
   ROLLBACK_STOP=0
-  truthy "$(env_get "$builtin")" || ROLLBACK_STOP=1
-  ROLLBACK_SERVICES="$(json_list services "$plan" | sed 's/@.*//')"$'\n'"$(json_list oneshots "$plan" | sed 's/@.*//')"
-  ROLLBACK_SYNC="$(plan_sync "$plan")"
+  truthy "$(env_get "$PLAN_BUILTIN")" || ROLLBACK_STOP=1
+  ROLLBACK_SERVICES="${PLAN_SERVICES}${PLAN_ONESHOTS}"
+  ROLLBACK_SYNC="$PLAN_SYNC"
   EV_ON_FAIL=rollback
 }
 
@@ -439,7 +465,7 @@ EOF_FLAGS
   "${ROOT}/scripts/sync-profiles.sh" || true
   if [[ "$ROLLBACK_STOP" == 1 ]]; then
     while IFS= read -r flag; do
-      [[ -n "$flag" ]] && services+=("$flag")
+      [[ -n "$flag" ]] && services+=("${flag%%@*}")
     done <<EOF_SERVICES
 $ROLLBACK_SERVICES
 EOF_SERVICES
@@ -448,11 +474,15 @@ EOF_SERVICES
   return 0
 }
 
-# gate_on PLAN GATE: the gate's value after the plan's flags are written.
+# gate_on GATE: the gate's value after the plan's flags are written.
 gate_on() {
-  local v
-  v="$(printf '%s' "$1" | sed -n "s/.*\"$2\":\"\([01]\)\".*/\1/p")"
-  [[ -n "$v" ]] || v="$(env_get "$2")"
+  local flag value v=""
+  while read -r flag value; do
+    [[ "$flag" == "$1" ]] && v="$value"
+  done <<EOF_FLAGS
+$PLAN_FLAGS
+EOF_FLAGS
+  [[ -n "$v" ]] || v="$(env_get "$1")"
   truthy "$v"
 }
 
@@ -688,7 +718,7 @@ cmd_configure() {
     out="$(cli configure "$sid" --flags "$flags")" || rc=$?
   fi
   [[ "$rc" == 0 ]] || exit "$rc"
-  write_flags "$out"
+  write_flags "$(json_flags "$out")"
 }
 
 # start_failed SERVICES...: after `up -d --wait` fails, finds the container
@@ -709,34 +739,34 @@ start_failed() {
   ev_fail compose_failed start "docker compose up failed for: $*" "$up_log"
 }
 
-# gated_names PLAN KEY [off]: the compose names under KEY ("services",
-# "oneshots", "mcp" or "stop") whose gate is on or that have no gate, one per
-# line. With "off", the names whose gate is off.
+# gated_names LIST [off]: the names in LIST (a plan list such as
+# PLAN_SERVICES) whose gate is on or that have no gate, one per line. With
+# "off", the names whose gate is off.
 gated_names() {
   local entry gate
   while IFS= read -r entry; do
     [[ -n "$entry" ]] || continue
     gate=""
     [[ "$entry" == *@* ]] && gate="${entry#*@}"
-    if [[ "${3:-}" == off ]]; then
-      if [[ -n "$gate" ]] && ! gate_on "$1" "$gate"; then
+    if [[ "${2:-}" == off ]]; then
+      if [[ -n "$gate" ]] && ! gate_on "$gate"; then
         printf '%s\n' "${entry%%@*}"
       fi
-    elif [[ -z "$gate" ]] || gate_on "$1" "$gate"; then
+    elif [[ -z "$gate" ]] || gate_on "$gate"; then
       printf '%s\n' "${entry%%@*}"
     fi
   done <<EOF_ENTRIES
-$(json_list "$2" "$1")
+$1
 EOF_ENTRIES
 }
 
-# check_hermes_user PLAN: on Linux, the services that mount add-on directories
-# (plan "mounts") or run as HERMES_UID (plan "hermesUser", from their compose
+# check_hermes_user: on Linux, the services that mount add-on directories
+# (PLAN_MOUNTS) or run as HERMES_UID (PLAN_HERMES_USER, from their compose
 # user:) share files with the caller, so HERMES_UID:HERMES_GID must be the
 # caller's ids or those files are unreadable. Runs before any flag is written.
 check_hermes_user() {
   local kind flag want have
-  [[ -n "$(json_list mounts "$1")$(json_list hermesUser "$1")" ]] || return 0
+  [[ -n "${PLAN_MOUNTS}${PLAN_HERMES_USER}" ]] || return 0
   [[ "$(uname -s)" == Linux ]] || return 0
   for kind in UID GID; do
     flag=-u
@@ -749,7 +779,7 @@ check_hermes_user() {
 }
 
 cmd_enable() {
-  local sid="${1:-}" plan name mcp reinit=()
+  local sid="${1:-}" name mcp reinit=()
   [[ -n "$sid" ]] || usage_error "enable takes one short id"
   shift
   while [[ $# -gt 0 ]]; do
@@ -760,26 +790,26 @@ cmd_enable() {
   done
   addon_lock
   cli_checked flags plan-enable "$sid"
-  plan="$CLI_OUT"
-  check_hermes_user "$plan"
+  read_plan "$CLI_OUT"
+  check_hermes_user
   local services=() oneshots=() stops=() list
-  list="$(gated_names "$plan" services)"
+  list="$(gated_names "$PLAN_SERVICES")"
   [[ -z "$list" ]] || while IFS= read -r name; do services+=("$name"); done <<EOF_SERVICES
 $list
 EOF_SERVICES
-  list="$(gated_names "$plan" oneshots)"
+  list="$(gated_names "$PLAN_ONESHOTS")"
   [[ -z "$list" ]] || while IFS= read -r name; do oneshots+=("$name"); done <<EOF_ONESHOTS
 $list
 EOF_ONESHOTS
-  list="$(gated_names "$plan" stop off)"
+  list="$(gated_names "$PLAN_STOP" off)"
   [[ -z "$list" ]] || while IFS= read -r name; do stops+=("$name"); done <<EOF_STOPS
 $list
 EOF_STOPS
   pull_images ${services[@]+"${services[@]}"} ${oneshots[@]+"${oneshots[@]}"}
-  rollback_record "$plan"
+  rollback_record
   # Before the flags: a failed prepare leaves the add-on as it was.
   run_hook prepare "$sid" prepare
-  run_step flags "" enable_env "$plan" \
+  run_step flags "" enable_env \
     || ev_fail command_failed flags "writing the generated secrets or the flags, or syncing COMPOSE_PROFILES, failed" "$EV_LAST_LOG"
   # One-shots run to completion first: a service may depend on one.
   local rc
@@ -811,11 +841,11 @@ EOF_STOPS
   reload_step
   EV_ON_FAIL=""
   # The manifest's gated names, then the init hook's, each once.
-  mcp="$({ gated_names "$plan" mcp; printf '%s\n' "$HOOK_MCP" | tr ',' '\n'; } | awk 'NF && !seen[$0]++' | paste -sd, -)"
+  mcp="$({ gated_names "$PLAN_MCP"; printf '%s\n' "$HOOK_MCP" | tr ',' '\n'; } | awk 'NF && !seen[$0]++' | paste -sd, -)"
   ev_done "$sid" enable "" "$mcp" "$HOOK_ACCOUNT" "$HOOK_MESSAGE" "$HOOK_RESULT"
 }
 
-# stop_unused_uses PLAN: stops each compose service the manifest's `uses` maps
+# stop_unused_uses: stops each compose service the manifest's `uses` maps
 # to (step stop, with that target) unless `docker compose config --services`,
 # which applies the active profiles, still lists it. A service no profile gates
 # is always listed, so it is never stopped.
@@ -824,7 +854,7 @@ stop_unused_uses() {
   while IFS= read -r name; do
     [[ -n "$name" ]] && names+=("$name")
   done <<EOF_USES
-$(json_list uses "$1")
+$PLAN_USES
 EOF_USES
   [[ ${#names[@]} -gt 0 ]] || return 0
   cfg_log="$(ev_log config)"
@@ -839,7 +869,7 @@ EOF_USES
 }
 
 cmd_disable() {
-  local sid="${1:-}" purge=0 plan line
+  local sid="${1:-}" purge=0 line
   [[ -n "$sid" ]] || usage_error "disable needs a short id"
   shift
   case "${1:-}" in
@@ -850,20 +880,20 @@ cmd_disable() {
   [[ $# -eq 0 ]] || usage_error "disable: too many arguments"
   addon_lock
   cli_checked flags plan-disable "$sid" --flags "$(env_flags_json)"
-  plan="$CLI_OUT"
-  run_step flags "" apply_flags "$plan" \
+  read_plan "$CLI_OUT"
+  run_step flags "" apply_flags \
     || ev_fail command_failed flags "writing the flags or syncing COMPOSE_PROFILES failed" "$EV_LAST_LOG"
   local services=()
   while IFS= read -r line; do
     [[ -n "$line" ]] && services+=("$line")
   done <<EOF_SERVICES
-$(json_list services "$plan")
+$PLAN_SERVICES
 EOF_SERVICES
   if [[ ${#services[@]} -gt 0 ]]; then
     run_step stop "" docker compose stop "${services[@]}" \
       || ev_fail compose_failed stop "docker compose stop failed for: ${services[*]}" "$EV_LAST_LOG"
   fi
-  stop_unused_uses "$plan"
+  stop_unused_uses
   reload_step
   [[ "$purge" == 1 ]] && remove_data "$sid"
   ev_done "$sid" disable "" ""
@@ -1031,7 +1061,7 @@ connect_endpoint() {
   fi
   CLI_IN="$STAGED" cli_step register connect-endpoint "$sid" "$slug" --endpoint "$INSTANCE_ENDPOINT" \
     ${replace_args[@]+"${replace_args[@]}"}
-  case "$CLI_OUT" in *'"replaced":true'*) replace=1 ;; esac
+  [[ "$CLI_OUT" != replaced ]] || replace=1
   reload_step
   ev_done "$sid" connect "" "" "" "" "" "$replace"
 }

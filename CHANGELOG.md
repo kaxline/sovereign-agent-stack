@@ -8,7 +8,46 @@ the stack under another app.
 
 ## Unreleased
 
+### Breaking
+
+- The deprecated n8n `postgres` service, its `n8n-postgres-legacy` profile
+  and its `postgres_storage` volume are gone, along with the `POSTGRES_USER`,
+  `POSTGRES_PASSWORD`, `POSTGRES_DB` and `POSTGRES_IMAGE` keys in
+  `.env.example`; `setup.sh` no longer generates `POSTGRES_PASSWORD`. n8n has
+  always run on SQLite, so nothing read them. Leftover keys in an existing
+  `.env` are ignored. An overlay that still overrides `postgres` now defines
+  an incomplete service and fails `docker compose config`: drop the override.
+  `COMPOSE_PROFILES` that still names `n8n-postgres-legacy` starts nothing
+  for it. This replaces the old
+  `docker compose --profile n8n-postgres-legacy rm -sf postgres` step: if the
+  container or the volume is still there, remove them with Docker, adding
+  your `CONTAINER_PREFIX` to the container name and using your
+  `COMPOSE_PROJECT_NAME` (default `assistant`) in the volume name:
+
+  ```bash
+  docker rm -f n8n-postgres
+  docker volume rm assistant_postgres_storage
+  ```
+
 ### Changes
+
+- The Messages watcher no longer runs at full CPU while it backs off after a
+  failed sync (for example before Full Disk Access is granted); it waits out
+  the 60 seconds. The indexer updates chats in place, so the MCP no longer
+  misses chats while a large pass is part way through.
+
+- `messages.new` events now fit the forwarder's limits instead of being
+  deleted by it. An unnamed chat's title lists participants up to 200
+  characters and ends `and N more`; sender names are cut to 200 characters;
+  `senders` keeps the first 50 and `message_ids` the newest 1,000, while
+  `count` keeps the true number (capped at 10,000). Events under the limits
+  are unchanged. The forwarder logs each file it rejects with the event type
+  and the rule that failed, without message content.
+
+- messages-mcp starts without the forwarder when `MESSAGES_WEBHOOK_URL` is set
+  and the webhook secret is empty, logging `webhook secret empty: new-message
+  alerts off`. It used to exit, and compose restarted it in a loop with no
+  read MCP. A secret shorter than 16 bytes still stops it.
 
 - llm-proxy: SIGHUP and `POST /admin/reload` no longer count as a push for a
   route that reads its key from a `*_FILE`. A route in `LLM_PROXY_AWAIT_PUSH`
@@ -46,6 +85,16 @@ the stack under another app.
   and a client that appends updates to its transcript showed it twice. The
   loading connection's replay is unchanged, and live updates still reach every
   watcher.
+
+- Client gateway: when a `session/prompt` is cancelled with `$/cancel_request`,
+  or its `prompt.submit` to Hermes times out (`runtime_timeout`), before Hermes
+  answers the submit, the gateway asks Hermes with `session.resume` whether it
+  holds the prompt. If Hermes is running it, it is interrupted and its updates
+  are dropped; otherwise it is forgotten. The next `session/prompt` on the
+  session waits for that answer. Before, the gateway always forgot the prompt,
+  so a prompt Hermes did run streamed its updates to watchers and its
+  completion ended the next prompt in its place. The cancelled or timed-out
+  request gets the same error as before.
 
 - `install-buzz-cli.sh` (`make buzz-cli-install`) checks the Buzz Desktop
   `.deb` against a SHA-256 table in the script and stops on a mismatch. A
