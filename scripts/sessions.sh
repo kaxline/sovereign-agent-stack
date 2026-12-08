@@ -132,7 +132,7 @@ cmd_export() {
   mkdir -p "$DEST" || fail command_failed "cannot create ${DEST}"
   chmod 700 "$DEST"
 
-  local name entries="" total_s=0 total_m=0 summary s m ids found=0
+  local name entries="" total_s=0 total_m=0 summary s m entry found=0
   while IFS= read -r name; do
     if [[ -z "$name" ]] || ! selected "$name"; then continue; fi
     found=$((found + 1))
@@ -141,15 +141,11 @@ cmd_export() {
     ( umask 077; hermes_py export "$name" < /dev/null > "${DEST}/${name}.jsonl" 2> "${TMP}/err" ) \
       || { cat "${TMP}/err" >> "$LOG"; fail command_failed "export of profile ${name} failed"; }
     summary="$(sed -n 's/^@@sessions_move //p' "${TMP}/err" | tail -1)"
-    [[ -n "$summary" ]] || { cat "${TMP}/err" >> "$LOG"; fail command_failed "export of profile ${name} gave no summary"; }
-    s="$(num sessions "$summary")"
-    m="$(num messages "$summary")"
-    # The JSON list after "session_ids", the summary's last key.
-    ids="$(printf '%s' "$summary" | sed -n 's/.*,"session_ids":\(\[.*\]\)}$/\1/p')"
-    [[ -n "$ids" ]] || { cat "${TMP}/err" >> "$LOG"; fail command_failed "export of profile ${name} gave no session ids"; }
+    read -r s m entry <<< "$summary"
+    [[ -n "$entry" ]] || { cat "${TMP}/err" >> "$LOG"; fail command_failed "export of profile ${name} gave no summary"; }
     total_s=$((total_s + s))
     total_m=$((total_m + m))
-    entries="${entries:+${entries},}{\"name\":$(jl_str "$name"),\"file\":$(jl_str "${name}.jsonl"),\"sessions\":${s},\"messages\":${m},\"session_ids\":${ids}}"
+    entries="${entries:+${entries},}${entry}"
     jl_emit "{\"phase\":\"profile\",\"profile\":$(jl_str "$name"),\"sessions\":${s},\"messages\":${m}}"
     say "${name}: ${s} session(s), ${m} message(s)"
   done <<< "$names"

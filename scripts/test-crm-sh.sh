@@ -357,14 +357,14 @@ msg_is() {
 }
 for sub in connect disconnect; do
   hook bad_slug '{"url":"https://crm.example.com","access":"read","key_ro":"k-SECRET"}' "$sub" --slug 'q"b\s' --json
-  msg_is "slug 'q\"b\\s' must use lowercase letters, digits and hyphens, a letter first" \
+  msg_is "slug 'q\"b\\s' must be a lowercase letter followed by at most 30 of a-z, 0-9 and -" \
     || fail "$sub keeps a quote and backslash in its message: $last"
 done
 hook bad_slug '' disconnect --slug "$(printf 'a\tb')" --json
-msg_is "slug 'a b' must use lowercase letters, digits and hyphens, a letter first" || fail "a tab in a message becomes a space: $last"
+msg_is "slug 'a b' must be a lowercase letter followed by at most 30 of a-z, 0-9 and -" || fail "a tab in a message becomes a space: $last"
 # The error line's exact shape.
 hook bad_slug '' disconnect --slug Bad_1 --json
-[ "$last" = '{"phase":"error","error":"bad_slug","step":null,"message":"slug '\''Bad_1'\'' must use lowercase letters, digits and hyphens, a letter first","logTail":[]}' ] \
+[ "$last" = '{"phase":"error","error":"bad_slug","step":null,"message":"slug '\''Bad_1'\'' must be a lowercase letter followed by at most 30 of a-z, 0-9 and -","logTail":[]}' ] \
   || fail "bad_slug line changed: $last"
 CURL_CODE=401 hook login_refused '{"url":"https://crm.example.com","access":"read","key_ro":"k-SECRET"}' connect --slug x --json
 [ "$(cat "$out")" = '{"phase":"setup","step":"check-key-ro","status":"running","message":"key_ro: checking"}

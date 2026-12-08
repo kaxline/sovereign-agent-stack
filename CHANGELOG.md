@@ -58,6 +58,13 @@ the stack under another app.
   interrupt no longer holds up permission answers or new requests on the same
   socket. Well-formed traffic gets the same answers as before.
 
+- Client gateway: `session/load` sends the history replay only to the
+  connection that loads the session. Before, every connection already watching
+  the session got the whole history again as `session/update` notifications,
+  and a client that appends updates to its transcript showed it twice. The
+  loading connection's replay is unchanged, and live updates still reach every
+  watcher.
+
 - `install-buzz-cli.sh` (`make buzz-cli-install`) checks the Buzz Desktop
   `.deb` against a SHA-256 table in the script and stops on a mismatch. A
   version with no entry is not downloaded: `BUZZ_CLI_DEB_SHA256` supplies the
@@ -65,6 +72,13 @@ the stack under another app.
   The cargo build stops when `BUZZ_CLI_GIT_REF` is not a ref of
   github.com/block/buzz or the build fails with `--locked`; it used to fall
   back to the default branch and an unlocked build.
+
+- `crm.sh`, `budget.sh`, `todo.sh` and `vault.sh`: a refused slug's
+  `bad_slug` message gives the whole rule, `slug 'X' must be a lowercase
+  letter followed by at most 30 of a-z, 0-9 and -` (`--slug must be ...` when
+  no slug was given), in place of four shorter wordings. The error name, exit
+  status and line shape are unchanged. `budget.sh` keeps a trailing newline in
+  a password it sends to the Actual server; it used to drop it.
 
 ## v0.3.21 — 2026-12-05
 

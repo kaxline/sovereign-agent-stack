@@ -2,7 +2,7 @@
 """Client gateway connection loop (tasks 1.2, 1.3): initialize, unknown methods,
 parse errors, malformed frames with validation off (the socket stays usable),
 $/cancel_request, a slow session/cancel that doesn't block later frames, the session methods against an in-memory
-backend, fan-out to two clients and first-answer-wins permission requests.
+backend, a load's replay sent to the loading client only, fan-out to two clients and first-answer-wins permission requests.
 Every frame the clients receive is validated against the vendored ACP schema.
 Runs inside the pinned Hermes image."""
 
@@ -86,8 +86,11 @@ async def checks(c: Checks) -> None:
         # and the other client's request is cancelled.
         b = await kit.client(url)
         await b.initialize()
+        before_a = len(a.updates)
         await b.request("session/load", {"sessionId": sid, "cwd": "/tmp", "mcpServers": []})
         c.expect(any(u["update"].get("content", {}).get("text") == "echo: hi" for u in b.updates), "load replays history")
+        await asyncio.sleep(0.2)
+        c.expect(len(a.updates) == before_a, f"the replay goes to the loading client only: {len(a.updates) - before_a} extra")
 
         async def slow(_p):
             await asyncio.sleep(5)

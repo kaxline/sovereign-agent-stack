@@ -276,9 +276,15 @@ async def _session_new(conn: Connection, params: dict) -> dict:
 
 async def _session_load(conn: Connection, params: dict) -> dict:
     sid = _sid(params)
-    conn.watch(sid)  # before replay, so the history reaches this connection
+    # Attach before the replay, so live events from here on aren't missed. The
+    # history goes to this connection only; other watchers already have it.
+    conn.watch(sid)
+
+    async def replay(update: dict) -> None:
+        await conn.send_notification("session/update", {"sessionId": sid, "update": update})
+
     try:
-        return await conn.backend.load_session(conn.identity, params, replay=True)
+        return await conn.backend.load_session(conn.identity, params, replay=replay)
     except BaseException:
         conn.hub.detach(sid, conn)
         raise
@@ -286,7 +292,7 @@ async def _session_load(conn: Connection, params: dict) -> dict:
 
 async def _session_resume(conn: Connection, params: dict) -> dict:
     sid = _sid(params)
-    result = await conn.backend.load_session(conn.identity, params, replay=False)
+    result = await conn.backend.load_session(conn.identity, params, replay=None)
     conn.watch(sid)
     return result
 
