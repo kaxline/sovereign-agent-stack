@@ -240,7 +240,7 @@ for s in 1abc "$LONG"; do
   printf '%s\n%s\n' "$CID" "$SECRET" > "${tmp}/stdin"
   vault add --slug "$s" --mode cloud --unlock manual < "${tmp}/stdin"
   check "terminal add refuses the slug $s" \
-    '[ "$rc" != 0 ] && grep -q "start with a lowercase letter and have at most 31" "$out" "$err" && [ ! -e "$INST/$s.json" ] && [ ! -e "$D/secrets/$s" ]'
+    '[ "$rc" != 0 ] && grep -q "a lowercase letter followed by at most 30" "$out" "$err" && [ ! -e "$INST/$s.json" ] && [ ! -e "$D/secrets/$s" ]'
   printf '%s' "$MANUAL" > "${tmp}/stdin"
   vault add --slug "$s" --json < "${tmp}/stdin"
   check "add --json refuses the slug $s with bad_slug" \

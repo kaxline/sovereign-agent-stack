@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Callable
 
 import messages_index as mi
-from webhook import post_event, sign  # noqa: F401  (re-exported for callers)
+from webhook import MAX_COUNT, MAX_IDS, MAX_NAME, MAX_SENDERS, post_event, sign  # noqa: F401  (re-exported)
 
 STATE_VERSION = 1
 EVENT_TYPE = "messages.new"
@@ -162,6 +162,34 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds")
 
 
+def _clip(text: str, limit: int = MAX_NAME) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+
+
+def _title(name: str | None, people: list[dict], chat: str) -> str:
+    """The chat's name, or its participants' names cut to fit MAX_NAME with "and N more"."""
+    if name:
+        return _clip(name)
+    names = [p["name"] or p["handle"] for p in people]
+    if not names:
+        return _clip(chat)
+    for shown in range(len(names), 0, -1):
+        title = ", ".join(names[:shown]) + (f" and {len(names) - shown} more" if shown < len(names) else "")
+        if len(title) <= MAX_NAME:
+            return title
+    return _clip(names[0], MAX_NAME - 20) + f" and {len(names) - 1} more"
+
+
+def fit_limits(event: dict) -> dict:
+    """Trim an event to the forwarder's field limits: the first MAX_SENDERS
+    senders, the newest MAX_IDS message ids. `count` keeps the true number,
+    capped at MAX_COUNT."""
+    event["senders"] = event["senders"][:MAX_SENDERS]
+    event["message_ids"] = event["message_ids"][-MAX_IDS:]
+    event["count"] = min(event["count"], MAX_COUNT)
+    return event
+
+
 def new_message_events(index: Path, ids: list[int], notify: NotifyConfig, now: float) -> list[dict]:
     """One event per chat for newly indexed messages that should notify."""
     if not ids:
@@ -184,17 +212,17 @@ def new_message_events(index: Path, ids: list[int], notify: NotifyConfig, now: f
         event = by_chat.get(chat)
         if event is None:
             people = json.loads(participants or "[]")
-            title = name or ", ".join(p["name"] or p["handle"] for p in people) or chat
             event = by_chat[chat] = {"type": EVENT_TYPE, "id": uuid.uuid4().hex, "created_at": _iso(now),
-                                     "chat": {"id": chat, "name": title, "is_group": bool(is_group)},
+                                     "chat": {"id": chat, "name": _title(name, people, chat),
+                                              "is_group": bool(is_group)},
                                      "count": 0, "senders": [], "message_ids": [], "latest_at": None}
         event["count"] += 1
-        who = sender_name or sender
+        who = _clip(sender_name or sender)
         if who not in event["senders"]:
             event["senders"].append(who)
         event["message_ids"].append(mid)
         event["latest_at"] = _iso(date)
-    return list(by_chat.values())
+    return [fit_limits(e) for e in by_chat.values()]
 
 
 def merge_held(held: list[dict], events: list[dict]) -> list[dict]:
@@ -209,6 +237,7 @@ def merge_held(held: list[dict], events: list[dict]) -> list[dict]:
         prev["senders"] += [s for s in e["senders"] if s not in prev["senders"]]
         prev["message_ids"] += e["message_ids"]
         prev["latest_at"] = e["latest_at"]
+        fit_limits(prev)
     return list(by_chat.values())
 
 
@@ -425,12 +454,14 @@ class Watcher:
                 sig.append(None)
         return tuple(sig)
 
-    def run(self, stop: threading.Event | None = None) -> None:
-        """Watch until stop is set (or forever)."""
+    def run(self, stop: threading.Event | None = None, files: FileWatch | None = None) -> None:
+        """Watch until stop is set (or forever). Each pass waits for a file
+        change or the next poll, lets a burst of changes settle, then syncs if
+        the store moved or there is queued work. After a failed sync, polls
+        that see no file change are skipped for 60 seconds."""
         stop = stop or threading.Event()
         store = self.config.chat_db
-        files = FileWatch([store, Path(f"{store}-wal"), Path(f"{store}-shm"), store.parent])
-        debounce = self.watch.debounce_ms / 1000
+        files = files or FileWatch([store, Path(f"{store}-wal"), Path(f"{store}-shm"), store.parent])
         backoff = 0.0
         try:
             self._safe_sync(force_full=True)
@@ -440,17 +471,13 @@ class Watcher:
                 files.refresh()
                 changed = files.wait(min(1.0, max(0.0, next_poll - self.clock())))
                 if changed:
-                    quiet_until = time.monotonic() + debounce
-                    give_up = time.monotonic() + max(2.0, debounce * 8)
-                    while time.monotonic() < min(quiet_until, give_up) and not stop.is_set():
-                        if files.wait(min(quiet_until, give_up) - time.monotonic()):
-                            quiet_until = time.monotonic() + debounce
+                    self._debounce(files, stop)
                 if stop.is_set():
                     break
-                due = self.clock() >= next_poll
-                if not changed and not due:
+                if not changed and self.clock() < next_poll:
                     continue
                 if backoff and not changed and self.clock() < backoff:
+                    next_poll = backoff
                     continue
                 current = self._store_signature()
                 if changed or current != seen or self.state["pending"] or self.state["held"] \
@@ -460,6 +487,16 @@ class Watcher:
                 next_poll = self.clock() + self.watch.poll_seconds
         finally:
             files.close()
+
+    def _debounce(self, files: FileWatch, stop: threading.Event) -> None:
+        """Wait until the files have been quiet for debounce_ms, or give up
+        after max(2s, 8 x debounce) of continuous changes."""
+        debounce = self.watch.debounce_ms / 1000
+        quiet_until = time.monotonic() + debounce
+        give_up = time.monotonic() + max(2.0, debounce * 8)
+        while time.monotonic() < min(quiet_until, give_up) and not stop.is_set():
+            if files.wait(min(quiet_until, give_up) - time.monotonic()):
+                quiet_until = time.monotonic() + debounce
 
     def _safe_sync(self, force_full: bool = False) -> bool:
         try:

@@ -14,7 +14,10 @@ change under a handler. A turn whose prompt the client cancelled stays in the
 FIFO, marked abandoned, until Hermes completes it; its updates are dropped,
 its approval and clarify requests are answered deny and cancelled without
 asking a client, and it is interrupted once it is running (on cancel if it is
-the started head, else at its ``message.start``).
+the started head, else at its ``message.start``). A prompt whose
+``prompt.submit`` was cancelled or timed out may or may not be in Hermes; the
+session is reconciled with ``session.resume`` before the next prompt (see
+``_reconcile``).
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from datetime import datetime, timezone
 from typing import NoReturn
 
 from ..auth import Settings
-from ..backend import Backend, Identity, RequestCancelled
+from ..backend import Backend, Identity, Replay, RequestCancelled
 from ..errors import INTERNAL_ERROR, INVALID_PARAMS, NS, AcpError, param_list, param_object, param_str
 from . import projection
 from .errors import to_acp
@@ -44,6 +47,9 @@ LISTED_SOURCES = {None, "", "boundary"}
 CONTEXT_URI = "stack:context"
 MAX_CONTEXT_CHARS = 16_000
 DEFAULT_IDENTITY = Identity(slug=None, name="hermes", title="Assistant", profile="default")
+
+# A marker in a session's event queue; _reconcile waits until the worker reaches it.
+BARRIER = "_barrier"
 
 # What Upstream.call raises; _raise_acp turns each into the client's error.
 UPSTREAM_ERRORS = (HermesError, UpstreamDown, asyncio.TimeoutError)
@@ -82,6 +88,8 @@ class HSession:
     dirty: bool = False
     events: asyncio.Queue = field(default_factory=asyncio.Queue)
     worker: asyncio.Task | None = None
+    # Settles prompts whose prompt.submit got no answer; the next prompt waits for it.
+    reconciling: asyncio.Task | None = None
 
 
 class HermesBackend(Backend):
@@ -222,7 +230,9 @@ class HermesBackend(Backend):
                 s.dirty = True
             self._end_turns(s, AcpError(INTERNAL_ERROR, "Hermes restarted during the turn", "runtime_restarted"))
             while not s.events.empty():
-                s.events.get_nowait()
+                barrier = s.events.get_nowait().get(BARRIER)
+                if barrier is not None and not barrier.done():
+                    barrier.set_result(None)
         for task in self._requests.values():
             task.cancel()
 
@@ -334,10 +344,10 @@ class HermesBackend(Backend):
             out["_meta"] = {NS: stack}
         return out
 
-    async def load_session(self, identity: Identity, params: dict, replay: bool) -> dict:
+    async def load_session(self, identity: Identity, params: dict, replay: Replay | None) -> dict:
         meta = (params.get("_meta") or {}).get(NS) or {}
         extra = self._setup_params(params)
-        omit = (not replay) or bool(meta.get("omitMessages"))
+        omit = replay is None or bool(meta.get("omitMessages"))
         created = (identity.profile, params["sessionId"]) not in self._sessions
         s = self._session(identity, params["sessionId"])
         try:
@@ -348,9 +358,9 @@ class HermesBackend(Backend):
             if created and s.runtime_id is None and not s.turns:
                 self._forget(s)
             raise
-        if replay and not omit:
+        if replay is not None and not omit:
             for update in projection.history_updates(res.get("messages") or []):
-                await self.sink.update(s.stored_id, update)
+                await replay(update)
         stack: dict = {}
         report = await self._mcp_report(identity, param_list(params.get("mcpServers"), "mcpServers"))
         if report is not None:
@@ -421,6 +431,10 @@ class HermesBackend(Backend):
         key = (identity.profile, session_id)
         while True:
             s = self._session(identity, session_id)
+            # Settle earlier unanswered prompt.submits first, so this prompt queues
+            # behind the turns Hermes actually holds. A reconcile never raises.
+            while s.reconciling is not None and not s.reconciling.done():
+                await asyncio.shield(s.reconciling)
             if s.runtime_id is None:
                 # Resume first: after an upstream drop it may find a leftover turn,
                 # which makes this prompt a queued one.
@@ -438,10 +452,19 @@ class HermesBackend(Backend):
         s.turns.append(turn)
         try:
             res = await self._live_call(s, "prompt.submit", submit)
-        except BaseException:
-            # Not submitted, so Hermes has no turn for it.
+        except AcpError as exc:
             if turn in s.turns:
-                s.turns.remove(turn)
+                if exc.reason == "runtime_timeout":
+                    self._start_reconcile(s, turn)
+                else:
+                    # Hermes answered with an error (or the upstream is down and
+                    # _on_down ended the turns): it holds no turn for this prompt.
+                    s.turns.remove(turn)
+            raise
+        except BaseException:
+            # $/cancel_request or a closed socket while prompt.submit was out.
+            if turn in s.turns:
+                self._start_reconcile(s, turn)
             raise
         turn.queued = ahead and res.get("status") == "queued"
         try:
@@ -465,6 +488,52 @@ class HermesBackend(Backend):
         if stack:
             out["_meta"] = {NS: stack}
         return out
+
+    def _start_reconcile(self, s: HSession, turn: Turn) -> None:
+        turn.abandoned = True
+        turn.future.cancel()
+        s.reconciling = asyncio.create_task(self._reconcile(s, turn, s.reconciling))
+
+    async def _reconcile(self, s: HSession, turn: Turn, after: asyncio.Task | None) -> None:
+        """``prompt.submit`` was cancelled or timed out, so Hermes may hold the
+        prompt or may never have read it. Guessing either way leaves the FIFO out
+        of step with Hermes: a turn kept that Hermes never got takes the next
+        prompt's events, and one dropped that Hermes runs completes in place of
+        the next. So ask with ``session.resume``. The turn, abandoned, stays when
+        it has started or when it is the FIFO's head and Hermes reports a running
+        turn; it is interrupted once it runs. Otherwise it is dropped. A turn
+        queued in Hermes behind another can't be told apart and is dropped."""
+        if after is not None:
+            await asyncio.shield(after)
+        res: dict = {}
+        if turn in s.turns:
+            try:
+                res = await self._resume(s)
+            except Exception as exc:
+                log.info("reconcile resume failed: %s", getattr(exc, "reason", None) or type(exc).__name__)
+            if self._sessions.get((s.identity.profile, s.stored_id)) is not s:
+                # session/close or delete dropped it meanwhile; the resume may
+                # have bound it again.
+                if s.runtime_id and self._by_runtime.get(s.runtime_id) is s:
+                    del self._by_runtime[s.runtime_id]
+                return
+            # Handle the events Hermes sent before its answer first, so a
+            # message.start or message.complete already received counts.
+            barrier = asyncio.get_running_loop().create_future()
+            s.events.put_nowait({BARRIER: barrier})
+            waits = [barrier] if s.worker is None else [barrier, s.worker]
+            await asyncio.wait(waits, timeout=self.call_timeout, return_when=asyncio.FIRST_COMPLETED)
+        if turn not in s.turns:
+            log.info("reconcile: the unanswered prompt already ended")
+        elif turn.started:
+            log.info("reconcile: Hermes runs the unanswered prompt; interrupting it")
+            if s.turns[0] is turn:
+                await self._interrupt(s)
+        elif res.get("running") and s.turns[0] is turn:
+            log.info("reconcile: Hermes holds the unanswered prompt; kept until its message.start")
+        else:
+            log.info("reconcile: Hermes holds no turn for the unanswered prompt")
+            s.turns.remove(turn)
 
     async def cancel(self, identity: Identity, session_id: str) -> None:
         s = self._sessions.get((identity.profile, session_id))
@@ -490,6 +559,11 @@ class HermesBackend(Backend):
     async def _event_worker(self, s: HSession) -> None:
         while True:
             params = await s.events.get()
+            barrier = params.get(BARRIER)
+            if barrier is not None:
+                if not barrier.done():
+                    barrier.set_result(None)
+                continue
             try:
                 await self._handle_event(s, params)
             except Exception:

@@ -74,6 +74,7 @@ class FakeTuiGateway:
         self.logins = 0
         self.busy_interrupts = 0
         self.silent: set[str] = set()  # methods recorded but never answered
+        self.delayed: dict[str, float] = {}  # methods carried out at once, answered this many seconds later
         self.runner: web.AppRunner | None = None
         self.url = ""
 
@@ -220,6 +221,8 @@ class FakeTuiGateway:
             return
         try:
             result = await getattr(self, "_m_" + method.replace(".", "_"))(ws, params)
+            if method in self.delayed:
+                await asyncio.sleep(self.delayed[method])
             await self._send(ws, {"jsonrpc": "2.0", "id": rid, "result": result})
         except _RpcError as exc:
             await self._send(ws, self._err(rid, exc.code, exc.message))

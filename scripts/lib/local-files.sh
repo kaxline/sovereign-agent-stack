@@ -158,9 +158,9 @@ PY
 }
 
 # ed25519 key for terminal.backend ssh. The private key is mounted only into
-# hermes (compose/terminal-ssh.yml). The public key is the worker's
-# authorized_keys. Not a secret of the host .env, and never written into the
-# worker environment. An existing key is kept.
+# hermes (docker-compose.hermes-terminal.yml). The public key is the worker's
+# authorized_keys (compose/hermes/terminal-ssh.yml). Not a secret of the host
+# .env, and never written into the worker environment. An existing key is kept.
 ensure_hermes_worker_key() {
   local dir="$ROOT/compose/hermes/worker/ssh"
   local key="$dir/id_ed25519"

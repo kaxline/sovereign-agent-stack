@@ -22,7 +22,7 @@ PROFILES = "core,rag,neo4j,calendar,automation,research,coding,ollama,searxng-pr
 # Secret-bearing environment keys, and the services allowed to carry them.
 # An empty set means the key must not appear on any service.
 SECRET_KEYS = {
-    "POSTGRES_PASSWORD": {"postgres", "postgres-db", "twenty-db"},
+    "POSTGRES_PASSWORD": {"postgres-db", "twenty-db"},
     "DB_ADMIN_PASSWORD": set(),
     "PGPASSWORD": {"db-provision"},
     "DB_AGENT_RO_PASSWORD": {"db-provision"},
@@ -547,8 +547,6 @@ def check_n8n_store(services: dict) -> list[str]:
             errors.append(f"{name} does not mount {N8N_HOME}")
     if len(set(sources.values())) > 1:
         errors.append(f"n8n and n8n-import mount different {N8N_HOME}: {sources}")
-    if "postgres" in services:
-        errors.append("deprecated n8n postgres service starts with the default profiles")
     return errors
 
 

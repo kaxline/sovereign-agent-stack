@@ -588,10 +588,12 @@ def run(config: Config, *, after_rowid: int | None = None, window_start: int | N
                         idx.execute("SELECT id, guid, fingerprint, date, source_rowid FROM messages")}
             seen_messages: set[str] = set()
             seen_reactions: set[str] = set()
-            idx.execute("DELETE FROM chats")
+            # Upserted in place: the reads between commits below still see every chat.
             for chat in chats:
                 participants = [{"handle": h, "name": name_of(h)} for h in chat.participants]
-                idx.execute("INSERT INTO chats VALUES (?,?,?,?,?)",
+                idx.execute("INSERT INTO chats VALUES (?,?,?,?,?) ON CONFLICT(guid) DO UPDATE SET"
+                            " display_name=excluded.display_name, service=excluded.service,"
+                            " is_group=excluded.is_group, participants=excluded.participants",
                             (chat.guid, chat.display_name, chat.service, int(chat.is_group),
                              json.dumps(participants, ensure_ascii=False)))
                 chat_text = " ".join(filter(None, [chat.display_name] +
@@ -674,6 +676,9 @@ def run(config: Config, *, after_rowid: int | None = None, window_start: int | N
             stale = [g for g, d in idx.execute("SELECT guid, date FROM reactions")
                      if g not in seen_reactions and (not incremental or d >= window_start)]
             idx.executemany("DELETE FROM reactions WHERE guid = ?", [(g,) for g in stale])
+            in_scope = {c.guid for c in chats}
+            gone = [g for (g,) in idx.execute("SELECT guid FROM chats") if g not in in_scope]
+            idx.executemany("DELETE FROM chats WHERE guid = ?", [(g,) for g in gone])
             idx.execute("INSERT OR REPLACE INTO meta VALUES ('scope', ?)", (scope,))
             idx.execute("INSERT OR REPLACE INTO meta VALUES ('last_run', ?)",
                         (datetime.now(timezone.utc).isoformat(timespec="seconds"),))
