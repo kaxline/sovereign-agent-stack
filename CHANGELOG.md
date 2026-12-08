@@ -43,6 +43,13 @@ the stack under another app.
   github.com/block/buzz or the build fails with `--locked`; it used to fall
   back to the default branch and an unlocked build.
 
+- `crm.sh`, `budget.sh`, `todo.sh` and `vault.sh`: a refused slug's
+  `bad_slug` message gives the whole rule, `slug 'X' must be a lowercase
+  letter followed by at most 30 of a-z, 0-9 and -` (`--slug must be ...` when
+  no slug was given), in place of four shorter wordings. The error name, exit
+  status and line shape are unchanged. `budget.sh` keeps a trailing newline in
+  a password it sends to the Actual server; it used to drop it.
+
 ## v0.3.21 — 2026-12-05
 
 ### Upgrade steps
