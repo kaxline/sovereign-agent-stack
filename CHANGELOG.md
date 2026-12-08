@@ -6,6 +6,16 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
+## Unreleased
+
+- `install-buzz-cli.sh` (`make buzz-cli-install`) checks the Buzz Desktop
+  `.deb` against a SHA-256 table in the script and stops on a mismatch. A
+  version with no entry is not downloaded: `BUZZ_CLI_DEB_SHA256` supplies the
+  checksum, and `BUZZ_CLI_METHOD=auto` on arm64 builds from source as before.
+  The cargo build stops when `BUZZ_CLI_GIT_REF` is not a ref of
+  github.com/block/buzz or the build fails with `--locked`; it used to fall
+  back to the default branch and an unlocked build.
+
 ## v0.3.21 — 2026-12-05
 
 ### Upgrade steps
