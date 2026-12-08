@@ -8,7 +8,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 cp .env.example .env
 # Satisfy required interpolations without running full setup
 sed -i 's/^NEO4J_PASSWORD=.*/NEO4J_PASSWORD=ci-neo4j-pass/' .env
-sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-postgres-pass/' .env
 sed -i 's/^OPENCODE_SERVER_PASSWORD=.*/OPENCODE_SERVER_PASSWORD=ci-opencode-pass/' .env
 sed -i 's/^LIGHTRAG_API_KEY=.*/LIGHTRAG_API_KEY=lr_ci_key/' .env
 sed -i 's/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=0123456789abcdef/' .env

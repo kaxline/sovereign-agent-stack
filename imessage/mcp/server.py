@@ -6,7 +6,8 @@ piece of state is the triage cursor, kept beside the watcher's outbox.
 
 If MESSAGES_WEBHOOK_URL and a secret are set, it also forwards the watcher's
 outbox events to that webhook (forwarder.py), so the receiver's port needn't
-be published on the host.
+be published on the host. An empty secret turns the forwarder off; a secret
+shorter than 16 bytes stops the server.
 
 Environment:
   MESSAGES_INDEX_PATH            the index (default /data/messages/index.sqlite)
@@ -149,8 +150,11 @@ def start_forwarder() -> None:
     url, secret = os.environ.get("MESSAGES_WEBHOOK_URL", "").strip(), _secret()
     if not url:
         return
-    if not secret or len(secret) < 16:
-        raise SystemExit("MESSAGES_WEBHOOK_URL is set but the webhook secret is missing or shorter than 16 bytes")
+    if not secret:
+        print("webhook secret empty: new-message alerts off", flush=True)
+        return
+    if len(secret) < 16:
+        raise SystemExit("MESSAGES_WEBHOOK_URL is set but the webhook secret is shorter than 16 bytes")
     FORWARDER = Forwarder(EVENTS, url, secret, log=lambda line: print(line, flush=True))
     threading.Thread(target=FORWARDER.run, args=(threading.Event(),), daemon=True, name="forwarder").start()
 

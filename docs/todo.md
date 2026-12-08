@@ -199,7 +199,7 @@ check passes. It fails with one of these:
 
 | Error | Meaning |
 |---|---|
-| `bad_slug` | The slug isn't lowercase letters, digits and hyphens with a letter first |
+| `bad_slug` | The slug isn't a lowercase letter followed by at most 30 of a-z, 0-9 and - |
 | `bad_input` | The URL isn't `http(s)` or holds a user name or password before the host; `access` isn't `read` or `write`; `local` isn't true or false; a token has whitespace or control characters; `account` or `account_password` was sent (`todo.sh init` sets those); or the slug `main` was sent without `local: true` |
 | `local_mismatch` | `local: true` with a URL other than `http://vikunja:3456`, or that URL without `local: true` |
 | `local_off` | `local: true` while `VIKUNJA_LOCAL_ENABLED=0` |

@@ -160,12 +160,10 @@ if [[ "$enabled" -eq 1 ]]; then
   IFS=',' read -r -a buzz_profiles <<< "$profiles_csv"
   for name in ${buzz_profiles[@]+"${buzz_profiles[@]}"}; do
     [[ -n "$name" ]] || continue
-    case "$name" in
-      browser|api-server)
-        warn "refusing to enable Buzz on reserved profile '${name}'"
-        continue
-        ;;
-    esac
+    if is_reserved_profile "$name"; then
+      warn "refusing to enable Buzz on reserved profile '${name}'"
+      continue
+    fi
     profile_dir="data/hermes/profiles/${name}"
     if [[ ! -d "$profile_dir" ]]; then
       warn "Buzz profile '${name}' not found at ${profile_dir} — create with: make agent-create NAME=${name} WITH=buzz"

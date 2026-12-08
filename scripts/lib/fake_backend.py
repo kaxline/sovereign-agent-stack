@@ -47,12 +47,9 @@ class FakeBackend(Backend):
 
     async def load_session(self, identity, params, replay):
         s = self._get(identity, params["sessionId"])
-        if replay:
+        if replay is not None:
             for text in s["history"]:
-                await self.sink.update(
-                    params["sessionId"],
-                    {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}},
-                )
+                await replay({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
         return {}
 
     async def close_session(self, identity, session_id):

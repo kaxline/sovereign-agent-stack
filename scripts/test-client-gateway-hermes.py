@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Client gateway over a scripted Hermes (tasks 1.4–1.7): upstream login and
 tickets, sessions (create with systemPrompt, cwd and mcpServers; list, with its
-source filter, ignored cwd and cursor, and 200-row cap; load with replay; resume;
+source filter, ignored cwd and cursor, and 200-row cap; load with replay (to the loading client only); resume;
 delete, and no session held after a failed load or a close), prompt turns
 and their stream mapping, queued prompts, cancel (of the running turn and of a
 queued one that would ask for approval), approvals, clarify, the error table, a live call that times
@@ -259,9 +259,12 @@ async def checks(c: Checks) -> None:
         c.expect(sid in [s["sessionId"] for s in lst["sessions"]], f"listed: {lst}")
         b = await kit.client(url)
         await b.initialize()
+        before_a = len(a.updates)
         await b.request("session/load", {"sessionId": sid, "cwd": "/", "mcpServers": []})
         users = updates_of(b, sid, "user_message_chunk")
         c.expect(any(SENTINEL in u["content"]["text"] for u in users), "user rows replayed")
+        await asyncio.sleep(0.2)
+        c.expect(len(a.updates) == before_a, f"the replay goes to the loading client only: {len(a.updates) - before_a} extra")
         c.expect(all(str(u.get("messageId", "")).startswith("row:") for u in users), "replayed rows carry messageId")
         c.expect(any(u["toolCallId"] == "call_1" for u in updates_of(b, sid, "tool_call")), "tool rows replayed")
         b.updates.clear()
