@@ -26,8 +26,9 @@ runs in the Hermes image through stack_python, so the host needs no python3.
     connect-endpoint SID SLUG --endpoint URL [--replace]
         Stores SLUG as an endpoint instance (addon_store.apply_endpoint_instance)
         from the JSON {"access", "trust", "ro", "rw"} on stdin; trust defaults
-        to trusted, rw is needed only for write access. Prints {"replaced":
-        BOOL}. An existing SLUG without --replace exits 2 with "slug: exists".
+        to trusted, rw is needed only for write access. Prints `replaced` when
+        SLUG existed, else `new`. An existing SLUG without --replace exits 2
+        with "slug: exists".
     instances SID [--flags JSON]
         One compact JSON object per stored instance of SID
         (addon_manifest.instances_view), from `docker compose config --format
@@ -47,29 +48,33 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         instance, else `new`. --slug-only reads no stdin and checks only SLUG.
         With --kind an existing endpoint instance prints `endpoint`.
     plan-enable SID
-        Exits 3 if a required setting is missing. Prints {"builtin": FLAG,
-        "flags": {...}, "services": [...]}: builtin.flag at "1" plus the stored value of each
-        bool setting whose flag is a gate, and every compose service, written
-        "service@FLAG" when it runs only while its gate flag is 1. Also
-        "oneshots" (services another compose service depends on with condition
-        service_completed_successfully in docker-compose.yml), "stop" (the
-        gated services and one-shots, "name@FLAG", which addon.sh stops when
-        their gate ends at "0"), "mcp" (each mcp name, "name@FLAG" when the
-        entry has a gate) and "sync" (gateway.sync, or "" without a
-        gateway). "mounts" lists the services that declare `mounts` and
-        "hermesUser" those whose compose
-        `user:` is HERMES_UID; with either, the add-on's store directories
-        are created first, and addon.sh checks HERMES_UID and HERMES_GID on
-        Linux. "generate" lists the manifest's generated .env secrets as
-        "ENV:encoding:bytes".
+        Exits 3 if a required setting is missing. Prints the plan one item
+        per line, `KEY VALUE`, in this order:
+            builtin FLAG        builtin.flag
+            flag FLAG 1|0       builtin.flag at 1, then the stored value of
+                                each bool setting whose flag is a gate
+            service NAME        each compose service that isn't a one-shot
+            oneshot NAME        each service another compose service depends
+                                on with condition service_completed_successfully
+                                in docker-compose.yml
+            stop NAME@FLAG      each gated service and one-shot; addon.sh stops
+                                those whose gate ends at 0
+            mount NAME          each service that declares `mounts`
+            hermes-user NAME    each service whose compose `user:` is HERMES_UID
+            generate ENV:ENCODING:BYTES   each generated .env secret
+            mcp NAME            each mcp name
+            sync SCRIPT         gateway.sync, only for a gateway add-on
+        service, oneshot and mcp items are written NAME@FLAG when they run
+        only while gate flag FLAG is 1. With a mount or hermes-user item the
+        add-on's store directories are created first, and addon.sh checks
+        HERMES_UID and HERMES_GID on Linux.
     plan-disable SID [--flags JSON]
-        Prints {"flags": {...}, "services": [...], "uses": [...], "sync": S}:
-        builtin.flag and every gate flag at "0", every compose service, the
-        compose service of each `uses` name in USES_COMPOSE, and "sync" as
-        plan-enable prints it. plan-remove lists the volumes. First, a bool
-        setting whose flag is a gate that is "1" in --flags (the .env flags)
-        and that isn't stored is stored as true, so plan-enable restores the
-        flag.
+        Prints the plan as plan-enable does: `flag FLAG 0` for builtin.flag
+        and every gate flag, `service NAME` for every compose service, `uses
+        NAME` for the compose service of each `uses` name in USES_COMPOSE, and
+        `sync SCRIPT`. plan-remove lists the volumes. First, a bool setting
+        whose flag is a gate that is "1" in --flags (the .env flags) and that
+        isn't stored is stored as true, so plan-enable restores the flag.
     plan-run SID COMMAND [--instance SLUG]
         Prints the compose service, then the command's argv, one per line, with
         `--account SLUG` appended when the command takes an instance.
@@ -338,7 +343,7 @@ def cmd_connect_endpoint(args) -> None:
     replaced = store.apply_endpoint_instance(
         manifest, args.data_root, args.slug, args.endpoint, spec.get("access", "read"),
         spec.get("trust", "trusted"), creds, args.replace, spec.get("bind"))
-    _dump({"replaced": replaced})
+    print("replaced" if replaced else "new")
 
 
 def cmd_instances(args) -> None:
@@ -456,6 +461,26 @@ def _plan_fields(manifest: dict, kind: str) -> dict:
     return fields
 
 
+def _print_plan(items: list[tuple[str, ...]]) -> None:
+    """Prints a plan, one `KEY VALUE...` line per item, for addon.sh's
+    read_plan. Every value is checked before anything is printed: none may be
+    empty or hold whitespace, so each line splits back into its fields."""
+    for key, *values in items:
+        for v in values:
+            if not v or any(c.isspace() for c in v):
+                raise Fail(f"plan {key} {v!r} is empty or holds whitespace")
+    for item in items:
+        print(" ".join(item))
+
+
+def _plan_items(fields: dict) -> list[tuple[str, ...]]:
+    """_plan_fields as plan items: one per list member, sync only when set."""
+    items = [(key, v) for key in ("mcp", "uses") for v in fields.get(key, [])]
+    if fields["sync"]:
+        items.append(("sync", fields["sync"]))
+    return items
+
+
 def cmd_plan_enable(args) -> None:
     manifest = _manifest(args.addons_dir, args.sid)
     missing = store.missing(manifest, args.data_root)
@@ -485,9 +510,13 @@ def cmd_plan_enable(args) -> None:
         store.prepare(manifest, args.data_root)
     # `stop` lists the gated services and one-shots; addon.sh stops those
     # whose gate is off once the flags are written.
-    _dump({"builtin": manifest["builtin"]["flag"], "flags": flags, "services": services,
-           "oneshots": oneshots, "stop": gated, "mounts": mounts, "hermesUser": hermes_user,
-           "generate": am.generated_env(manifest), **_plan_fields(manifest, "enable")})
+    _print_plan([("builtin", manifest["builtin"]["flag"]),
+                 *[("flag", f, v) for f, v in flags.items()],
+                 *[("service", n) for n in services], *[("oneshot", n) for n in oneshots],
+                 *[("stop", n) for n in gated], *[("mount", n) for n in mounts],
+                 *[("hermes-user", n) for n in hermes_user],
+                 *[("generate", g) for g in am.generated_env(manifest)],
+                 *_plan_items(_plan_fields(manifest, "enable"))])
 
 
 def cmd_plan_disable(args) -> None:
@@ -505,7 +534,9 @@ def cmd_plan_disable(args) -> None:
         store.apply_settings(manifest, args.data_root, keep)
     flags = {f: "0" for f in [manifest["builtin"]["flag"], *_gate_flags(manifest)]}
     services = [_compose(manifest, key) for key in manifest.get("services", {})]
-    _dump({"flags": flags, "services": services, **_plan_fields(manifest, "disable")})
+    _print_plan([*[("flag", f, v) for f, v in flags.items()],
+                 *[("service", n) for n in services],
+                 *_plan_items(_plan_fields(manifest, "disable"))])
 
 
 def _check_argv(argv: list[str], where: str) -> None:
