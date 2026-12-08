@@ -40,7 +40,7 @@
       "description": "_meta[\"io.github.kaxline.stack\"] on session/new, session/load and session/resume params.",
       "type": "object",
       "properties": {
-        "historyBudget": {"type": "integer", "minimum": 0, "description": "Hermes takes only a positive budget: 0 answers runtime_error."},
+        "historyBudget": {"type": "integer", "minimum": 1, "description": "History budget for the session. Leave it out to set none on session/new, or to keep the stored one on session/load and session/resume. Anything but a positive integer, 0 included, answers history_budget_invalid."},
         "omitMessages": {"type": "boolean", "description": "session/load only: skip the history replay."},
         "source": {"type": "string", "description": "session/new only. Stored as the Hermes session's source (default \"boundary\"). session/list returns only sessions whose source is empty or \"boundary\", so a session created with any other source is hidden from session/list but still loads by id."},
         "title": {"type": "string", "description": "session/new only: the session's initial title."}

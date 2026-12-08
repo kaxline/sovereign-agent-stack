@@ -31,6 +31,12 @@ the stack under another app.
 
 ### Changes
 
+- Client-visible, client gateway: `session/prompt` on a read-only cron
+  session answers reason `session_read_only` instead of
+  `history_budget_invalid`. `historyBudget: 0` on `session/new`, `load` or
+  `resume` answers `history_budget_invalid` instead of `runtime_error` with
+  `runtime_code` 4028; leave the field out when there is no budget.
+
 - History budget: when building the history window fails, the turn's report
   keeps the session's `history_budget` instead of sending null.
 
