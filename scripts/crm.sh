@@ -371,7 +371,7 @@ cmd_init() {
   fi
   require_running
   STEP_FILE="$(mktemp)"
-  trap 'rm -f "$STEP_FILE"' EXIT
+  jl_on_exit "rm -f '$STEP_FILE'"
 
   local username password password_file
   owner_env_check
@@ -468,8 +468,7 @@ cmd_connect() {
 
   local tmpd
   tmpd="$(umask 077 && mktemp -d)"
-  # shellcheck disable=SC2064  # the path is fixed now
-  trap "rm -rf '$tmpd'" EXIT
+  jl_on_exit "rm -rf '$tmpd'"
   local parsed
   parsed="$(stack_python --mount "$tmpd" -I -c "$CONNECT_PY" "$tmpd")" \
     || jl_fail bad_input "" "couldn't read the values on stdin"
@@ -667,8 +666,7 @@ cmd_access() {
   fi
   local errf rrc=0
   errf="$(mktemp)"
-  # shellcheck disable=SC2064  # the path is fixed now
-  trap "rm -f '$errf'" EXIT
+  jl_on_exit "rm -f '$errf'"
   printf '{"access":"%s"}' "$access" | "${ADDON_SH:-${ROOT}/scripts/addon.sh}" configure twenty --instance "$slug" > /dev/null 2> "$errf" \
     || jl_die "couldn't store the access setting for ${slug}: $(grep -v '^[[:space:]]*$' "$errf" | tail -1 || true)"
   jl_log "Set TWENTY_ACCESS=${access} for ${slug}"

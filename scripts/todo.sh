@@ -130,13 +130,12 @@ step_done() { jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "$1")"; JL_STEP=
 
 # One private temp directory per run, removed on exit. Secrets pass between
 # this script and Python as files in it, never on argv. Call it in the main
-# shell, not in $(...), so the trap and TMP_ROOT belong to the script.
+# shell, not in $(...), so the cleanup and TMP_ROOT belong to the script.
 TMP_ROOT=""
 tmp_root() {
   [[ -z "$TMP_ROOT" ]] || return 0
   TMP_ROOT="$(umask 077 && mktemp -d)"
-  # shellcheck disable=SC2064  # the path is fixed now
-  trap "rm -rf '$TMP_ROOT'" EXIT
+  jl_on_exit "rm -rf '$TMP_ROOT'"
 }
 # new_tmpd NAME: a fresh 0700 directory TMP_ROOT/NAME, path in TMPD.
 TMPD=""

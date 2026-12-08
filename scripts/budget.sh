@@ -127,7 +127,7 @@ WARN_LAST=""
 warn() { WARN_LAST="$1"; [[ -n "$WARN_QUIET" ]] || jl_log "warning: $1"; return 0; }
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+jl_on_exit "rm -rf '$WORK'"
 
 # The MCP containers run as uid 1000 and read the connected budgets' secret
 # files, mode 600, through a bind mount. On Linux that only works when the
