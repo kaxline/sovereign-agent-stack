@@ -10,6 +10,14 @@ the stack under another app.
 
 ### Changes
 
+- `messages.new` events now fit the forwarder's limits instead of being
+  deleted by it. An unnamed chat's title lists participants up to 200
+  characters and ends `and N more`; sender names are cut to 200 characters;
+  `senders` keeps the first 50 and `message_ids` the newest 1,000, while
+  `count` keeps the true number (capped at 10,000). Events under the limits
+  are unchanged. The forwarder logs each file it rejects with the event type
+  and the rule that failed, without message content.
+
 - messages-mcp starts without the forwarder when `MESSAGES_WEBHOOK_URL` is set
   and the webhook secret is empty, logging `webhook secret empty: new-message
   alerts off`. It used to exit, and compose restarted it in a loop with no

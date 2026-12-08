@@ -14,6 +14,13 @@ import time
 import urllib.error
 import urllib.request
 
+# Field limits for a new-message event. The watcher trims its events to them
+# and the forwarder refuses anything past them.
+MAX_NAME = 200      # characters in the chat name and in each sender
+MAX_SENDERS = 50
+MAX_IDS = 1000      # message ids listed; `count` still says how many arrived
+MAX_COUNT = 10_000
+
 
 def sign(secret: bytes, timestamp: str, body: bytes) -> str:
     return hmac.new(secret, timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()

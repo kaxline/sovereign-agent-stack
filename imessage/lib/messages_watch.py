@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Callable
 
 import messages_index as mi
-from webhook import post_event, sign  # noqa: F401  (re-exported for callers)
+from webhook import MAX_COUNT, MAX_IDS, MAX_NAME, MAX_SENDERS, post_event, sign  # noqa: F401  (re-exported)
 
 STATE_VERSION = 1
 EVENT_TYPE = "messages.new"
@@ -162,6 +162,34 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds")
 
 
+def _clip(text: str, limit: int = MAX_NAME) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+
+
+def _title(name: str | None, people: list[dict], chat: str) -> str:
+    """The chat's name, or its participants' names cut to fit MAX_NAME with "and N more"."""
+    if name:
+        return _clip(name)
+    names = [p["name"] or p["handle"] for p in people]
+    if not names:
+        return _clip(chat)
+    for shown in range(len(names), 0, -1):
+        title = ", ".join(names[:shown]) + (f" and {len(names) - shown} more" if shown < len(names) else "")
+        if len(title) <= MAX_NAME:
+            return title
+    return _clip(names[0], MAX_NAME - 20) + f" and {len(names) - 1} more"
+
+
+def fit_limits(event: dict) -> dict:
+    """Trim an event to the forwarder's field limits: the first MAX_SENDERS
+    senders, the newest MAX_IDS message ids. `count` keeps the true number,
+    capped at MAX_COUNT."""
+    event["senders"] = event["senders"][:MAX_SENDERS]
+    event["message_ids"] = event["message_ids"][-MAX_IDS:]
+    event["count"] = min(event["count"], MAX_COUNT)
+    return event
+
+
 def new_message_events(index: Path, ids: list[int], notify: NotifyConfig, now: float) -> list[dict]:
     """One event per chat for newly indexed messages that should notify."""
     if not ids:
@@ -184,17 +212,17 @@ def new_message_events(index: Path, ids: list[int], notify: NotifyConfig, now: f
         event = by_chat.get(chat)
         if event is None:
             people = json.loads(participants or "[]")
-            title = name or ", ".join(p["name"] or p["handle"] for p in people) or chat
             event = by_chat[chat] = {"type": EVENT_TYPE, "id": uuid.uuid4().hex, "created_at": _iso(now),
-                                     "chat": {"id": chat, "name": title, "is_group": bool(is_group)},
+                                     "chat": {"id": chat, "name": _title(name, people, chat),
+                                              "is_group": bool(is_group)},
                                      "count": 0, "senders": [], "message_ids": [], "latest_at": None}
         event["count"] += 1
-        who = sender_name or sender
+        who = _clip(sender_name or sender)
         if who not in event["senders"]:
             event["senders"].append(who)
         event["message_ids"].append(mid)
         event["latest_at"] = _iso(date)
-    return list(by_chat.values())
+    return [fit_limits(e) for e in by_chat.values()]
 
 
 def merge_held(held: list[dict], events: list[dict]) -> list[dict]:
@@ -209,6 +237,7 @@ def merge_held(held: list[dict], events: list[dict]) -> list[dict]:
         prev["senders"] += [s for s in e["senders"] if s not in prev["senders"]]
         prev["message_ids"] += e["message_ids"]
         prev["latest_at"] = e["latest_at"]
+        fit_limits(prev)
     return list(by_chat.values())
 
 
