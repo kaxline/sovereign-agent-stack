@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Awaitable, Callable, Protocol
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,10 @@ class EventSink(Protocol):
 
     async def notify(self, session_id: str, method: str, params: dict) -> None:
         """Send an extension notification to every connection watching the session."""
+
+
+# Sends one ``session/update`` to the connection that asked for ``session/load``.
+Replay = Callable[[dict], Awaitable[None]]
 
 
 class RequestCancelled(Exception):
@@ -69,9 +73,10 @@ class Backend(ABC):
         """A ``NewSessionResponse`` body; params are ``NewSessionRequest``."""
 
     @abstractmethod
-    async def load_session(self, identity: Identity, params: dict, replay: bool) -> dict:
-        """``session/load`` (replay=True, history sent through the sink before
-        returning) or ``session/resume`` (replay=False). Returns the response body."""
+    async def load_session(self, identity: Identity, params: dict, replay: Replay | None) -> dict:
+        """``session/load`` (history sent through ``replay`` before returning, so
+        only the loading connection gets it) or ``session/resume`` (replay=None).
+        Returns the response body."""
 
     @abstractmethod
     async def close_session(self, identity: Identity, session_id: str) -> None: ...

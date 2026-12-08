@@ -37,10 +37,10 @@ case "$NAME" in
   *[!a-z0-9_-]*|"")
     die "NAME must be a lowercase slug (a-z, 0-9, _, -): got '${NAME}'"
     ;;
-  browser|api-server|default)
-    die "NAME '${NAME}' is reserved by this stack"
-    ;;
 esac
+if is_reserved_profile "$NAME"; then
+  die "NAME '${NAME}' is reserved by this stack"
+fi
 
 if [[ -z "$DISPLAY_NAME" ]]; then
   DISPLAY_NAME="$NAME"

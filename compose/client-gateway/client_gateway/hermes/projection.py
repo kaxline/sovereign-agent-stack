@@ -218,9 +218,10 @@ def permission_params(session_id: str, params: dict) -> dict:
     }
 
 
-def approval_answer(result: dict | None) -> dict:
-    outcome = (result or {}).get("outcome") or {}
-    if outcome.get("outcome") == "selected":
+def approval_answer(result: object) -> dict:
+    """The client's ``session/request_permission`` result; anything malformed denies."""
+    outcome = result.get("outcome") if isinstance(result, dict) else None
+    if isinstance(outcome, dict) and outcome.get("outcome") == "selected":
         return {"choice": OPTION_TO_CHOICE.get(outcome.get("optionId"), "deny")}
     return {"choice": "deny"}
 
@@ -247,12 +248,17 @@ def clarify_params(session_id: str, params: dict) -> dict:
     }
 
 
-def clarify_answer(result: dict | None) -> dict:
+def clarify_answer(result: object) -> dict:
     """An accepted form answers every question (missing ones as skipped);
-    decline or cancel sends no answers, which Hermes treats as cancel-all."""
-    if not result or result.get("action") != "accept":
+    decline, cancel or a malformed result sends no answers, which Hermes treats
+    as cancel-all."""
+    if not isinstance(result, dict) or result.get("action") != "accept":
         return {"outcome": "cancelled"}
-    content = result.get("content") or {}
+    content = result.get("content")
+    if content is None:
+        content = {}
+    if not isinstance(content, dict):
+        return {"outcome": "cancelled"}
     answers = {}
     for k, v in content.items():
         answers[k] = ", ".join(map(str, v)) if isinstance(v, list) else (None if v is None else str(v))

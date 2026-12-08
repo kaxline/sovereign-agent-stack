@@ -27,7 +27,8 @@ session at a time, so only the sessions that raise again are failed.
 The import's profile line lists every id it read under exactly one of
 imported_ids, skipped_ids, refused_ids, too_large_ids, invalid_ids and
 failed_ids (a repeated id is also in invalid_ids); renamed_ids is a subset
-of imported_ids. export's summary lists the ids it wrote, for the manifest.
+of imported_ids. export's summary line carries the profile's manifest entry,
+which lists the ids it wrote.
 
 Only counts and session ids reach stdout; titles and message text never do.
 Anything Hermes prints while working goes to stderr.
@@ -93,9 +94,12 @@ def cmd_export(name):
         finally:
             db.close()
     out.flush()
-    # session_ids last: sessions.sh takes everything after it as the list.
-    summary = {"sessions": sessions, "messages": messages, "session_ids": ids}
-    print(SUMMARY_TAG + json.dumps(summary, ensure_ascii=False, separators=(",", ":")), file=sys.stderr)
+    # The two counts for sessions.sh to add up, then NAME's manifest entry,
+    # which it copies into manifest.json as it is.
+    entry = {"name": name, "file": f"{name}.jsonl", "sessions": sessions, "messages": messages,
+             "session_ids": ids}
+    entry_json = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+    print(f"{SUMMARY_TAG}{sessions} {messages} {entry_json}", file=sys.stderr)
 
 
 def _measure(raw):

@@ -1,8 +1,8 @@
 # Upstreams
 
 Every piece of the stack that runs someone else's code with local changes: the Hermes image
-and its overlays, and the vendored MCP adapters. Each entry gives the pinned version, what is
-changed, whether the change has gone upstream and the command that re-tests it after a bump.
+and its overlays, the Hermes WebUI image and the vendored MCP adapters. Each entry gives the
+pinned version, what is changed, whether the change has gone upstream and the command that re-tests it after a bump.
 Images the stack runs unchanged (LightRAG, SearXNG, `mcp-searxng`, Postgres, Neo4j and the rest)
 are pinned in `docker-compose.yml` and not listed.
 
@@ -48,7 +48,7 @@ The overlays fall into three classes:
   stack. The overlay stays as the Hermes implementation until a neutral client API replaces it.
 - **adapter**: Hermes-specific behaviour or plumbing that stays in `compose/hermes/`.
 
-Overlays with no re-test command fail only as a warning in the container log.
+`block-native-web-tools`, `005-remap-hermes-uid` and `11-warmup-uv-cache` have no re-test command.
 
 ### Client-facing APIs
 
@@ -69,7 +69,7 @@ Overlays with no re-test command fail only as a warning in the container log.
 | `kanban-wake` | over | Re-keys `kanban_notify_subs` through the compression lineage so `tui` subscriptions keep receiving events; repairable `gave_up` text. | adapter | stays in the adapter | `scripts/test-kanban-wake.py` |
 | `kanban-hold` | over | `hold: true` on the dashboard's `POST /runs/{run_id}/terminate` moves the task to a sticky `blocked` in one transaction, then stops the worker; run outcome `blocked` with `operator_stop`. One upstream file (`plugin_api.py`). | upstream | [draft](../upstream/kanban-terminate-hold.md), not filed | `scripts/test-kanban-hold.py --image` |
 | `dashboard-board` | over | Kanban page honours `?task=<id>&board=<slug>`; `?embed=1` hides sidebar and headers. | adapter | stays in the adapter | `scripts/test-dashboard-handoff.py` (covers the same container start; no dedicated board test) |
-| `projects-library` | over | Merges the `/opt/projects` folder library into `projects.list` / `projects.tree`; WebUI side patch. | adapter | stays in the adapter | `python3 scripts/test-project-sources.py` (`make project-sources-test`) |
+| `projects-library` | over | Merges the `/opt/projects` folder library into `projects.list` / `projects.tree`; a side patch changes [Hermes WebUI](#hermes-webui). | adapter | stays in the adapter | `python3 scripts/test-project-sources.py` (`make project-sources-test`) covers the host indexer only; neither patch has a dedicated test |
 
 ### Credential handling
 
@@ -87,11 +87,11 @@ Overlays with no re-test command fail only as a warning in the container log.
 
 | Overlay | Over cap | What it changes | Class | Upstream | Re-test |
 |---|---|---|---|---|---|
-| `text-tool-call-recovery` | over | Parses Python- or XML-style tool calls in assistant text into structured `tool_calls` before dispatch. | adapter | stays in the adapter | none (apply-time anchor only); `scripts/test-tool-eval-trace.py` exercises the call site |
-| `tool-call-flat-args` | over | Normalises weak-model `tool_call` shapes: flat siblings, nested name, short MCP aliases, stringified `calls`. | adapter | stays in the adapter | none |
+| `text-tool-call-recovery` | over | Parses Python- or XML-style tool calls in assistant text into structured `tool_calls` before dispatch. | adapter | stays in the adapter | `scripts/test-text-tool-call-recovery.py --image` |
+| `tool-call-flat-args` | over | Normalises weak-model `tool_call` shapes: flat siblings, nested name, short MCP aliases, stringified `calls`. | adapter | stays in the adapter | `scripts/test-text-tool-call-recovery.py --image` |
 | `intent-ack-continuation` | under | Lets `looks_like_codex_intermediate_ack` continue a turn past 1,200 characters (up to 4,000) when the reply opens with an ack and `require_workspace` is off. Before v0.23.0 it also stops earlier turns' tool messages from blocking it; v0.23.0 does that upstream (#69778). | upstream | not drafted | `scripts/test-intent-ack.py` |
-| `tool-search-visible` | over | `tool_search` also returns already-visible core tools, with a call-directly hint. | upstream | not drafted | none |
-| `tool-search-always-include` | over | Honors `tools.tool_search.always_include` so stack MCP pins (SearXNG, LightRAG, OpenCode) stay eager. | upstream | not drafted | `docker compose exec hermes grep -F 'assistant-stack: honor always_include' /opt/hermes/tools/tool_search.py` (docs/hermes.md) |
+| `tool-search-visible` | over | `tool_search` also returns already-visible core tools, with a call-directly hint. | upstream | not drafted | `scripts/test-text-tool-call-recovery.py --image` |
+| `tool-search-always-include` | over | Honors `tools.tool_search.always_include` so stack MCP pins (SearXNG, LightRAG, OpenCode) stay eager. | upstream | not drafted | `scripts/test-text-tool-call-recovery.py --image` |
 | `tool-search-keywords` | under | Adds `mcp_servers.<name>.search_keywords` (written from an add-on's `mcp.keywords`) to each matching tool's `tool_search` text, so a query naming the product reaches tools whose descriptions don't. 28 lines added to one upstream file (`tools/tool_search_catalog.py`). | upstream | [draft](../upstream/tool-search-keywords.md), not filed | `scripts/test-tool-search-keywords.py --image` |
 | `tool-loop-notes` | over | Queues loop warnings and halt notices on `plugin_live_notes` so they land outside `<untrusted_tool_result>`. | upstream | not drafted | `scripts/test-tool-loop-notes.py` |
 | `tool-loop-replay` | over | Counts stale replays per (tool, arguments) per turn; notes the second, halts the third (`stale_replay_halt`). | upstream | not drafted | `scripts/test-tool-loop-replay.py` |
@@ -127,3 +127,15 @@ Overlays with no re-test command fail only as a warning in the container log.
 
 `compose/hermes/bootstrap-api-profile.sh`, which writes each profile's configuration from the
 add-on plans, is the Hermes adapter rather than an overlay; see [agent](agent.md).
+
+## Hermes WebUI
+
+`ghcr.io/nesquena/hermes-webui` at `0.52.702` (`HERMES_WEBUI_IMAGE_TAG`), unmodified as an image.
+At every start `compose/hermes/scripts/hermeswebui-entrypoint.sh` adds a patch step to a copy of
+the image's init script. The container refuses to start if the init script no longer has the line
+that announces the server start. If the patch's own anchor is gone, it logs the miss and WebUI
+starts unpatched.
+
+| Overlay | Over cap | What it changes | Class | Upstream | Re-test |
+|---|---|---|---|---|---|
+| `patch-webui-projects-library` | over | Appends a wrapper to `api/workspace.py` that rebinds `load_workspaces` to merge in the `/opt/projects` folders. Anchors on the stock `def load_workspaces(` line and needs the file's `logger` and `Path` import. | adapter | stays in the adapter | none |

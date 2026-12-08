@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Client gateway connection loop (tasks 1.2, 1.3): initialize, unknown methods,
-parse errors, $/cancel_request, the session methods against an in-memory
-backend, fan-out to two clients and first-answer-wins permission requests.
+parse errors, malformed frames with validation off (the socket stays usable),
+$/cancel_request, a slow session/cancel that doesn't block later frames, the session methods against an in-memory
+backend, a load's replay sent to the loading client only, fan-out to two clients and first-answer-wins permission requests.
 Every frame the clients receive is validated against the vendored ACP schema.
 Runs inside the pinned Hermes image."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -83,8 +86,11 @@ async def checks(c: Checks) -> None:
         # and the other client's request is cancelled.
         b = await kit.client(url)
         await b.initialize()
+        before_a = len(a.updates)
         await b.request("session/load", {"sessionId": sid, "cwd": "/tmp", "mcpServers": []})
         c.expect(any(u["update"].get("content", {}).get("text") == "echo: hi" for u in b.updates), "load replays history")
+        await asyncio.sleep(0.2)
+        c.expect(len(a.updates) == before_a, f"the replay goes to the loading client only: {len(a.updates) - before_a} extra")
 
         async def slow(_p):
             await asyncio.sleep(5)
@@ -116,9 +122,62 @@ async def checks(c: Checks) -> None:
         c.expect(init["agentInfo"]["name"] == "alpha", "agent endpoint names the agent")
         c.expect((await ag.request("session/list", {}))["sessions"] == [], "agent list is separate")
 
+        # A slow session/cancel doesn't hold up the frames behind it: the
+        # permission answer sent after it still reaches the prompt.
+        sid2 = (await a.request("session/new", {"cwd": "/tmp", "mcpServers": []}))["sessionId"]
+        release = asyncio.Event()
+
+        async def answer_when_released(_p):
+            await release.wait()
+            return {"outcome": {"outcome": "selected", "optionId": "allow_once"}}
+
+        a.handlers["session/request_permission"] = answer_when_released
+        backend.cancel_delay = 3.0
+        _, task = a.start_request("session/prompt", {"sessionId": sid2, "prompt": [{"type": "text", "text": "ask once"}]})
+        await asyncio.sleep(0.2)
+        await a.notify("session/cancel", {"sessionId": sid2})
+        await asyncio.sleep(0.1)
+        t0 = time.monotonic()
+        release.set()
+        r = await asyncio.wait_for(task, 10)
+        c.expect(r["stopReason"] == "end_turn" and time.monotonic() - t0 < 2,
+                 f"permission answer gets through a slow session/cancel: {r} after {time.monotonic() - t0:.1f}s")
+        backend.cancel_delay = 0.0
+
         for cl in (a, b, ag):
             c.expect(not cl.frame_errors, f"frames validate: {cl.frame_errors[:3]}")
             await cl.close()
+
+    # With schema validation off (the compose default), malformed frames get an
+    # error or are ignored, and the socket keeps answering.
+    async with kit.serve(backend, validate_frames=False) as url:
+        g = await kit.client(url)
+        await g.initialize()
+        gsid = (await g.request("session/new", {"cwd": "/tmp", "mcpServers": []}))["sessionId"]
+        await g.send_raw(json.dumps({"jsonrpc": "2.0", "id": [1], "method": "session/list", "params": {}}))
+        bad_id = await g.next_error()
+        c.expect(bad_id["error"]["code"] == -32600 and bad_id["id"] is None, f"unhashable id: {bad_id}")
+        await g.send_raw(json.dumps({"jsonrpc": "2.0", "id": "p1", "method": "session/list", "params": "x"}))
+        bad_params = await g.next_error()
+        c.expect(bad_params["error"]["code"] == -32600 and bad_params["id"] == "p1", f"string params: {bad_params}")
+        await g.send_raw(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": "x"}))
+        await g.send_raw(json.dumps({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": [1]}}))
+
+        async def string_error(_p):
+            rid = g.server_requests[-1]["id"]
+            await g.send_raw(json.dumps({"jsonrpc": "2.0", "id": rid, "error": "boom"}))
+            return {"outcome": {"outcome": "selected", "optionId": "allow_once"}}
+
+        g.handlers["session/request_permission"] = string_error
+        try:
+            await g.request("session/prompt", {"sessionId": gsid, "prompt": [{"type": "text", "text": "ask"}]}, timeout=5)
+        except Exception:  # noqa: BLE001 - only the socket's survival is checked here
+            pass
+        await expect_error(c, g.request("session/prompt", {"sessionId": gsid, "prompt": "hi"}), -32602, "invalid_params",
+                           "wrong-typed prompt")
+        lst = await g.request("session/list", {}, timeout=5)
+        c.expect(gsid in [s["sessionId"] for s in lst["sessions"]], f"socket still answers after bad frames: {lst}")
+        await g.close()
 
 
 def main() -> None:
