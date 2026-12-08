@@ -2,8 +2,9 @@
 """Client gateway over a scripted Hermes (tasks 1.4–1.7): upstream login and
 tickets, sessions (create with systemPrompt, cwd and mcpServers; list, with its
 source filter, ignored cwd and cursor, and 200-row cap; load with replay; resume;
-delete), prompt turns and their stream mapping, queued
-prompts, cancel, approvals, clarify, the error table, a live call that times
+delete, and no session held after a failed load or a close), prompt turns
+and their stream mapping, queued prompts, cancel (of the running turn and of a
+queued one that would ask for approval), approvals, clarify, the error table, a live call that times
 out (reason runtime_timeout), a reaped runtime id, an upstream drop mid-turn
 (reason runtime_restarted), and no prompt text in the gateway's logs. Every frame validates against the ACP schema. Runs inside the
 pinned Hermes image against scripts/lib/fake_tui_gateway.py."""
@@ -233,8 +234,13 @@ async def checks(c: Checks) -> None:
         b.updates.clear()
         await b.request("session/resume", {"sessionId": sid, "cwd": "/", "mcpServers": []})
         c.expect(not b.updates, "resume sends no history")
+        held = len(backend._sessions)
         await expect_error(c, b.request("session/load", {"sessionId": "20991231_000000_nope", "cwd": "/", "mcpServers": []}),
                            -32002, "session_not_found", "load of an unknown session")
+        await expect_error(c, b.request("session/resume", {"sessionId": "20991231_000000_nope", "cwd": "/", "mcpServers": []}),
+                           -32002, "session_not_found", "resume of an unknown session")
+        c.expect(len(backend._sessions) == held, f"a failed load or resume holds no session: {held} -> {len(backend._sessions)}")
+        c.expect(("default", sid) in backend._sessions, "a failed load leaves held sessions alone")
 
         # Agent endpoint: its own profile, its own list.
         ag = await kit.client(url, "/acp/agents/alpha")
@@ -301,6 +307,42 @@ async def checks(c: Checks) -> None:
         c.expect(r["stopReason"] == "end_turn" and text_of(a, sid, "agent_message_chunk") == "Hello world",
                  f"next prompt after cancel_request: {r} {text_of(a, sid, 'agent_message_chunk')!r}")
 
+        # $/cancel_request on a queued prompt that will ask for approval: when it
+        # reaches the head it is interrupted, and no permission request reaches
+        # the client. The next prompt gets its own reply.
+        asked: list[dict] = []
+
+        async def record_permission(p):
+            asked.append(p)
+            return {"outcome": {"outcome": "selected", "optionId": "allow_once"}}
+
+        a.handlers["session/request_permission"] = record_permission
+        a.handlers["elicitation/create"] = slow_pick
+        _, head = a.start_request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "clarify"}]})
+        await asyncio.sleep(0.2)
+        qrid, queued = a.start_request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "approve"}]})
+        await asyncio.sleep(0.1)
+        interrupts = fake.methods().count("session.interrupt")
+        answers = len(fake.answers)
+        await a.notify("$/cancel_request", {"requestId": qrid})
+        try:
+            await asyncio.wait_for(queued, 5)
+            c.fail("$/cancel_request on a queued prompt: answered without an error")
+        except Exception as exc:  # noqa: BLE001
+            c.expect(getattr(exc, "code", None) == -32800, f"queued $/cancel_request gives -32800: {exc}")
+        r = await asyncio.wait_for(head, 10)
+        c.expect(r["stopReason"] == "end_turn", f"the head turn still completes: {r}")
+        await asyncio.sleep(0.8)
+        c.expect(not asked, f"no session/request_permission for a cancelled queued prompt: {asked[:1]}")
+        c.expect(fake.methods().count("session.interrupt") == interrupts + 1,
+                 f"the cancelled queued turn was interrupted: {fake.methods().count('session.interrupt') - interrupts}")
+        c.expect(all(ans == ("approval", {"choice": "deny"}) for ans in fake.answers[answers:] if ans[0] == "approval"),
+                 f"its approval, if asked, was denied: {fake.answers[answers:]}")
+        a.updates.clear()
+        r = await prompt(a, sid, "hi")
+        c.expect(r["stopReason"] == "end_turn" and text_of(a, sid, "agent_message_chunk") == "Hello world",
+                 f"next prompt after a queued cancel: {r} {text_of(a, sid, 'agent_message_chunk')!r}")
+
         # A watcher that disconnects during a permission request doesn't stop the
         # other watcher from answering it.
         d = await kit.client(url)
@@ -331,6 +373,14 @@ async def checks(c: Checks) -> None:
         await e.request("session/close", {"sessionId": esid})
         r = await asyncio.wait_for(hang, 5)
         c.expect(r["stopReason"] == "cancelled", f"close ends the running turn: {r}")
+        closed = backend._sessions.get(("default", esid))
+        c.expect(closed is None, "session/close drops the session and its worker")
+        # Loading it again recreates it.
+        await e.request("session/load", {"sessionId": esid, "cwd": "/", "mcpServers": [], "_meta": {NS: {"omitMessages": True}}})
+        r = await prompt(e, esid, "hi")
+        c.expect(r["stopReason"] == "end_turn", f"prompt after close: {r}")
+        await e.request("session/close", {"sessionId": esid})
+        c.expect(("default", esid) not in backend._sessions, "idle session/close drops the session")
 
         # A network blip (Hermes keeps running the turn): the client gets
         # runtime_restarted, and on the next call the leftover turn is interrupted

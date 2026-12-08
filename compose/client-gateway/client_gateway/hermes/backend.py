@@ -11,7 +11,10 @@ started). Hermes queues a prompt sent during a turn when it carries
 ``queued: true``, so turns per session are a FIFO. Upstream events are handled
 one at a time per session (a queue and a worker each), so the FIFO's head can't
 change under a handler. A turn whose prompt the client cancelled stays in the
-FIFO, marked abandoned, until Hermes completes it; its updates are dropped.
+FIFO, marked abandoned, until Hermes completes it; its updates are dropped,
+its approval and clarify requests are answered deny and cancelled without
+asking a client, and it is interrupted once it is running (on cancel if it is
+the started head, else at its ``message.start``).
 """
 
 from __future__ import annotations
@@ -67,6 +70,9 @@ class Turn:
 
 @dataclass
 class HSession:
+    """Created by session/new, session/load, session/resume or a prompt; dropped
+    by session/close, session/delete or a failed load or resume that created it."""
+
     stored_id: str
     identity: Identity
     runtime_id: str | None = None
@@ -328,11 +334,19 @@ class HermesBackend(Backend):
         return out
 
     async def load_session(self, identity: Identity, params: dict, replay: bool) -> dict:
-        s = self._session(identity, params["sessionId"])
         meta = (params.get("_meta") or {}).get(NS) or {}
         extra = self._setup_params(params)
         omit = (not replay) or bool(meta.get("omitMessages"))
-        res = await self._resume(s, extra, omit_messages=omit)
+        created = (identity.profile, params["sessionId"]) not in self._sessions
+        s = self._session(identity, params["sessionId"])
+        try:
+            res = await self._resume(s, extra, omit_messages=omit)
+        except BaseException:
+            # An unknown id would otherwise leave a session and its worker held.
+            # Keep one that another call has since bound or given a turn.
+            if created and s.runtime_id is None and not s.turns:
+                self._forget(s)
+            raise
         if replay and not omit:
             for update in projection.history_updates(res.get("messages") or []):
                 await self.sink.update(s.stored_id, update)
@@ -351,13 +365,15 @@ class HermesBackend(Backend):
         if s.turns:
             await self._interrupt(s)
             self._end_turns(s)
-        if s.runtime_id is None:
-            return
-        try:
-            await self.upstream.call("session.close", {"session_id": s.runtime_id}, timeout=30)
-        except UPSTREAM_ERRORS as exc:
-            log.info("session.close failed: %s", type(exc).__name__)
-        self._unbind_runtime(s)
+        if s.runtime_id is not None:
+            try:
+                await self.upstream.call("session.close", {"session_id": s.runtime_id}, timeout=30)
+            except UPSTREAM_ERRORS as exc:
+                log.info("session.close failed: %s", type(exc).__name__)
+        # The next load or prompt creates it again. A prompt that queued a turn
+        # during the awaits above keeps it.
+        if not s.turns:
+            self._forget(s)
 
     async def delete_session(self, identity: Identity, session_id: str) -> None:
         await self.close_session(identity, session_id)
@@ -393,16 +409,22 @@ class HermesBackend(Backend):
         return "\n\n".join(p for p in parts if p), context
 
     async def prompt(self, identity: Identity, session_id: str, blocks: list, meta: dict) -> dict:
-        s = self._session(identity, session_id)
         text, context = self._prompt_text(blocks)
         submit: dict = {"text": text}
         if context is not None:
             submit["context"] = context
         turn = Turn(future=asyncio.get_running_loop().create_future())
-        if s.runtime_id is None:
-            # Resume first: after an upstream drop it may find a leftover turn,
-            # which makes this prompt a queued one.
-            await self._resume(s)
+        key = (identity.profile, session_id)
+        while True:
+            s = self._session(identity, session_id)
+            if s.runtime_id is None:
+                # Resume first: after an upstream drop it may find a leftover turn,
+                # which makes this prompt a queued one.
+                await self._resume(s)
+            if self._sessions.get(key) is s:
+                break
+            # session/close dropped it during the resume; start again on a new one.
+            self._unbind_runtime(s)
         # Always queued: Hermes reads it only on its busy path, and it clears
         # `running` after message.complete, so a prompt sent right after a turn can
         # find the session still busy. Without queued, Hermes' default busy mode
@@ -422,11 +444,12 @@ class HermesBackend(Backend):
             stop, usage = await asyncio.shield(turn.future)
         except asyncio.CancelledError:
             # $/cancel_request or a closed socket: Hermes still runs the turn. Stop it
-            # if it's the running one; either way it stays in the FIFO, abandoned,
-            # until its message.complete arrives.
+            # if it's running; one that hasn't started is stopped at its
+            # message.start. Either way it stays in the FIFO, abandoned, until its
+            # message.complete arrives.
             turn.abandoned = True
             turn.future.cancel()
-            if s.turns and s.turns[0] is turn:
+            if s.turns and s.turns[0] is turn and turn.started:
                 asyncio.create_task(self._interrupt(s))
             raise
         stack: dict = {}
@@ -482,6 +505,11 @@ class HermesBackend(Backend):
         turn = s.turns[0] if s.turns else None
         if etype == "message.start" and turn is not None:
             turn.started = True
+            if turn.abandoned:
+                # Cancelled before it ran. Interrupting earlier could reach Hermes
+                # while it is still finishing the turn ahead, which drops this
+                # prompt from its queue with no message.complete to end it here.
+                await self._interrupt(s)
             return
         if etype == "message.complete":
             if turn is None:
@@ -528,6 +556,9 @@ class HermesBackend(Backend):
             return {"value": ""}
         if s is None:
             raise LookupError("request for a session the gateway doesn't hold")
+        if s.turns and s.turns[0].abandoned and method in ("approval", "clarify"):
+            # The client cancelled this turn; it is being interrupted.
+            return projection.approval_answer(None) if method == "approval" else projection.clarify_answer(None)
         task = asyncio.current_task()
         self._requests[rid] = task
         try:
