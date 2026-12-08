@@ -431,9 +431,9 @@ class HermesBackend(Backend):
         key = (identity.profile, session_id)
         while True:
             s = self._session(identity, session_id)
-            if s.reconciling is not None:
-                # Settle an earlier unanswered prompt.submit first, so this prompt
-                # queues behind the turns Hermes actually holds. Never raises.
+            # Settle earlier unanswered prompt.submits first, so this prompt queues
+            # behind the turns Hermes actually holds. A reconcile never raises.
+            while s.reconciling is not None and not s.reconciling.done():
                 await asyncio.shield(s.reconciling)
             if s.runtime_id is None:
                 # Resume first: after an upstream drop it may find a leftover turn,
@@ -509,13 +509,20 @@ class HermesBackend(Backend):
         if turn in s.turns:
             try:
                 res = await self._resume(s)
-            except AcpError as exc:
-                log.info("reconcile resume failed: %s", exc.reason)
+            except Exception as exc:
+                log.info("reconcile resume failed: %s", getattr(exc, "reason", None) or type(exc).__name__)
+            if self._sessions.get((s.identity.profile, s.stored_id)) is not s:
+                # session/close or delete dropped it meanwhile; the resume may
+                # have bound it again.
+                if s.runtime_id and self._by_runtime.get(s.runtime_id) is s:
+                    del self._by_runtime[s.runtime_id]
+                return
             # Handle the events Hermes sent before its answer first, so a
             # message.start or message.complete already received counts.
             barrier = asyncio.get_running_loop().create_future()
             s.events.put_nowait({BARRIER: barrier})
-            await asyncio.wait([barrier], timeout=self.call_timeout)
+            waits = [barrier] if s.worker is None else [barrier, s.worker]
+            await asyncio.wait(waits, timeout=self.call_timeout, return_when=asyncio.FIRST_COMPLETED)
         if turn not in s.turns:
             log.info("reconcile: the unanswered prompt already ended")
         elif turn.started:
