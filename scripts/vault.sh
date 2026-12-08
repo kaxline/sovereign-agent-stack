@@ -32,7 +32,6 @@ HERMES_DATA_DIR="${VAULT_HERMES_DATA_DIR:-${ROOT}/data/hermes}"
 PLUGINS_MARKER=.addon-plugins-changed
 INIT_WAIT_SECONDS=600
 # Regexes live in variables: bash 3.2 parses some unquoted ones in [[ =~ ]] differently.
-SLUG_RULE="--slug must start with a lowercase letter and have at most 31 of a-z, 0-9 and -"
 # The contents of a JSON string as json.dumps writes it: no quote, backslash
 # or control character except as an escape.
 JSON_STR_RE='^([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9A-Fa-f]{4}))*$'
@@ -124,7 +123,6 @@ lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # A regex, not a glob: bash 3.2 bracket ranges follow the locale.
 valid_email() { [[ "$1" =~ $EMAIL_RE ]]; }
-need_slug() { valid_slug "$1" || jl_fail bad_slug "" "$SLUG_RULE"; }
 
 # One value from FILE_TEXT (see load_file), without sourcing anything: CR,
 # surrounding spaces and one pair of quotes dropped, as the broker's parser does.
@@ -514,7 +512,7 @@ cmd_add() {
       *) jl_fail bad_input "" "unknown option for add: $1" ;;
     esac
   done
-  need_slug "$slug"
+  jl_need_slug "$slug"
   [[ "$slug" != local ]] || jl_fail bad_input "" "the slug local belongs to make vault-init"
   local in_mode="" in_region="" in_url="" in_scope="" in_unlock="" in_client_id="" in_client_secret="" in_master_password=""
   if [[ "$JL_JSON" == 1 ]]; then
@@ -943,7 +941,7 @@ instance_unlock() {
 }
 
 need_manual() {
-  valid_slug "$1" || jl_fail bad_slug "" "$SLUG_RULE"
+  jl_need_slug "$1"
   [[ "$1" != local ]] || jl_fail bad_input "" "local uses stored unlock; the broker unlocks it by itself"
   [[ -f "$(instance_file "$1")" ]] \
     || jl_fail not_found "" "no account '$1' in the add-on store — make vault-add"
@@ -1192,7 +1190,7 @@ cmd_remove() {
       *) jl_fail bad_input "" "unknown option for remove: $1" ;;
     esac
   done
-  need_slug "$slug"
+  jl_need_slug "$slug"
   [[ "$slug" != local ]] \
     || jl_fail bad_input "" "the local account is part of make vault-init; BITWARDEN_LOCAL_ENABLED=0 and make up turn local mode off"
   # --json with no instance file: removes what is left and ends with done.
@@ -1639,15 +1637,9 @@ cmd_restore() {
   jl_log "Restored from ${dir}. Next: make up"
 }
 
-for _arg in "$@"; do
-  [[ "$_arg" != --json ]] || JL_JSON=1
-done
-
+jl_scan_json "$@"
 # Commands that print no done line reject --json.
-case "${1:-}" in
-  init | open | backup | restore | up-hook | pre-up | api-token | reload-plugins | help | -h | --help)
-    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${1} does not take --json; run vault.sh --help" ;;
-esac
+jl_reject_json vault.sh "${1:-}" init open backup restore up-hook pre-up api-token reload-plugins help -h --help
 
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;

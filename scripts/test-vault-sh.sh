@@ -150,7 +150,7 @@ no_secret() {
 run frobnicate && fail "unknown subcommand must fail"
 said "Usage: scripts/vault.sh" || fail "unknown subcommand prints usage"
 run add --mode cloud && fail "add without --slug"
-said "--slug must start with a lowercase letter" || fail "add without --slug: message"
+said "--slug must be a lowercase letter" || fail "add without --slug: message"
 run add --slug Bad_1 --mode cloud && fail "bad slug accepted"
 run add --slug 9abc --mode cloud && fail "a slug starting with a digit accepted"
 run add --slug abcdefghijabcdefghijabcdefghijkl --mode cloud && fail "a 32-character slug accepted"
