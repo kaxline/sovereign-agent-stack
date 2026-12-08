@@ -294,7 +294,7 @@ on the host.
 | `MESSAGES_EVENTS_DIR` | `/data/messages-events` | The watcher's outbox, and the triage cursor |
 | `MESSAGES_TRIAGE_STATE` | `<events dir>/.triage.json` | The triage cursor file |
 | `MESSAGES_WEBHOOK_URL` | unset | Forward events here |
-| `MESSAGES_WEBHOOK_SECRET` / `_FILE` | unset | Shared HMAC secret, at least 16 bytes |
+| `MESSAGES_WEBHOOK_SECRET` / `_FILE` | unset | Shared HMAC secret, at least 16 bytes. Empty turns the forwarder off |
 | `MCP_HOST`, `MCP_PORT` | `0.0.0.0`, `8000` | Listener |
 
 ## Synthetic store

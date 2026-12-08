@@ -10,6 +10,11 @@ the stack under another app.
 
 ### Changes
 
+- messages-mcp starts without the forwarder when `MESSAGES_WEBHOOK_URL` is set
+  and the webhook secret is empty, logging `webhook secret empty: new-message
+  alerts off`. It used to exit, and compose restarted it in a loop with no
+  read MCP. A secret shorter than 16 bytes still stops it.
+
 - Client gateway: a `session/prompt` cancelled with `$/cancel_request` while it
   is queued behind another turn is now interrupted when Hermes starts it, and
   its approval and clarify requests are answered deny and cancelled without a
