@@ -2,9 +2,11 @@
 # Install the headless Buzz CLI into data/hermes/.local/bin (bind-mounted at
 # /opt/data/.local/bin inside the hermes container, already on PATH).
 #
-# Prefers extracting usr/bin/buzz from a pinned Buzz Desktop .deb. On arm64
-# (typical Apple Silicon Docker), falls back to a one-shot cargo build when no
-# matching .deb exists. Refuses tiny GUI launcher wrappers.
+# Prefers extracting usr/bin/buzz from a pinned Buzz Desktop .deb, checked
+# against the SHA-256 in deb_sha256 below. With no checksum for the version and
+# arch (arm64 ships no .deb), auto falls back to a one-shot cargo build of the
+# pinned tag with --locked. Every failure stops the install; nothing falls back
+# to unpinned source. Refuses tiny GUI launcher wrappers.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,6 +21,25 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 VERSION="${BUZZ_CLI_VERSION:-$(env_get BUZZ_CLI_VERSION 0.5.20)}"
 # Git ref for cargo fallback (Desktop tag that ships buzz-cli).
 GIT_REF="${BUZZ_CLI_GIT_REF:-desktop-v${VERSION}}"
+# SHA-256 of each Buzz Desktop .deb, keyed VERSION_ARCH: the digest GitHub
+# publishes for the release asset, from
+#   gh api repos/block/buzz/releases/tags/desktop-vVERSION --jq '.assets[] | [.name, .digest]'
+# Add a line when the default version moves. BUZZ_CLI_DEB_SHA256 supplies one
+# for a version not listed.
+deb_sha256() {
+  case "$1" in
+    0.5.20_amd64) echo 55c7de42bc196aed69597b01c25b3daf78aa8840f0f33174d7534e87cac71424 ;;
+  esac
+}
+
+sha256_of() {
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
 DEST_DIR="${ROOT}/data/hermes/.local/bin"
 DEST="${DEST_DIR}/buzz"
 
@@ -82,6 +103,11 @@ try_deb() {
   local tag="desktop-v${VERSION}"
   local deb_name="Buzz_${VERSION}_${deb_arch}.deb"
   local url="https://github.com/block/buzz/releases/download/${tag}/${deb_name}"
+  local want="${BUZZ_CLI_DEB_SHA256:-$(deb_sha256 "${VERSION}_${deb_arch}")}"
+  if [[ -z "$want" ]]; then
+    warn "no SHA-256 for ${deb_name} in install-buzz-cli.sh; set BUZZ_CLI_DEB_SHA256 to install it"
+    return 1
+  fi
   local tmpdir
   tmpdir="$(mktemp -d)"
   # shellcheck disable=SC2064
@@ -91,6 +117,11 @@ try_deb() {
   if ! curl -fsSL --retry 3 -o "${tmpdir}/${deb_name}" "$url"; then
     warn "download failed: ${url}"
     return 1
+  fi
+  local got
+  got="$(sha256_of "${tmpdir}/${deb_name}")"
+  if [[ "$got" != "$want" ]]; then
+    die "${deb_name} SHA-256 is ${got}, want ${want}; not installing it"
   fi
 
   (
@@ -122,6 +153,7 @@ build_with_cargo_docker() {
   command -v docker >/dev/null 2>&1 || die "docker required for cargo fallback"
   local outdir="${ROOT}/data/hermes/.cache/buzz-cli-build"
   mkdir -p "$outdir"
+  rm -f "${outdir}/buzz"
   log "Building buzz-cli via Docker (ref ${GIT_REF}, arch hint ${RUST_TARGET_HINT})"
   log "Release compile usually takes several minutes — cargo progress will print below"
   local platform=""
@@ -137,16 +169,16 @@ build_with_cargo_docker() {
     bash -c '
       set -euo pipefail
       apt-get -qq update && apt-get -qq install -y --no-install-recommends git pkg-config ca-certificates >/dev/null
-      git clone --depth 1 --branch "$GIT_REF" https://github.com/block/buzz.git /src \
-        || git clone --depth 1 https://github.com/block/buzz.git /src
+      if ! git clone --depth 1 --branch "$GIT_REF" https://github.com/block/buzz.git /src; then
+        echo "error: could not clone ref ${GIT_REF} of github.com/block/buzz (set BUZZ_CLI_GIT_REF to a tag that exists)" >&2
+        exit 1
+      fi
       cd /src
-      git fetch --depth 1 origin "refs/tags/${GIT_REF}:refs/tags/${GIT_REF}" 2>/dev/null || true
-      git checkout "$GIT_REF" 2>/dev/null || true
-      # Keep cargo output visible — a silent --locked build looks hung for minutes.
-      cargo build --release -p buzz-cli --locked || cargo build --release -p buzz-cli
+      # Keep cargo output visible: a silent build looks hung for minutes.
+      cargo build --release -p buzz-cli --locked
       install -m 0755 target/release/buzz /out/buzz
     '
-  [[ -f "${outdir}/buzz" ]] || die "cargo docker build did not produce buzz"
+  [[ -f "${outdir}/buzz" ]] || die "cargo build of ${GIT_REF} did not produce buzz"
   install_binary "${outdir}/buzz"
 }
 
@@ -167,7 +199,7 @@ case "$METHOD" in
       # install x86_64 buzz into an aarch64 hermes — Rosetta won't help Linux).
       die "deb install failed for amd64; try BUZZ_CLI_METHOD=cargo"
     else
-      warn "no ${DEB_ARCH} Buzz Desktop .deb for v${VERSION}; building via cargo"
+      warn "no checked ${DEB_ARCH} Buzz Desktop .deb for v${VERSION}; building ${GIT_REF} via cargo"
       build_with_cargo_docker
     fi
     ;;

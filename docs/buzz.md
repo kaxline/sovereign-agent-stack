@@ -106,7 +106,7 @@ make buzz-cli-install
 # → data/hermes/.local/bin/buzz  (PATH: /opt/data/.local/bin inside hermes)
 ```
 
-The script extracts `usr/bin/buzz` from a pinned Desktop `.deb` when available, otherwise builds `buzz-cli` in a one-shot Rust container. Override with `BUZZ_CLI_VERSION`, `BUZZ_CLI_METHOD=deb|cargo|auto`, or `BUZZ_CLI_DEB_ARCH`.
+The script extracts `usr/bin/buzz` from a pinned Desktop `.deb` after checking it against the SHA-256 listed in the script, otherwise builds `buzz-cli` from the pinned tag with `cargo build --locked` in a one-shot Rust container. Only amd64 ships a `.deb`, so arm64 builds. A checksum mismatch, a missing tag or a failed locked build stops the install. Override with `BUZZ_CLI_VERSION`, `BUZZ_CLI_METHOD=deb|cargo|auto`, `BUZZ_CLI_DEB_ARCH`, `BUZZ_CLI_GIT_REF`, or `BUZZ_CLI_DEB_SHA256` for a version the script does not list.
 
 Refuse GUI launcher wrappers: the real CLI is a large ELF binary, not a tiny shell script.
 
