@@ -262,6 +262,52 @@ def test_webhook(tmp: Path) -> None:
         server.shutdown()
 
 
+class FakeFiles:
+    """A FileWatch that never sees a change: wait() advances the fake clock."""
+
+    def __init__(self, clock: Clock, stop: threading.Event, until: float) -> None:
+        self.clock, self.stop, self.until = clock, stop, until
+        self.waits: list[float] = []
+
+    def refresh(self) -> None:
+        pass
+
+    def wait(self, timeout: float) -> bool:
+        self.waits.append(self.clock.now)
+        self.clock.now += timeout
+        if self.clock.now >= self.until or len(self.waits) > 10_000:
+            self.stop.set()
+        return False
+
+    def close(self) -> None:
+        pass
+
+
+def test_backoff(tmp: Path) -> None:
+    """A failing sync backs off for 60s without spinning on zero-length waits."""
+    root = make_store(tmp, "backoff")
+    config, watch, notify = mw.load(write_config(tmp / "backoff.toml", root, watch="poll_seconds = 5"))
+    clock = Clock()
+    start = clock.now
+    lines: list[str] = []
+    w = mw.Watcher(config, watch, notify, clock=clock, log=lines.append)
+    syncs: list[float] = []
+
+    def failing_sync(force_full: bool = False) -> mw.SyncResult:
+        syncs.append(clock.now)
+        raise PermissionError("no access")
+
+    w.sync = failing_sync
+    stop = threading.Event()
+    files = FakeFiles(clock, stop, start + 130)
+    w.run(stop, files=files)
+    expect(len(files.waits) <= 10_000, "the loop stopped by the fake clock, not the wait cap")
+    # One wait per second at most, plus one per sync attempt.
+    expect(len(files.waits) <= 130 + len(syncs) + 2, f"{len(files.waits)} waits in 130 fake seconds")
+    expect([round(t - start) for t in syncs] == [0, 5, 65, 125], f"sync attempts at {[t - start for t in syncs]}")
+    expect(all("permission denied" in line for line in lines), "each failure is logged")
+
+
 def test_live(tmp: Path) -> None:
     """The real loop: kqueue (on macOS), debounce, WAL deleted and recreated."""
     root = make_store(tmp, "live")
@@ -327,6 +373,7 @@ def main() -> int:
         test_sync(tmp)
         test_quiet_and_retry(tmp)
         test_webhook(tmp)
+        test_backoff(tmp)
         test_live(tmp)
     print("ok messages watcher")
     return 0

@@ -425,12 +425,14 @@ class Watcher:
                 sig.append(None)
         return tuple(sig)
 
-    def run(self, stop: threading.Event | None = None) -> None:
-        """Watch until stop is set (or forever)."""
+    def run(self, stop: threading.Event | None = None, files: FileWatch | None = None) -> None:
+        """Watch until stop is set (or forever). Each pass waits for a file
+        change or the next poll, lets a burst of changes settle, then syncs if
+        the store moved or there is queued work. After a failed sync, polls
+        that see no file change are skipped for 60 seconds."""
         stop = stop or threading.Event()
         store = self.config.chat_db
-        files = FileWatch([store, Path(f"{store}-wal"), Path(f"{store}-shm"), store.parent])
-        debounce = self.watch.debounce_ms / 1000
+        files = files or FileWatch([store, Path(f"{store}-wal"), Path(f"{store}-shm"), store.parent])
         backoff = 0.0
         try:
             self._safe_sync(force_full=True)
@@ -440,17 +442,13 @@ class Watcher:
                 files.refresh()
                 changed = files.wait(min(1.0, max(0.0, next_poll - self.clock())))
                 if changed:
-                    quiet_until = time.monotonic() + debounce
-                    give_up = time.monotonic() + max(2.0, debounce * 8)
-                    while time.monotonic() < min(quiet_until, give_up) and not stop.is_set():
-                        if files.wait(min(quiet_until, give_up) - time.monotonic()):
-                            quiet_until = time.monotonic() + debounce
+                    self._debounce(files, stop)
                 if stop.is_set():
                     break
-                due = self.clock() >= next_poll
-                if not changed and not due:
+                if not changed and self.clock() < next_poll:
                     continue
                 if backoff and not changed and self.clock() < backoff:
+                    next_poll = backoff
                     continue
                 current = self._store_signature()
                 if changed or current != seen or self.state["pending"] or self.state["held"] \
@@ -460,6 +458,16 @@ class Watcher:
                 next_poll = self.clock() + self.watch.poll_seconds
         finally:
             files.close()
+
+    def _debounce(self, files: FileWatch, stop: threading.Event) -> None:
+        """Wait until the files have been quiet for debounce_ms, or give up
+        after max(2s, 8 x debounce) of continuous changes."""
+        debounce = self.watch.debounce_ms / 1000
+        quiet_until = time.monotonic() + debounce
+        give_up = time.monotonic() + max(2.0, debounce * 8)
+        while time.monotonic() < min(quiet_until, give_up) and not stop.is_set():
+            if files.wait(min(quiet_until, give_up) - time.monotonic()):
+                quiet_until = time.monotonic() + debounce
 
     def _safe_sync(self, force_full: bool = False) -> bool:
         try:
