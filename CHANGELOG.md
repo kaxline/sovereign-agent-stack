@@ -21,6 +21,20 @@ the stack under another app.
   session held in the gateway; the next load or prompt sets it up again.
   Nothing on the wire changed for prompts that are not cancelled.
 
+- Client gateway: a malformed client frame no longer ends the connection. A
+  request whose `id` is not a string, integer or null is answered
+  `-32600` with reason `invalid_request` and `id: null`; a request whose
+  `params` is not an object, or whose `method` is not a string, is answered
+  `-32600` `invalid_request` with its `id`. A malformed notification, a
+  `$/cancel_request` with a non-scalar `requestId` are dropped, and a client
+  response whose `error` is not an object fails its request as `-32603`. Wrong-typed `prompt`, prompt blocks, `systemPrompt`
+  and `mcpServers` entries are answered `-32602` `invalid_params` instead of
+  `-32603` `internal_error`, with `CLIENT_GATEWAY_VALIDATE` off as in compose.
+  A malformed permission or elicitation answer counts as deny or cancel.
+  `session/cancel` now runs beside the frames that follow it, so a slow
+  interrupt no longer holds up permission answers or new requests on the same
+  socket. Well-formed traffic gets the same answers as before.
+
 ## v0.3.21 — 2026-12-05
 
 ### Upgrade steps

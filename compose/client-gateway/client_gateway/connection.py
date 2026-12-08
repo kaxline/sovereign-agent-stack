@@ -1,8 +1,10 @@
 """One ACP connection: the JSON-RPC loop over a WebSocket.
 
-Each incoming request runs in its own task, so a long ``session/prompt`` doesn't
-hold up ``session/cancel`` or a permission answer on the same socket.
-``$/cancel_request`` cancels that task and the request answers ``-32800``.
+Each incoming request runs in its own task, and so does ``session/cancel``, so a
+long ``session/prompt`` or a slow interrupt doesn't hold up a permission answer
+on the same socket. ``$/cancel_request`` cancels a request's task and the
+request answers ``-32800``. A malformed frame gets an error answer (a request)
+or is dropped (a notification or response); it never ends the connection.
 Logs carry method names, ids and durations only, never params.
 """
 
@@ -28,6 +30,7 @@ from .errors import (
     RESOURCE_NOT_FOUND,
     AcpError,
     error_obj,
+    param_list,
 )
 from .sessions import SessionHub
 from .validate import Validator
@@ -71,6 +74,7 @@ class Connection:
         self._ids = itertools.count(1)
         self._outgoing: dict[int, asyncio.Future] = {}
         self._incoming: dict[object, asyncio.Task] = {}
+        self._notifications: set[asyncio.Task] = set()
         self._closed = False
 
     # -- sending -----------------------------------------------------------
@@ -113,10 +117,13 @@ class Connection:
                     text = await self.transport.receive_text()
                 except Exception:
                     break
-                await self._on_text(text)
+                try:
+                    await self._on_text(text)
+                except Exception:
+                    log.exception("conn %s frame handling failed", self.id)
         finally:
             self._closed = True
-            for task in list(self._incoming.values()):
+            for task in [*self._incoming.values(), *self._notifications]:
                 task.cancel()
             for fut in self._outgoing.values():
                 if not fut.done():
@@ -136,7 +143,17 @@ class Connection:
             )
             return
         if "method" in frame:
+            params = frame.get("params")
             if "id" in frame:
+                rid = frame["id"]
+                if not (rid is None or isinstance(rid, str) or (isinstance(rid, int) and not isinstance(rid, bool))):
+                    await self._send({"jsonrpc": "2.0", "id": None, "error": error_obj(
+                        INVALID_REQUEST, "id must be a string, an integer or null", "invalid_request")})
+                    return
+                if not isinstance(frame["method"], str) or not (params is None or isinstance(params, dict)):
+                    await self._send({"jsonrpc": "2.0", "id": rid, "error": error_obj(
+                        INVALID_REQUEST, "method must be a string and params an object", "invalid_request")})
+                    return
                 if frame["id"] in self._incoming:
                     await self._send({
                         "jsonrpc": "2.0",
@@ -147,32 +164,47 @@ class Connection:
                 task = asyncio.create_task(self._serve(frame))
                 self._incoming[frame["id"]] = task
                 task.add_done_callback(lambda _t, rid=frame["id"]: self._incoming.pop(rid, None))
-            else:
-                await self._on_notification(frame["method"], frame.get("params") or {})
+            elif isinstance(frame["method"], str) and isinstance(params or {}, dict):
+                self._on_notification(frame["method"], params or {})
+            # A malformed notification is dropped: there is nothing to answer.
             return
         rid = frame.get("id")
         fut = self._outgoing.get(rid) if isinstance(rid, int) else None
         if fut is None or fut.done():
             return
         if "error" in frame:
-            err = frame["error"] or {}
-            fut.set_exception(AcpError(err.get("code", INTERNAL_ERROR), err.get("message", "client error")))
+            err = frame["error"] if isinstance(frame["error"], dict) else {}
+            code = err.get("code")
+            message = err.get("message")
+            fut.set_exception(AcpError(
+                code if isinstance(code, int) else INTERNAL_ERROR,
+                message if isinstance(message, str) else "client error",
+            ))
         else:
             fut.set_result(frame.get("result") or {})
 
-    async def _on_notification(self, method: str, params: dict) -> None:
+    def _on_notification(self, method: str, params: dict) -> None:
         if method == "$/cancel_request":
-            task = self._incoming.get(params.get("requestId"))
+            rid = params.get("requestId")
+            task = self._incoming.get(rid) if isinstance(rid, (str, int)) else None
             if task is not None:
                 task.cancel()
         elif method == "session/cancel":
             sid = params.get("sessionId")
             if isinstance(sid, str):
-                try:
-                    await self.backend.cancel(self.identity, sid)
-                except AcpError as exc:
-                    log.info("conn %s session/cancel: %s", self.id, exc.reason)
+                # Its interrupt can take up to 30 s; frames behind it keep flowing.
+                task = asyncio.create_task(self._cancel(sid))
+                self._notifications.add(task)
+                task.add_done_callback(self._notifications.discard)
         # Unknown notifications are ignored, as JSON-RPC allows.
+
+    async def _cancel(self, sid: str) -> None:
+        try:
+            await self.backend.cancel(self.identity, sid)
+        except AcpError as exc:
+            log.info("conn %s session/cancel: %s", self.id, exc.reason)
+        except Exception:
+            log.exception("conn %s session/cancel failed", self.id)
 
     async def _serve(self, frame: dict) -> None:
         rid, method, params = frame["id"], frame["method"], frame.get("params") or {}
@@ -283,7 +315,7 @@ async def _session_prompt(conn: Connection, params: dict) -> dict:
     sid = _sid(params)
     if conn not in conn.hub.watchers(sid):
         raise AcpError(RESOURCE_NOT_FOUND, "session is not open on this connection", "session_not_open")
-    blocks = params.get("prompt") or []
+    blocks = param_list(params.get("prompt"), "prompt")
     meta = (params.get("_meta") or {}).get(NS) or {}
     return await conn.backend.prompt(conn.identity, sid, blocks, meta)
 
