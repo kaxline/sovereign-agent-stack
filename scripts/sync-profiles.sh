@@ -12,7 +12,7 @@
 # this script added or adopted it, which it records in COMPOSE_PROFILES_MANAGED.
 # A profile written into COMPOSE_PROFILES by hand while its flag is 0 keeps
 # running, with a warning, as it did before this script existed. Profiles with
-# no flag (core, n8n-postgres-legacy, anything from an override file) are never
+# no flag (core, anything from an override file) are never
 # touched.
 set -euo pipefail
 

@@ -12,6 +12,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "${ROOT}/scripts/lib/json-lines.sh"
 # shellcheck source=lib/secret.sh
 . "${ROOT}/scripts/lib/secret.sh"
+# shellcheck source=lib/env.sh
+. "${ROOT}/scripts/lib/env.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -97,6 +99,56 @@ esac
 eq "norm /mcp//" "$(jl_norm_url https://h/mcp//)" 'https://h'
 eq "norm suffix" "$(jl_norm_url https://h/api/v2/mcp/ /api/v2/mcp)" 'https://h'
 eq "norm plain" "$(jl_norm_url https://h/x)" 'https://h/x'
+
+# --- jl_scan_json, jl_reject_json --------------------------------------------
+eq "scan finds --json" "$(JL_JSON=0; jl_scan_json status --slug a --json; echo "$JL_JSON")" 1
+eq "scan without --json" "$(JL_JSON=0; jl_scan_json status --slug --jsonx; echo "$JL_JSON")" 0
+eq "scan no args" "$(JL_JSON=0; jl_scan_json; echo "$JL_JSON")" 0
+rc=0
+( jl_init; jl_reject_json x.sh open open ensure ) > "$tmp/out" 2> /dev/null || rc=$?
+eq "reject exit" "$rc" 2
+eq "reject out" "$(cat "$tmp/out")" '{"phase":"error","error":"bad_input","step":null,"message":"open does not take --json; run x.sh --help","logTail":[]}'
+rc=0
+( jl_init; jl_reject_json x.sh status open ensure ) > "$tmp/out" 2>&1 || rc=$?
+eq "reject other command" "$rc|$(cat "$tmp/out")" '0|'
+rc=0
+( jl_init; JL_JSON=0; jl_reject_json x.sh open open ensure ) > "$tmp/out" 2>&1 || rc=$?
+eq "reject without --json" "$rc|$(cat "$tmp/out")" '0|'
+
+# --- jl_need_slug ------------------------------------------------------------
+rule='must be a lowercase letter followed by at most 30 of a-z, 0-9 and -'
+for s in a a-1 "a$(printf 'b%.0s' $(seq 30))"; do
+  rc=0
+  ( jl_init; jl_need_slug "$s" ) > "$tmp/out" 2>&1 || rc=$?
+  eq "slug $s" "$rc|$(cat "$tmp/out")" '0|'
+done
+for s in 9abc Bad_1 "a$(printf 'b%.0s' $(seq 31))" $'a\nb'; do
+  rc=0
+  ( jl_init; jl_need_slug "$s" ) > "$tmp/out" 2> /dev/null || rc=$?
+  eq "bad slug $s exit" "$rc" 2
+  case "$(cat "$tmp/out")" in
+    *'"error":"bad_slug"'*"$rule"*) ;;
+    *) fail "bad slug $s: $(cat "$tmp/out")" ;;
+  esac
+done
+( jl_init; jl_need_slug 9abc ) > "$tmp/out" 2> /dev/null || true
+eq "bad slug line" "$(cat "$tmp/out")" "{\"phase\":\"error\",\"error\":\"bad_slug\",\"step\":null,\"message\":\"slug '9abc' ${rule}\",\"logTail\":[]}"
+( jl_init; jl_need_slug "" ) > "$tmp/out" 2> /dev/null || true
+case "$(cat "$tmp/out")" in *"\"message\":\"--slug ${rule}\""*) ;; *) fail "empty slug: $(cat "$tmp/out")" ;; esac
+( jl_init; JL_STEP=start jl_need_slug 9abc ) > "$tmp/out" 2> /dev/null || true
+case "$(cat "$tmp/out")" in *'"step":"start"'*) ;; *) fail "jl_need_slug step: $(cat "$tmp/out")" ;; esac
+
+# --- jl_escape, jl_escape_exact ----------------------------------------------
+eq "escape" "$(jl_escape 'a"b\c')" 'a\"b\\c'
+eq "escape keeps control" "$(jl_escape $'a\tb\x01c')" $'a\tb\x01c'
+eq "escape_exact" "$(jl_escape_exact $'a"\\\t\n\r\x01\x1fz')" 'a\"\\\t\n\r\u0001\u001fz'
+eq "escape_exact trailing newline" "$(jl_escape_exact $'pw\n')" 'pw\n'
+eq "escape_exact plain" "$(jl_escape_exact 'héllo wörld')" 'héllo wörld'
+for v in $'p"w\\\t\nx\x02' 'plain' $'\x7f\x1b[0m'; do
+  # shellcheck disable=SC2016
+  printf '"%s"' "$(jl_escape_exact "$v")" | python3 -I -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v == sys.argv[1] else 1)' "$v" \
+    || fail "jl_escape_exact round trip: $(printf '%q' "$v")"
+done
 
 # --- write_secret_value ------------------------------------------------------
 write_secret_value "$tmp/s/k" v

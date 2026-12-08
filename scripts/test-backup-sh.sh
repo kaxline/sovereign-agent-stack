@@ -71,8 +71,8 @@ mkdir -p "${FAKE}/volumes/proj_n8n_storage" "${FAKE}/volumes/proj_neo4j_data" \
 printf 'workflow\n' > "${FAKE}/volumes/proj_n8n_storage/db.sqlite"
 printf 'graph\n' > "${FAKE}/volumes/proj_neo4j_data/store"
 # Compose's volume list: two to back up, three on the skip list, and one
-# (postgres_storage) that was never created.
-printf 'n8n_storage\nemail_index\nneo4j_data\nhermes_uv_cache\npostgres_storage\nsearch_gate_data\n' > "${FAKE}/compose-volumes"
+# (old_overlay_data) that was never created.
+printf 'n8n_storage\nemail_index\nneo4j_data\nhermes_uv_cache\nold_overlay_data\nsearch_gate_data\n' > "${FAKE}/compose-volumes"
 : > "${FAKE}/running"
 cat > "${tmp}/bin/docker" << 'EOF'
 #!/bin/sh
@@ -109,7 +109,7 @@ out="$(run --plan --json)"
 for p in stack data data-root dir-SIGNAL_CLI_DATA_DIR dir-VIKUNJA_FILES_DIR volume-n8n_storage volume-neo4j_data; do
   case "$out" in *"\"part\":\"${p}\""*) ;; *) fail "--plan lacks ${p}: $out" ;; esac
 done
-for p in email_index search_gate_data hermes_uv_cache postgres_storage; do
+for p in email_index search_gate_data hermes_uv_cache old_overlay_data; do
   case "$out" in *"volume-${p}"*) fail "--plan has volume-${p}: $out" ;; esac
 done
 case "$out" in *dir-MAIL_INDEX_DIR* | *dir-LIGHTRAG_KEY*) fail "--plan has a skipped or non-bind key: $out" ;; esac
@@ -230,12 +230,12 @@ run restore --from "$bdir" --json > /dev/null || fail "restore into a moved stac
 out="$(run --plan --skip-volume neo4j_data --json)"
 case "$out" in *volume-neo4j_data*) fail "--plan still has the skipped volume: $out" ;; esac
 case "$out" in *'"phase":"skip","volume":"neo4j_data"'*) ;; *) fail "--plan does not show the skip: $out" ;; esac
-out="$(run --skip-volume neo4j_data --skip-volume postgres_storage --json)" || fail "create --skip-volume failed: $out"
-case "$out" in *'"phase":"done"'*'"skipped":["neo4j_data","postgres_storage"]'*) ;; *) fail "skip done line: $out" ;; esac
+out="$(run --skip-volume neo4j_data --skip-volume old_overlay_data --json)" || fail "create --skip-volume failed: $out"
+case "$out" in *'"phase":"done"'*'"skipped":["neo4j_data","old_overlay_data"]'*) ;; *) fail "skip done line: $out" ;; esac
 sbdir="$(printf '%s' "$out" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')"
 [ ! -e "${sbdir}/volume-neo4j_data.tar.gz" ] || fail "skipped volume was backed up"
 [ -f "${sbdir}/volume-n8n_storage.tar.gz" ] || fail "--skip-volume dropped another volume"
-python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["skipped"]==["neo4j_data","postgres_storage"], m' \
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["skipped"]==["neo4j_data","old_overlay_data"], m' \
   "${sbdir}/manifest.json" || fail "manifest skipped"
 printf 'graph-v2\n' > "${FAKE}/volumes/proj_neo4j_data/store"
 run restore --from "$sbdir" --json > /dev/null || fail "restore of a backup with a skipped volume failed"

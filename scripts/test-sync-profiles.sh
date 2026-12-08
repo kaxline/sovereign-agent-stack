@@ -127,9 +127,9 @@ else
 fi
 
 # Profiles without a flag are untouched, and order is kept.
-printf 'COMPOSE_PROFILES=signal,core,n8n-postgres-legacy,custom\nOPENCODE_MCP_ENABLED=yes\n' > "${tmp}/.env"
+printf 'COMPOSE_PROFILES=signal,core,legacy-overlay,custom\nOPENCODE_MCP_ENABLED=yes\n' > "${tmp}/.env"
 sync
-expect "unflagged profiles kept in order" COMPOSE_PROFILES signal,core,n8n-postgres-legacy,custom,coding
+expect "unflagged profiles kept in order" COMPOSE_PROFILES signal,core,legacy-overlay,custom,coding
 
 # Legacy hermes-webui name and spaces are cleaned.
 printf 'COMPOSE_PROFILES=core, hermes-webui\n' > "${tmp}/.env"
