@@ -108,7 +108,7 @@ whether its profile is on.
 | **`search-gate`** | `SEARCH_GATE_ENABLED` | One SearXNG engine at a time ([docs/searxng.md](docs/searxng.md#search-gate)) |
 | **`client-gateway`** | none; add it to `COMPOSE_PROFILES` | ACP over a WebSocket for Boundary and other ACP clients ([compose/client-gateway/ACP.md](compose/client-gateway/ACP.md)) |
 
-`bitwarden-tools` and `n8n-postgres-legacy` are internal: scripts start the first, and the second exists for older overrides.
+`bitwarden-tools` is internal: scripts start it.
 
 `./scripts/setup.sh --rag --calendar` sets the flags and runs any first-time
 setup a service needs (secrets, config files), so use it the first time you

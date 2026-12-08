@@ -89,14 +89,14 @@ Alternatively, create credentials manually in the n8n UI and re-attach them to t
 
 Releases up to v0.3.2 defined a Postgres service for n8n, but n8n never used it: the `n8n` service's environment list replaced the shared one, so it never got the `DB_*` settings and ran on SQLite all along. `n8n-import` did get them and seeded the demo data into Postgres, where n8n never saw it. Your workflows, credentials and owner account are in SQLite, so the upgrade leaves them where they are.
 
-After moving to this release and running `docker compose up -d`, remove the old Postgres container. Its volume holds only the demo data `n8n-import` put there:
+The service has since been removed. If the old container or its volume is still there, remove them with plain Docker commands. The volume holds only the demo data `n8n-import` put there. Add your `CONTAINER_PREFIX` to the container name and use your `COMPOSE_PROJECT_NAME` (default `assistant`) in the volume name:
 
 ```bash
-docker compose --profile n8n-postgres-legacy rm -sf postgres
-docker volume rm assistant_postgres_storage   # optional
+docker rm -f n8n-postgres
+docker volume rm assistant_postgres_storage
 ```
 
-Downstream overlays: bind `n8n-import`'s `/home/node/.n8n` to the same place as n8n's, and drop any override of the `postgres` service. The service is kept, under a profile nothing enables, only so those overrides still parse; it will be removed in a later release.
+Downstream overlays: bind `n8n-import`'s `/home/node/.n8n` to the same place as n8n's, and drop any override of the `postgres` service. An override of it now defines a new, incomplete service and fails `docker compose config`.
 
 An existing install never got the starter workflows in n8n. To add them with the demo credentials (IDs that already exist are overwritten):
 

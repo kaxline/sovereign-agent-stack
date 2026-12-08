@@ -18,10 +18,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LIB = HERE.parent / "lib"
-if str(LIB) not in sys.path:
-    sys.path.insert(0, str(LIB))
+for sub in ("lib", "mcp"):
+    if str(HERE.parent / sub) not in sys.path:
+        sys.path.insert(0, str(HERE.parent / sub))
 
+import forwarder as fw  # noqa: E402
 import messages_index as mi  # noqa: E402
 import messages_watch as mw  # noqa: E402
 import synthetic_messages as sm  # noqa: E402
@@ -262,6 +263,99 @@ def test_webhook(tmp: Path) -> None:
         server.shutdown()
 
 
+def test_event_limits(tmp: Path) -> None:
+    """Events from a large unnamed group and a long burst fit the forwarder's limits."""
+    root = make_store(tmp, "limits")
+    config, _, notify = mw.load(write_config(tmp / "limits.toml", root,
+                                             notify=f'chats = ["*"]\noutbox = "{tmp / "limits-out"}"'))
+    mi.run(config)
+    now = time.time()
+    db = sqlite3.connect(config.index)
+    # Synthetic rows written straight into the index: a 40-person unnamed group
+    # with 1,500 new messages from 60 senders (fictional +1 415 555 01xx numbers).
+    people = [{"handle": f"+141555501{i:02d}", "name": f"Participant Number {i:02d}"} for i in range(40)]
+    big = "iMessage;+;chat000000000000000040"
+    db.execute("INSERT INTO chats VALUES (?,?,?,?,?)", (big, None, "iMessage", 1, json.dumps(people)))
+    cols = [r[1] for r in db.execute("PRAGMA table_info(messages)") if r[1] != "id"]
+    template = db.execute(f"SELECT {', '.join(cols)} FROM messages WHERE is_from_me = 0 AND kind = 'message'"
+                          " LIMIT 1").fetchone()
+    ids = []
+    for i in range(1500):
+        row = dict(zip(cols, template), guid=f"limits-{i:04d}", chat_guid=big, date=int(now) - 60 + i // 100,
+                   sender=f"+141555501{i % 60:02d}", sender_name=f"Sender {i % 60:02d}")
+        ids.append(db.execute(f"INSERT INTO messages ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                              list(row.values())).lastrowid)
+    db.commit()
+    db.close()
+
+    [event] = mw.new_message_events(config.index, ids, notify, now)
+    expect(event["count"] == 1500, f"count stays true: {event['count']}")
+    expect(len(event["chat"]["name"]) <= mw.MAX_NAME and event["chat"]["name"].endswith(" more"),
+           f"title trimmed: {event['chat']['name']}")
+    expect(event["chat"]["name"].startswith("Participant Number 00, Participant Number 01"), "title starts with names")
+    expect(len(event["senders"]) == mw.MAX_SENDERS, f"{len(event['senders'])} senders")
+    expect(event["message_ids"] == ids[-mw.MAX_IDS:], "the newest ids are kept")
+    expect(fw.clean_event(json.loads(json.dumps(event))) == event, "the forwarder accepts it unchanged")
+    expect(len(json.dumps(event).encode()) <= fw.MAX_FILE_BYTES, "the event file fits the forwarder's size cap")
+
+    # Quiet hours fold events together; the held event stays inside the limits too.
+    held = mw.merge_held([dict(event)], [dict(event, message_ids=list(event["message_ids"]),
+                                              senders=[f"Late {i}" for i in range(60)])])
+    expect(len(held) == 1 and held[0]["count"] == 3000, f"merged count: {held[0]['count']}")
+    expect(fw.clean_event(json.loads(json.dumps(held[0]))) == held[0], "a merged event passes the forwarder")
+
+    long_name = mw._title("x" * 500, [], big)
+    expect(len(long_name) == mw.MAX_NAME, "a long chat name is cut to the limit")
+    small = {"senders": ["a"], "message_ids": [1, 2], "count": 2}
+    expect(mw.fit_limits(dict(small)) == small, "an event under the limits is unchanged")
+
+
+class FakeFiles:
+    """A FileWatch that never sees a change: wait() advances the fake clock."""
+
+    def __init__(self, clock: Clock, stop: threading.Event, until: float) -> None:
+        self.clock, self.stop, self.until = clock, stop, until
+        self.waits: list[float] = []
+
+    def refresh(self) -> None:
+        pass
+
+    def wait(self, timeout: float) -> bool:
+        self.waits.append(self.clock.now)
+        self.clock.now += timeout
+        if self.clock.now >= self.until or len(self.waits) > 10_000:
+            self.stop.set()
+        return False
+
+    def close(self) -> None:
+        pass
+
+
+def test_backoff(tmp: Path) -> None:
+    """A failing sync backs off for 60s without spinning on zero-length waits."""
+    root = make_store(tmp, "backoff")
+    config, watch, notify = mw.load(write_config(tmp / "backoff.toml", root, watch="poll_seconds = 5"))
+    clock = Clock()
+    start = clock.now
+    lines: list[str] = []
+    w = mw.Watcher(config, watch, notify, clock=clock, log=lines.append)
+    syncs: list[float] = []
+
+    def failing_sync(force_full: bool = False) -> mw.SyncResult:
+        syncs.append(clock.now)
+        raise PermissionError("no access")
+
+    w.sync = failing_sync
+    stop = threading.Event()
+    files = FakeFiles(clock, stop, start + 130)
+    w.run(stop, files=files)
+    expect(len(files.waits) <= 10_000, "the loop stopped by the fake clock, not the wait cap")
+    # One wait per second at most, plus one per sync attempt.
+    expect(len(files.waits) <= 130 + len(syncs) + 2, f"{len(files.waits)} waits in 130 fake seconds")
+    expect([round(t - start) for t in syncs] == [0, 5, 65, 125], f"sync attempts at {[t - start for t in syncs]}")
+    expect(all("permission denied" in line for line in lines), "each failure is logged")
+
+
 def test_live(tmp: Path) -> None:
     """The real loop: kqueue (on macOS), debounce, WAL deleted and recreated."""
     root = make_store(tmp, "live")
@@ -327,6 +421,8 @@ def main() -> int:
         test_sync(tmp)
         test_quiet_and_retry(tmp)
         test_webhook(tmp)
+        test_backoff(tmp)
+        test_event_limits(tmp)
         test_live(tmp)
     print("ok messages watcher")
     return 0

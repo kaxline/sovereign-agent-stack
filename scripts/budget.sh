@@ -142,15 +142,6 @@ require_uid() {
   jl_fail not_found "" "on Linux the MCP containers read ${what} as uid 1000 (the image's node user), and the files would be mode 600 owned by uid ${uid}, so they couldn't open them. Run this as the uid 1000 user; nothing written"
 }
 
-# json_escape TEXT: TEXT escaped for inside a JSON string, for the bodies sent
-# to the Actual server and to addon.sh (not for the lines this script prints).
-json_escape() {
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '%s' "$s"
-}
-
 # Asks in a terminal and prints the answer; prints nothing without one.
 # $1 = 1 hides the input.
 ask() {
@@ -243,26 +234,6 @@ parse_user_files() {
 
 # --- Input ---
 
-# json_escape_exact TEXT: TEXT escaped for inside a JSON string with every
-# character kept: control characters become \uXXXX (or \t, \n, \r).
-json_escape_exact() {
-  local s i c
-  s="$(json_escape "$1")"
-  if [[ "$s" == *[[:cntrl:]]* ]]; then
-    for i in $(seq 1 31); do
-      # shellcheck disable=SC2059
-      printf -v c "\\$(printf '%03o' "$i")"
-      case "$i" in
-        9) s="${s//"$c"/\\t}" ;;
-        10) s="${s//"$c"/\\n}" ;;
-        13) s="${s//"$c"/\\r}" ;;
-        *) s="${s//"$c"/$(printf '\\u%04x' "$i")}" ;;
-      esac
-    done
-  fi
-  printf '%s' "$s"
-}
-
 # shellcheck disable=SC2034
 in_server="" in_sync_id=""
 # shellcheck disable=SC2034
@@ -326,7 +297,7 @@ sign_in() {
   pw="$in_password"
   [[ -n "$pw" ]] || pw="$local_pw"
   [[ -n "$pw" ]] || jl_fail login_refused "" "no password or session token given"
-  api_body="$(printf '{"loginMethod":"password","password":"%s"}' "$(json_escape_exact "$pw")")"
+  api_body="$(printf '{"loginMethod":"password","password":"%s"}' "$(jl_escape_exact "$pw")")"
   api_call POST /account/login
   token="$(json_field "$api_resp" token)"
   [[ -n "$token" ]] && return 0
@@ -342,7 +313,7 @@ cmd_budgets() {
   local arg
   for arg in "$@"; do
     case "$arg" in
-      --json) JL_JSON=1 ;;
+      --json) ;;
       *) jl_die "usage: budget.sh budgets --json < input" bad_input ;;
     esac
   done
@@ -365,7 +336,7 @@ cmd_budgets() {
   jl_done "\"budgets\":[${list}]"
 }
 
-# hook_args CMD ARGS...: sets slug and JL_JSON=1 from "--slug SLUG --json", and
+# hook_args CMD ARGS...: sets slug from "--slug SLUG --json" (and needs --json), and
 # for connect replace=1 from --replace (addon.sh connect --force).
 hook_args() {
   local cmd="$1" usage
@@ -375,7 +346,7 @@ hook_args() {
   [[ "$cmd" == connect ]] || usage="usage: budget.sh $cmd --slug SLUG --json"
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --json) JL_JSON=1 ;;
+      --json) ;;
       --slug) [[ $# -ge 2 ]] || jl_die "$usage" bad_input; slug="$2"; shift ;;
       --replace) [[ "$cmd" == connect ]] || jl_die "$usage" bad_input; replace=1 ;;
       *) jl_die "$usage" bad_input ;;
@@ -383,7 +354,7 @@ hook_args() {
     shift
   done
   [[ "$JL_JSON" == 1 ]] || jl_die "$usage" bad_input
-  valid_slug "$slug" || jl_fail bad_slug "" "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
+  jl_need_slug "$slug"
 }
 
 # secrets_dir: sets sdir to <data root>/addons/actual/secrets.
@@ -552,7 +523,7 @@ cmd_init() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --server-only) server_only=1; shift ;;
-      --json) JL_JSON=1; shift ;;
+      --json) shift ;;
       *) jl_die "unknown option for init: $1" bad_input ;;
     esac
   done
@@ -717,7 +688,7 @@ cmd_status() {
   local slug="" idir="" sdir="" f s list="" sep=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --json) JL_JSON=1 ;;
+      --json) ;;
       --slug) [[ $# -ge 2 ]] || jl_die "usage: budget.sh status [--slug SLUG] --json" bad_input; slug="$2"; shift ;;
       *) jl_die "usage: budget.sh status [--slug SLUG] --json" bad_input ;;
     esac
@@ -725,7 +696,7 @@ cmd_status() {
   done
   [[ "$JL_JSON" == 1 ]] || jl_die "usage: budget.sh status [--slug SLUG] --json" bad_input
   if [[ -n "$slug" ]]; then
-    valid_slug "$slug" || jl_fail bad_slug "" "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
+    jl_need_slug "$slug"
   fi
   instances_dir
   if [[ -n "$slug" ]]; then
@@ -756,7 +727,7 @@ cmd_access() {
   local slug="" want="" arg n=0 idir="" sdir=""
   for arg in "$@"; do
     case "$arg" in
-      --json) JL_JSON=1 ;;
+      --json) ;;
       *)
         n=$((n + 1))
         case "$n" in
@@ -768,7 +739,7 @@ cmd_access() {
     esac
   done
   [[ "$n" == 2 ]] || jl_die "usage: budget.sh access SLUG read|write [--json]" bad_input
-  valid_slug "$slug" || jl_fail bad_slug "" "slug must be 1-31 characters of a-z, 0-9 and -, starting with a letter"
+  jl_need_slug "$slug"
   case "$want" in
     read | write) ;;
     *) jl_fail bad_input "" "access must be read or write" ;;
@@ -839,7 +810,7 @@ write_share_tokens() {
 cmd_prepare() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --json) JL_JSON=1; shift ;;
+      --json) shift ;;
       *) jl_die "usage: budget.sh prepare [--json]" bad_input ;;
     esac
   done
@@ -944,7 +915,7 @@ cmd_connect_cli() {
   [[ -n "$enc" ]] || enc="$(ask 1 "Encryption password (Enter if the budget isn't end-to-end encrypted)")"
   if [[ -z "$sync" ]]; then
     local lines found n id msg
-    lines="$(printf '{"server":"%s","password":"%s"}' "$(json_escape_exact "$url")" "$(json_escape_exact "$pw")" \
+    lines="$(printf '{"server":"%s","password":"%s"}' "$(jl_escape_exact "$url")" "$(jl_escape_exact "$pw")" \
       | "${BASH_SOURCE[0]}" budgets --json 2> /dev/null || true)"
     # One line per answer: "ok N ID" or "error MESSAGE", fields split on tabs.
     found="$(printf '%s\n' "$lines" | stack_python -c '
@@ -971,10 +942,10 @@ for line in sys.stdin:
     sync="$id"
   fi
   local body
-  body="$(printf '{"server":"%s","sync_id":"%s"' "$(json_escape_exact "$url")" "$(json_escape_exact "$sync")")"
+  body="$(printf '{"server":"%s","sync_id":"%s"' "$(jl_escape_exact "$url")" "$(jl_escape_exact "$sync")")"
   [[ "$access" != write ]] || body="${body},\"bind\":{\"default\":\"rw\",\"browser\":\"rw\",\"api-server\":\"ro\"}"
-  [[ -z "$pw" ]] || body="${body},\"password\":\"$(json_escape_exact "$pw")\""
-  [[ -z "$enc" ]] || body="${body},\"encryption_password\":\"$(json_escape_exact "$enc")\""
+  [[ -z "$pw" ]] || body="${body},\"password\":\"$(jl_escape_exact "$pw")\""
+  [[ -z "$enc" ]] || body="${body},\"encryption_password\":\"$(jl_escape_exact "$enc")\""
   printf '%s}' "$body" | addon_human budget actual connect "$slug" ${force:+"$force"} >&2
 }
 
@@ -987,16 +958,9 @@ cmd_disconnect_cli() {
   addon_human budget actual disconnect "$slug" < /dev/null >&2
 }
 
-for _a in "$@"; do
-  # shellcheck disable=SC2034  # read by lib/json-lines.sh
-  [[ "$_a" != --json ]] || JL_JSON=1
-done
-
+jl_scan_json "$@"
 # Commands that print no done line reject --json.
-case "${1:-}" in
-  open | ensure | connect-cli | disconnect-cli | help | -h | --help)
-    [[ "$JL_JSON" != 1 ]] || jl_fail bad_input "" "${1} does not take --json; run budget.sh --help" ;;
-esac
+jl_reject_json budget.sh "${1:-}" open ensure connect-cli disconnect-cli help -h --help
 
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;

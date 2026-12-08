@@ -516,11 +516,11 @@ with tempfile.TemporaryDirectory() as tmp:
 # --- addon_cli: an mcp entry without a name (Twenty's `instances` entry) ----------
 NONAME = copy.deepcopy(MANIFEST)
 NONAME["mcp"] = [{"name": "named", "when": {"gate": "GPTR_EXTRA_ENABLED"}}, {"instances": {"from": "workspace"}}]
-check("_toggle_fields skips an mcp entry without a name",
-      addon_cli._plan_fields(NONAME)["mcp"] == ["named@GPTR_EXTRA_ENABLED"],
-      str(addon_cli._plan_fields(NONAME)["mcp"]))
+check("_plan_fields skips an mcp entry without a name",
+      addon_cli._plan_fields(NONAME, "enable")["mcp"] == ["named@GPTR_EXTRA_ENABLED"],
+      str(addon_cli._plan_fields(NONAME, "enable")["mcp"]))
 NONAME["mcp"] = {"instances": {"from": "workspace"}}
-check("_toggle_fields copes with a single nameless mcp object", addon_cli._plan_fields(NONAME)["mcp"] == [])
+check("_plan_fields copes with a single nameless mcp object", addon_cli._plan_fields(NONAME, "enable")["mcp"] == [])
 
 # --- addon_cli hook-events: which hook lines are relayed ----------------------------
 def hook_events(text: str):

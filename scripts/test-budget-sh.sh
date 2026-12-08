@@ -429,7 +429,7 @@ disconnect_run nope
 disconnect_run Bad_Slug
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_slug ] || fail "disconnect bad slug"
 [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] || fail "a bad slug is one error line"
-grep -q '^\[budget\] ERROR: slug must be' "$tmp/jerr" || fail "a bad slug prints [budget] ERROR on stderr ($(cat "$tmp/jerr"))"
+grep -q '^\[budget\] ERROR: slug .Bad_Slug. must be a lowercase letter' "$tmp/jerr" || fail "a bad slug prints [budget] ERROR on stderr ($(cat "$tmp/jerr"))"
 rm -f "$sec/other.session_token"
 
 # --- status ---
