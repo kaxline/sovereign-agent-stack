@@ -35,6 +35,13 @@ the stack under another app.
   interrupt no longer holds up permission answers or new requests on the same
   socket. Well-formed traffic gets the same answers as before.
 
+- Client gateway: `session/load` sends the history replay only to the
+  connection that loads the session. Before, every connection already watching
+  the session got the whole history again as `session/update` notifications,
+  and a client that appends updates to its transcript showed it twice. The
+  loading connection's replay is unchanged, and live updates still reach every
+  watcher.
+
 ## v0.3.21 — 2026-12-05
 
 ### Upgrade steps
