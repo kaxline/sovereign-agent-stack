@@ -33,6 +33,7 @@ Per-service setup, usage, and verification guides. See the [project README](../R
 | [Moving chat history](sessions.md) | `core` / Hermes | Export sessions from every profile and import them into another install |
 | [SSH listener](ssh-listener.md) | host, apart from the stack | SSH to a host behind NAT or with port 22 closed, over HyperDHT, for allowed client keys |
 | [Extending the stack](extending.md) | downstream | Second copies, overlay mounts, worker mounts, model key rotation |
+| [Notices](notices/README.md) | downstream | Output and exit-code changes a downstream app has to act on, one file per change |
 | [Contracts](contracts/README.md) | downstream | Each category's interface and current implementation, for swapping one out |
 | [Releasing](releasing.md) | maintainers | Version tags and the changelog |
 | [Upstream proposals](upstream/client-context.md) | maintainers | Drafts for moving gateway overlays into Hermes ([history budget](upstream/history-budget.md)); not filed |
