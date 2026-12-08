@@ -415,7 +415,6 @@ upsert_env .env WEBUI_TITLE "'${WEBUI_TITLE}'"
 
 # --- Secrets ---
 set_env_if_placeholder .env NEO4J_PASSWORD "$(rand_secret)"
-set_env_if_placeholder .env POSTGRES_PASSWORD "$(rand_secret)"
 set_env_if_placeholder .env OPENCODE_SERVER_PASSWORD "$(rand_secret)"
 set_env_if_placeholder .env LIGHTRAG_API_KEY "lr_$(rand_hex 16)"
 set_env_if_placeholder .env N8N_ENCRYPTION_KEY "$(rand_hex 16)"
@@ -431,7 +430,7 @@ set_env_if_placeholder .env HERMES_DASHBOARD_HANDOFF_SECRET "$(rand_hex 32)"
 set_env_if_placeholder .env CLIENT_API_TOKEN "$(rand_hex 32)"
 set_env_if_placeholder .env LLM_PROXY_ADMIN_TOKEN "$(rand_hex 32)"
 # Shared Postgres (db profile). Hex, so they drop into connection URLs as-is.
-# Generated whether or not db is on, like POSTGRES_PASSWORD for n8n.
+# Generated whether or not db is on.
 set_env_if_placeholder .env DB_ADMIN_PASSWORD "$(rand_hex 24)"
 set_env_if_placeholder .env DB_AGENT_RO_PASSWORD "$(rand_hex 24)"
 set_env_if_placeholder .env DB_AGENT_RW_PASSWORD "$(rand_hex 24)"

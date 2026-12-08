@@ -8,6 +8,27 @@ the stack under another app.
 
 ## Unreleased
 
+### Breaking
+
+- The deprecated n8n `postgres` service, its `n8n-postgres-legacy` profile
+  and its `postgres_storage` volume are gone, along with the `POSTGRES_USER`,
+  `POSTGRES_PASSWORD`, `POSTGRES_DB` and `POSTGRES_IMAGE` keys in
+  `.env.example`; `setup.sh` no longer generates `POSTGRES_PASSWORD`. n8n has
+  always run on SQLite, so nothing read them. Leftover keys in an existing
+  `.env` are ignored. An overlay that still overrides `postgres` now defines
+  an incomplete service and fails `docker compose config`: drop the override.
+  `COMPOSE_PROFILES` that still names `n8n-postgres-legacy` starts nothing
+  for it. This replaces the old
+  `docker compose --profile n8n-postgres-legacy rm -sf postgres` step: if the
+  container or the volume is still there, remove them with Docker, adding
+  your `CONTAINER_PREFIX` to the container name and using your
+  `COMPOSE_PROJECT_NAME` (default `assistant`) in the volume name:
+
+  ```bash
+  docker rm -f n8n-postgres
+  docker volume rm assistant_postgres_storage
+  ```
+
 ### Changes
 
 - llm-proxy: SIGHUP and `POST /admin/reload` no longer count as a push for a
