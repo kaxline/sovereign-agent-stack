@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Client gateway over a scripted Hermes (tasks 1.4–1.7): upstream login and
 tickets, sessions (create with systemPrompt, cwd and mcpServers; list, with its
-source filter, ignored cwd and cursor, and 200-row cap; load with replay; resume;
+source filter, ignored cwd and cursor, and 200-row cap; load with replay (to the loading client only); resume;
 delete, and no session held after a failed load or a close), prompt turns
 and their stream mapping, queued prompts, cancel (of the running turn and of a
 queued one that would ask for approval), approvals, clarify, the error table, a live call that times
-out (reason runtime_timeout), a reaped runtime id, an upstream drop mid-turn
+out (reason runtime_timeout), wrong-typed nested params (invalid_params), a reaped runtime id, an upstream drop mid-turn
 (reason runtime_restarted), and no prompt text in the gateway's logs. Every frame validates against the ACP schema. Runs inside the
 pinned Hermes image against scripts/lib/fake_tui_gateway.py."""
 
@@ -67,6 +67,39 @@ async def checks(c: Checks) -> None:
     from client_gateway.auth import Settings
     from client_gateway.hermes.backend import HermesBackend
     from fake_tui_gateway import PASSWORD, USER, FakeSession, FakeTuiGateway
+
+    from client_gateway.errors import AcpError
+    from client_gateway.hermes import projection
+
+    # Wrong-typed nested params raise invalid_params, not a TypeError that the
+    # connection would answer as internal_error (schema validation is off in compose).
+    def invalid(fn, what: str) -> None:
+        try:
+            fn()
+            c.fail(f"{what}: accepted")
+        except AcpError as exc:
+            c.expect(exc.reason == "invalid_params", f"{what}: reason {exc.reason}")
+        except Exception as exc:  # noqa: BLE001
+            c.fail(f"{what}: {type(exc).__name__}")
+
+    bare = HermesBackend.__new__(HermesBackend)
+    invalid(lambda: bare._setup_params({"systemPrompt": "x"}), "systemPrompt string")
+    invalid(lambda: bare._setup_params({"systemPrompt": {"mode": "append", "content": "x"}}), "systemPrompt content string")
+    invalid(lambda: bare._setup_params({"systemPrompt": {"mode": "append", "content": ["x"]}}), "systemPrompt block string")
+    invalid(lambda: bare._setup_params({"systemPrompt": {"mode": "append", "content": [{"type": "text", "text": 5}]}}),
+            "systemPrompt text number")
+    invalid(lambda: HermesBackend._prompt_text(["x"]), "prompt block string")
+    invalid(lambda: HermesBackend._prompt_text([{"type": "text", "text": 5}]), "prompt text number")
+    invalid(lambda: HermesBackend._prompt_text([{"type": "resource", "resource": "x"}]), "resource string")
+    invalid(lambda: HermesBackend._prompt_text([{"type": "resource", "resource": {"uri": "a", "text": 5}}]), "resource text number")
+    invalid(lambda: HermesBackend._prompt_text([{"type": "resource_link", "uri": 5}]), "resource_link uri number")
+    c.expect(HermesBackend._prompt_text([{"type": "text", "text": "a"}, {"type": "resource_link", "uri": "u"}]) == ("a\n\nu", None),
+             "well-formed blocks unchanged")
+    c.expect(projection.approval_answer("x") == {"choice": "deny"}, "string permission answer denies")
+    c.expect(projection.approval_answer({"outcome": "x"}) == {"choice": "deny"}, "string outcome denies")
+    c.expect(projection.clarify_answer(["x"]) == {"outcome": "cancelled"}, "list elicitation answer cancels")
+    c.expect(projection.clarify_answer({"action": "accept", "content": "x"}) == {"outcome": "cancelled"},
+             "string elicitation content cancels")
 
     capture = LogCapture()
     logging.getLogger().addHandler(capture)
@@ -226,9 +259,12 @@ async def checks(c: Checks) -> None:
         c.expect(sid in [s["sessionId"] for s in lst["sessions"]], f"listed: {lst}")
         b = await kit.client(url)
         await b.initialize()
+        before_a = len(a.updates)
         await b.request("session/load", {"sessionId": sid, "cwd": "/", "mcpServers": []})
         users = updates_of(b, sid, "user_message_chunk")
         c.expect(any(SENTINEL in u["content"]["text"] for u in users), "user rows replayed")
+        await asyncio.sleep(0.2)
+        c.expect(len(a.updates) == before_a, f"the replay goes to the loading client only: {len(a.updates) - before_a} extra")
         c.expect(all(str(u.get("messageId", "")).startswith("row:") for u in users), "replayed rows carry messageId")
         c.expect(any(u["toolCallId"] == "call_1" for u in updates_of(b, sid, "tool_call")), "tool rows replayed")
         b.updates.clear()
