@@ -15,7 +15,13 @@ The manifest tags say what a test needs. A docker test is skipped without a
 running Docker daemon, and a macos test off macOS or without swiftc. An image
 test runs its image part when the pinned Hermes image is present, with
 HERMES_IMAGE_REQUIRED=1, and only its host part (--host-only) otherwise.
---strict turns every skip into a failure and requires the image.
+
+--strict turns every skip into a failure and requires the image. It also sets
+TESTS_STRICT=1 for each test, which makes a soft skip fail: a test that leaves
+out one of its checks (no node, say) and still exits 0 does so through
+soft_skip in scripts/lib/testkit.sh or testkit.py. --check refuses a test that
+prints a skip line any other way, unless the line ends in a
+`# strict-ok: REASON` comment saying why that skip is fine under --strict.
 
 Exit status: 0 when nothing failed, 1 when a test failed (or skipped under
 --strict), 2 for a bad manifest or selection, 130 when interrupted.
@@ -46,6 +52,10 @@ TEST_GLOBS = ("scripts/test-*", "imessage/tests/test-*")
 REQUIREMENT_TAGS = ("docker", "image", "macos")
 SKIP_EXIT = 77
 GATE_RE = re.compile(r"hermes_image\.(maybe_run|image_gate|run_driver)|hermes_image_gate |\brun_in_image\(")
+# A line that prints a soft skip itself (`echo "skip: ..."`, `print(f"skip ...")`)
+# rather than through soft_skip, which fails under --strict.
+SOFT_SKIP_RE = re.compile(r"""\b(?:print|echo|printf)\b\s*\(?\s*f?["']skip\b""")
+STRICT_OK_RE = re.compile(r"#\s*strict-ok:\s*\S")
 KEEP_RUNS = 10
 
 
@@ -102,7 +112,12 @@ def manifest_problems(manifest: Manifest, root: Path) -> list:
         if not f.is_file():
             problems.append(f"line {t.line}: {t.path} does not exist")
             continue
-        gated = bool(GATE_RE.search(f.read_text(errors="replace")))
+        text = f.read_text(errors="replace")
+        gated = bool(GATE_RE.search(text))
+        for n, src in enumerate(text.splitlines(), 1):
+            if SOFT_SKIP_RE.search(src) and not STRICT_OK_RE.search(src):
+                problems.append(f"{t.path}:{n} prints a skip itself; use soft_skip (fails under --strict) "
+                                "or end the line with '# strict-ok: REASON'")
         if gated and "image" not in t.tags:
             problems.append(f"line {t.line}: {t.path} uses the Hermes image gate but is not tagged image")
         if "image" in t.tags and not gated:
@@ -157,6 +172,8 @@ def interpreter(path: Path) -> list:
 
 def plan(test: Test, env: Env, root: Path, host_only: bool, strict: bool) -> Job:
     job = Job(test, interpreter(root / test.path) + [test.path])
+    if strict:
+        job.env["TESTS_STRICT"] = "1"
     if "macos" in test.tags and not env.macos:
         job.skip = "needs macOS with swiftc"
     elif "docker" in test.tags and not env.docker:
@@ -322,7 +339,7 @@ def new_logdir(base: Path) -> Path:
 def describe(job: Job) -> str:
     if job.skip:
         return f"skip ({job.skip})"
-    extra = " ".join(f"{k}={v}" for k, v in job.env.items())
+    extra = " ".join(f"{k}={v}" for k, v in job.env.items() if k != "TESTS_STRICT")
     return " ".join(x for x in (extra, " ".join(job.argv)) if x)
 
 

@@ -111,23 +111,62 @@ check "admin keeps exported RELAY_URL" "$(grep '^RELAY_URL=' <<< "$out")" "RELAY
 check "admin loopback note at 3000" \
   "$(grep -c "NOTE: '127.0.0.1:3000' is a separate community" <<< "$out")" 1
 
-# --- agent-attach-buzz.sh: hermes_buzz keeps the relay URL ------------------
+# --- agent-attach-buzz.sh: secrets stay off command lines ------------------
 
 mkdir -p "${tmp}/bin"
+# The stubs log their arguments one per line, then the values they received
+# through the environment.
 cat > "${tmp}/bin/docker" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" > "$DOCKER_LOG"
+printf '%s\n' "$@" > "$DOCKER_LOG"
+printf 'env BUZZ_PRIVATE_KEY=%s\nenv BUZZ_RELAY_URL=%s\n' \
+  "${BUZZ_PRIVATE_KEY:-}" "${BUZZ_RELAY_URL:-}" >> "$DOCKER_LOG"
 EOF
-chmod +x "${tmp}/bin/docker"
-fn="$(awk '/^hermes_buzz\(\) \{/ { on = 1 } on { print } on && /^\}/ { exit }' \
-  "${ROOT}/scripts/agent-attach-buzz.sh")"
-[[ -n "$fn" ]] || { echo "FAIL: hermes_buzz not found in agent-attach-buzz.sh"; failed=1; }
+cat > "${tmp}/bin/psql" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" > "$PSQL_LOG"
+printf 'env PGPASSWORD=%s\n' "${PGPASSWORD:-}" >> "$PSQL_LOG"
+EOF
+chmod +x "${tmp}/bin/docker" "${tmp}/bin/psql"
+fns=""
+for name in is_uuid hermes_buzz dburl_part resolve_channel_id; do
+  fn="$(awk -v n="$name" '$0 ~ "^" n "\\(\\) \\{" { on = 1 } on { print } on && /^\}/ { exit }' \
+    "${ROOT}/scripts/agent-attach-buzz.sh")"
+  [[ -n "$fn" ]] || { echo "FAIL: ${name} not found in agent-attach-buzz.sh"; failed=1; }
+  fns+="${fn}"$'\n'
+done
 (
-  eval "$fn"
-  export DOCKER_LOG="${tmp}/docker.log"
+  eval "$fns"
+  key="nsec1stubagentkeynotreal"
+  export DOCKER_LOG="${tmp}/docker.log" PSQL_LOG="${tmp}/psql.log"
   PATH="${tmp}/bin:${PATH}"
-  hermes_buzz key ws://localhost:3000 channels list
-  check "hermes_buzz relay URL" "$(grep -o 'BUZZ_RELAY_URL=[^ ]*' "$DOCKER_LOG")" "BUZZ_RELAY_URL=ws://localhost:3000"
+  hermes_buzz "$key" ws://localhost:3000 channels list
+  check "hermes_buzz no argument holds the key" "$(grep -v '^env ' "$DOCKER_LOG" | grep -c -F "$key")" 0
+  check "hermes_buzz passes the key by name" "$(grep -c -x -- 'BUZZ_PRIVATE_KEY' "$DOCKER_LOG")" 1
+  check "hermes_buzz key in the environment" "$(grep -c -x "env BUZZ_PRIVATE_KEY=${key}" "$DOCKER_LOG")" 1
+  check "hermes_buzz relay URL" "$(grep '^env BUZZ_RELAY_URL=' "$DOCKER_LOG")" "env BUZZ_RELAY_URL=ws://localhost:3000"
+
+  check "dburl_part url" "$(printf 'postgres://buzz:p%%40ss@db:5432/buzz?sslmode=disable' | dburl_part url)" \
+    "postgres://buzz@db:5432/buzz?sslmode=disable"
+  check "dburl_part password" "$(printf 'postgres://buzz:p%%40ss@db:5432/buzz' | dburl_part password)" "p@ss"
+  check "dburl_part no password" "$(printf 'postgres://db/buzz' | dburl_part url)" "postgres://db/buzz"
+
+  # Name lookup through psql: the password goes in PGPASSWORD only.
+  bz="${tmp}/buzz-db"
+  mkdir -p "$bz"
+  printf 'DATABASE_URL=postgres://buzz:s3cretpw@db:5432/buzz\n' > "${bz}/.env"
+  # shellcheck disable=SC2329  # called by resolve_channel_id
+  env_get() { [[ "$1" == BUZZ_LOCAL_DIR_PATH ]] && printf '%s' "$bz"; }
+  # shellcheck disable=SC2329  # called by resolve_channel_id
+  resolve_dir_path() { printf '%s' "$1"; }
+  # shellcheck disable=SC2329  # called by resolve_channel_id
+  env_get_file() { sed -n "s/^$2=//p" "$1"; }
+  # shellcheck disable=SC2329  # called by resolve_channel_id
+  svc_running() { return 1; }
+  resolve_channel_id Welcome "$key" ws://localhost:3000 || true
+  check "psql no argument holds the password" "$(grep -v '^env ' "$PSQL_LOG" | grep -c s3cretpw)" 0
+  check "psql gets the URL without the password" "$(grep -c -x 'postgres://buzz@db:5432/buzz' "$PSQL_LOG")" 1
+  check "psql password in PGPASSWORD" "$(grep -c -x 'env PGPASSWORD=s3cretpw' "$PSQL_LOG")" 1
   [[ "$failed" -eq 0 ]]
 ) || failed=1
 

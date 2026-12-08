@@ -414,6 +414,8 @@ if command -v git > /dev/null 2>&1; then
   [ "$(cd "$sv" && stack_version)" = "$head" ] || fail "stack_version untagged should be the short hash"
   (cd "$sv" && git tag v0.9.1)
   [ "$(cd "$sv" && stack_version --release-only)" = v0.9.1 ] || fail "stack_version --release-only on a release tag"
+else
+  soft_skip "stack_version from git (no git)"
 fi
 
 # --- lib/env.sh: script_help ----------------------------------------------

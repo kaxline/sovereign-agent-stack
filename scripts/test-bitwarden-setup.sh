@@ -526,7 +526,9 @@ try:
     HAVE_CRYPTO = True
 except ImportError:
     HAVE_CRYPTO = False
-    print("skip: local-init (host python3 has no cryptography)")
+    sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib"))
+    from testkit import soft_skip
+    soft_skip("local-init (host python3 has no cryptography)", lambda msg: check(False, msg))
 
 LOCAL_AGENT = "agent@vault.localhost"
 LOCAL_OWNER = "owner@example.com"

@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from testkit import Checks  # noqa: E402
+from testkit import Checks, soft_skip  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = (
@@ -233,7 +233,7 @@ def main() -> None:
         (host / "src").chmod(0)
         try:
             if os.access(host / "src", os.R_OK):
-                print("SKIP unreadable folder check: running as root")
+                soft_skip("unreadable folder check (running as root)", checks.fail)
             else:
                 out = changes(root, "--since", cur, *EXCLUDES)
                 checks.expect(deleted(out) == [] and paths(out) == [] and out.get("unreadable") == ["src"],

@@ -36,7 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "compose" / "bitwarden-broker"))
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
-from testkit import expect, fail  # noqa: E402
+from testkit import expect, fail, soft_skip  # noqa: E402
 
 import hermes_image  # noqa: E402
 from broker import accounts, atomic, browsers, bwcli, cdp, origins, signin, vault  # noqa: E402
@@ -2543,7 +2543,7 @@ def test_totp_page_write() -> None:
     import subprocess
     node = shutil.which("node")
     if node is None:
-        print("skip test_totp_page_write (no node)")
+        soft_skip("test_totp_page_write (no node)")
         return
     origin = "https://login.example.com"
     cases = [

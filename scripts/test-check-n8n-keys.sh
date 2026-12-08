@@ -6,6 +6,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${ROOT}/scripts/lib/testkit.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "${tmp}/scripts/lib" "${tmp}/bin"
@@ -108,7 +110,7 @@ if real_node="$(command -v node)"; then
   check "empty LIGHTRAG_API_KEY exits 1" test "$status" -eq 1
   check "empty LIGHTRAG_API_KEY is named" grep -q LIGHTRAG_API_KEY "${tmp}/out"
 else
-  echo "skip: generator checks (no node)"
+  soft_skip "generator checks (no node)"
 fi
 
 exit "$fail"

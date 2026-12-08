@@ -6,16 +6,27 @@
 # Same base digest as compose/bitwarden-broker (a manifest list: arm64 and
 # amd64). Debian's chromium is a security-supported package, so the Chromium
 # version follows the base image rather than a pin of ours.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+#
+# The gateway stage is the CDP gateway alone. scripts/test-web-browser-gateway.py
+# builds it (--target gateway) to run its proxy checks when the full image is
+# not built, and the full image starts from it, so the checks see the same
+# python3, websockets and gateway code.
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS gateway
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-websockets \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY gateway /app/gateway
+
+FROM gateway
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       ca-certificates chromium chromium-sandbox fonts-liberation novnc python3 python3-websockets \
-       websockify x11vnc xvfb \
+       ca-certificates chromium chromium-sandbox fonts-liberation novnc websockify x11vnc xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --chmod=0755 entrypoint.sh /app/entrypoint.sh
-COPY gateway /app/gateway
 
 # The root filesystem is read-only at run time. /tmp is a tmpfs; the Chromium
 # profile is the web_browser_profile volume at /profile. Compose runs the
