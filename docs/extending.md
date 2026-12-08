@@ -1136,8 +1136,12 @@ Lines. Progress is `{"phase":"setup","step":S,"status":"running"|"done"}`,
 with more members when a step has something to report. The run ends with
 exactly one `{"phase":"done",...}` line or one
 `{"phase":"error","error":CODE,"step":S|null,"message":M,"logTail":[...]}`
-line, and nothing follows it. A script that crashes before printing an error
-line exits 1.
+line, and nothing follows it. In `crm.sh`, `budget.sh`, `todo.sh`, `vault.sh`
+and `credentials.sh`, a command that fails before either line is printed ends
+the run with a `command_failed` line whose message names the command as the
+script writes it (`failed with status 1: mkdir -p "$sdir"`), and the script
+keeps that command's exit status rather than 4. Elsewhere a script that
+crashes before printing an error line exits 1 with no line.
 
 Strings. A message is cleaned and cut at 500 bytes: control characters other
 than tab are dropped, a tab becomes a space, invalid UTF-8 is dropped, and the

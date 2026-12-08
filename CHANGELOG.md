@@ -31,6 +31,9 @@ the stack under another app.
 
 ### Changes
 
+- History budget: when building the history window fails, the turn's report
+  keeps the session's `history_budget` instead of sending null.
+
 - The Messages watcher no longer runs at full CPU while it backs off after a
   failed sync (for example before Full Disk Access is granted); it waits out
   the 60 seconds. The indexer updates chats in place, so the MCP no longer
@@ -110,6 +113,13 @@ the stack under another app.
   no slug was given), in place of four shorter wordings. The error name, exit
   status and line shape are unchanged. `budget.sh` keeps a trailing newline in
   a password it sends to the Actual server; it used to drop it.
+
+- `crm.sh`, `budget.sh`, `todo.sh`, `vault.sh` and `credentials.sh` with
+  `--json`: a run where a command fails before the done or error line (the
+  `mkdir -p` of `todo.sh prepare`'s files folder or of `budget.sh connect`'s
+  secrets folder, say) now ends with one `command_failed` line naming the
+  command, where it used to end with no line. The exit status is the failed
+  command's, as before.
 
 ## v0.3.21 — 2026-12-05
 

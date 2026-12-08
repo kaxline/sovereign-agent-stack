@@ -521,6 +521,11 @@ check("_plan_fields skips an mcp entry without a name",
       str(addon_cli._plan_fields(NONAME, "enable")["mcp"]))
 NONAME["mcp"] = {"instances": {"from": "workspace"}}
 check("_plan_fields copes with a single nameless mcp object", addon_cli._plan_fields(NONAME, "enable")["mcp"] == [])
+try:
+    addon_cli._print_plan([("service", "ok"), ("service", "two words")])
+    check("_print_plan refuses a value with whitespace", False)
+except addon_cli.Fail:
+    check("_print_plan refuses a value with whitespace", True)
 
 # --- addon_cli hook-events: which hook lines are relayed ----------------------------
 def hook_events(text: str):
@@ -657,13 +662,13 @@ with tempfile.TemporaryDirectory() as tmp:
                               input=stdin, capture_output=True, text=True)
     body = json.dumps({"access": "read", "trust": "untrusted", "ro": "cli-secret-ro"})
     r = cli("connect-endpoint", "twenty", "sh-cli", "--endpoint", "http://h:1", stdin=body)
-    check("connect-endpoint prints replaced false", r.returncode == 0 and json.loads(r.stdout) == {"replaced": False},
+    check("connect-endpoint prints new", r.returncode == 0 and r.stdout == "new\n",
           r.stdout + r.stderr)
     r = cli("connect-endpoint", "twenty", "sh-cli", "--endpoint", "http://h:1", stdin=body)
     check("connect-endpoint without --replace refuses an existing slug",
           r.returncode == 2 and "exists" in r.stderr and "cli-secret-ro" not in r.stderr, r.stderr)
     r = cli("connect-endpoint", "twenty", "sh-cli", "--endpoint", "http://h:1", "--replace", stdin=body)
-    check("connect-endpoint --replace prints replaced true", r.returncode == 0 and json.loads(r.stdout) == {"replaced": True},
+    check("connect-endpoint --replace prints replaced", r.returncode == 0 and r.stdout == "replaced\n",
           r.stdout + r.stderr)
     check("connect-endpoint output holds no secret", "cli-secret-ro" not in r.stdout + r.stderr)
 

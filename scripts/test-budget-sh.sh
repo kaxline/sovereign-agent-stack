@@ -407,6 +407,15 @@ rm -f "$sec"/main.*
 CONNECT_FLAGS="--replace --replace" connect_run main "$pwin"
 [ "$brc" = 0 ] || fail "--replace twice is accepted"
 rm -f "$sec"/main.*
+# A command nothing wraps in jl_die (mkdir of the secrets folder, here a
+# file) still ends the run with one error line.
+mv "$sec" "$tmp/sec.aside"
+: > "$sec"
+connect_run main "$pwin"
+rm -f "$sec"
+mv "$tmp/sec.aside" "$sec"
+[ "$brc" = 1 ] && [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] && [ "$(jget 1 error)" = command_failed ] \
+  || fail "a failed mkdir of the secrets folder gives one command_failed line ($brc: $(cat "$tmp/jout"))"
 
 # --- disconnect ---
 disconnect_run() { # SLUG

@@ -613,7 +613,7 @@ cmd_add() {
   local data sdir new
   data="$(data_dir)"
   ADD_SLUG="$slug"
-  trap add_cleanup EXIT
+  jl_on_exit add_cleanup
   trap 'exit 130' INT TERM
   [[ -d "${data}/secrets/${slug}" ]] || ADD_NEW_SDIR="${data}/secrets/${slug}"
   new="$(ensure_dirs "$data" bw broker secrets "secrets/${slug}")"
@@ -696,7 +696,7 @@ drop_backup() {
   slug_op "$1" "$SECRET_DROP_BACKUP" < /dev/null || true
 }
 
-# EXIT trap of add: a run stopped before the instance file was written leaves
+# Exit cleanup of add (jl_on_exit): a run stopped before the instance file was written leaves
 # no new secrets folder and no instance file, and a --force stopped before the
 # check passed (bitwarden-setup failing, say) puts the old files back. With --json, any exit before the check passed (an error,
 # SIGTERM) removes the instance file, secrets/<slug>/ and bw/<slug>/.
@@ -1206,7 +1206,7 @@ cmd_remove() {
   # the secrets gone and ends with done.
   if [[ "$had_file" == 1 ]]; then
     REMOVE_SLUG="$slug"
-    trap remove_cleanup EXIT
+    jl_on_exit remove_cleanup
     trap 'exit 130' INT TERM
     mv -f "$(instance_file "$slug")" "$(instance_aside "$slug")"
   fi
@@ -1248,7 +1248,7 @@ cmd_remove() {
 # neither the broker nor the store lists it.
 instance_aside() { printf '%s/instances/.%s.json.removing' "$(store_dir)" "$1"; }
 REMOVE_SLUG=""
-# EXIT trap of remove: an instance file still aside goes back.
+# Exit cleanup of remove (jl_on_exit): an instance file still aside goes back.
 remove_cleanup() {
   [[ -n "$REMOVE_SLUG" ]] || return 0
   [[ ! -e "$(instance_aside "$REMOVE_SLUG")" ]] \
