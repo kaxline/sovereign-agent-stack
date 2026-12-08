@@ -1012,7 +1012,7 @@ if command -v sqlite3 >/dev/null 2>&1; then
   [ "$(sqlite3 "$vw/db.sqlite3" 'SELECT v FROM t')" = syn-row ] || fail "restore puts the database back"
   [ "$(mode_of "$BITWARDEN_HOST_DATA_DIR/secrets/personal/master_password")" = 600 ] || fail "restore keeps modes"
 else
-  echo "skip: backup and restore (no sqlite3)"
+  soft_skip "backup and restore (no sqlite3)"
 fi
 
 # --- The broker's account rows: one reader, one poll loop ---------------------

@@ -3,8 +3,10 @@
 
 Covers the manifest checks (unlisted, missing, duplicate, undeclared tags,
 the image tag against the image gate), selection, how docker, macos and image
-tests are run or skipped, exit 77 as a skip, --strict, the per-test timeout
-(which also stops the test's children), parallel runs and the times file.
+tests are run or skipped, exit 77 as a skip, --strict (with TESTS_STRICT=1 and
+soft_skip from scripts/lib/testkit.sh and testkit.py, and the check that refuses
+a skip line printed any other way), the per-test timeout (which also stops the
+test's children), parallel runs and the times file.
 Needs no Docker: the environment is passed in.
 """
 
@@ -28,6 +30,8 @@ rt = importlib.util.module_from_spec(spec)
 sys.modules["run_tests"] = rt  # dataclasses look their module up here
 spec.loader.exec_module(rt)
 
+# Set when this test itself runs under --strict; the fake runs choose their own.
+os.environ.pop("TESTS_STRICT", None)
 checks = Checks()
 IMAGE = "nousresearch/hermes-agent:test"
 FULL = rt.Env(docker=True, image=IMAGE, image_present=True, macos=True)
@@ -192,6 +196,52 @@ def test_run(tmp: Path) -> None:
     checks.expect(len(runs) <= rt.KEEP_RUNS, f"old runs are pruned to {rt.KEEP_RUNS}: {len(runs)}")
 
 
+# Split so this file's own lines do not look like skip prints to the manifest check.
+SKIP_ECHO = 'echo "sk' 'ip: no widget"'
+SOFT_TESTS = {
+    # testkit.sh's soft_skip, then a line that shows the test went on.
+    "scripts/test-soft.sh": f'#!/bin/sh\nset -eu\n. "{ROOT}/scripts/lib/testkit.sh"\n'
+                            'soft_skip "widget check (no widget)"\necho "after: ${TESTS_STRICT:-unset}"\n',
+    # testkit.py's soft_skip, once into a Checks and once with no on_fail.
+    "scripts/test-soft.py": f"import sys\nsys.path.insert(0, {str(ROOT / 'scripts' / 'lib')!r})\n"
+                            "from testkit import Checks, soft_skip\nc = Checks()\n"
+                            "soft_skip('collected check (no widget)', c.fail)\nprint('went on')\n"
+                            "soft_skip('last check (no widget)')\nc.finish()\n",
+    "scripts/test-allowed.sh": f"#!/bin/sh\n{SKIP_ECHO}  # strict-ok: opt-in check\n",
+}
+
+
+def test_soft_skips(tmp: Path) -> None:
+    manifest = HEADER + "".join(f"{p}\n" for p in SOFT_TESTS)
+    root = tree(tmp, manifest, SOFT_TESTS)
+    logs = tmp / "logs"
+    rc, out = run(root, "--log-root", str(logs))
+    checks.expect(rc == 0 and "3 passed" in out, f"without --strict a soft skip passes: {rc} {out}")
+    log = (logs / "latest" / "scripts__test-soft.sh.log").read_text()
+    checks.expect("skip: widget check (no widget)" in log and "after: unset" in log,
+                  f"soft_skip prints its line and the shell test goes on: {log}")
+    log = (logs / "latest" / "scripts__test-soft.py.log").read_text()
+    checks.expect("skip: collected check" in log and "went on" in log and "skip: last check" in log,
+                  f"soft_skip prints its line and the Python test goes on: {log}")
+
+    rc, out = run(root, "--log-root", str(logs), "--strict")
+    checks.expect(rc == 1 and "1 passed, 0 skipped, 2 failed" in out, f"--strict fails the soft skips only: {rc} {out}")
+    checks.expect("FAIL skipped under --strict: widget check (no widget)" in out and "after:" not in out,
+                  f"testkit.sh's soft_skip fails and stops the test under --strict: {out}")
+    checks.expect("FAIL skipped under --strict: collected check (no widget)" in out and "went on" in out
+                  and "FAIL skipped under --strict: last check (no widget)" in out,
+                  f"testkit.py's soft_skip reports through on_fail and goes on, else stops: {out}")
+    rc, out = run(root, "--list", "--strict")
+    checks.expect("TESTS_STRICT" not in out, f"--list leaves TESTS_STRICT out of each line: {out}")
+
+    for line, ok in ((SKIP_ECHO, False), (f"{SKIP_ECHO}  # strict-ok:", False),
+                     (f"{SKIP_ECHO}  # strict-ok: opt-in check", True), ("echo SKIP no widget; exit 77", True)):
+        (root / "scripts" / "test-allowed.sh").write_text(f"#!/bin/sh\n{line}\n")
+        rc, out = run(root, "--check")
+        checks.expect((rc == 0) == ok and (ok or "test-allowed.sh:2 prints a skip itself" in out),
+                      f"--check {'accepts' if ok else 'refuses'} {line!r}: {rc} {out}")
+
+
 def test_parallel_and_order(tmp: Path) -> None:
     root = tree(tmp)
     logs = tmp / "logs"
@@ -226,7 +276,8 @@ def test_timeout(tmp: Path) -> None:
 
 
 def main() -> int:
-    for fn in (test_manifest_problems, test_selection, test_run, test_parallel_and_order, test_timeout):
+    for fn in (test_manifest_problems, test_selection, test_run, test_soft_skips, test_parallel_and_order,
+               test_timeout):
         with tempfile.TemporaryDirectory(prefix="run-tests-") as tmp:
             fn(Path(tmp))
     rc, out = run(ROOT, "--check", env=FULL)

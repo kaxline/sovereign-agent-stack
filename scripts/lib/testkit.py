@@ -17,8 +17,9 @@ their own copies.
 
 from __future__ import annotations
 
+import os
 import sys
-from typing import NoReturn
+from typing import Callable, NoReturn
 
 
 def _report(line: str) -> None:
@@ -57,3 +58,22 @@ class Checks:
             _report(f"{len(self.failures)} check(s) failed")
             raise SystemExit(1)
         print(ok_line)
+
+
+def soft_skip(what: str, on_fail: Callable[[str], object] | None = None) -> None:
+    """Leave out a check this machine can't run (a missing tool or image).
+
+    Prints ``skip: WHAT`` and returns, so the test goes on. Under
+    ``run-tests.py --strict``, which sets TESTS_STRICT=1, it is a failure
+    instead: ``on_fail`` (a ``Checks.fail``, say) gets the message and the test
+    goes on, or without one the test exits 1. A skip that is fine even under
+    --strict prints its own line ending in ``# strict-ok: REASON`` (see
+    scripts/tests.manifest).
+    """
+    if os.environ.get("TESTS_STRICT") == "1":
+        msg = f"skipped under --strict: {what}"
+        if on_fail is None:
+            fail(msg)
+        on_fail(msg)
+        return
+    print(f"skip: {what}")

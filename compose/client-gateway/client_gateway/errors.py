@@ -43,6 +43,34 @@ def error_obj(code: int, message: str, reason: str | None = None, **extra: objec
     return err
 
 
+def param_object(value: object, what: str) -> dict:
+    """A params field that must be an object; absent (None) reads as empty.
+    Schema validation is off by default, so handlers check what they read."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise AcpError(INVALID_PARAMS, f"{what} must be an object", "invalid_params")
+    return value
+
+
+def param_list(value: object, what: str) -> list:
+    """A params field that must be an array; absent (None) reads as empty."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise AcpError(INVALID_PARAMS, f"{what} must be an array", "invalid_params")
+    return value
+
+
+def param_str(value: object, what: str, default: str = "") -> str:
+    """A params field that must be a string; absent (None) reads as ``default``."""
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise AcpError(INVALID_PARAMS, f"{what} must be a string", "invalid_params")
+    return value
+
+
 def reason_of(error: dict) -> str | None:
     """The stack reason in an error object, or None."""
     data = error.get("data")

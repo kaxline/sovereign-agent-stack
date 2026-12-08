@@ -6,13 +6,14 @@
 #
 # 1. Source check: the scripts on that path never call python3 or node
 #    directly, outside the STACK_PYTHON=host branch.
-# 2. Live check, when docker and the pinned Hermes image are available: with a
-#    PATH built from /bin and /usr/bin minus python3, node and make, plus
-#    docker, stack_python runs a script and sync-terminal-backend.sh writes
-#    its override into a scratch root. NO_HOST_PYTHON_LIVE=1 makes a missing
-#    docker or image a failure instead of a skip.
+# 2. Live check, in the Hermes image that stack_python runs: with a PATH built
+#    from /bin and /usr/bin minus python3, node and make, plus docker,
+#    stack_python runs a script and sync-terminal-backend.sh writes its
+#    override into a scratch root. --host-only leaves it out; a missing image
+#    skips it, unless --image or HERMES_IMAGE_REQUIRED=1 (run-tests.py
+#    --strict, hermes-image.yml) makes that a failure.
 #
-#   bash scripts/test-no-host-python.sh
+#   bash scripts/test-no-host-python.sh [--host-only|--image]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,55 +72,54 @@ else
 fi
 
 # --- Live check ---
-live_skip() {
-  if [[ "${NO_HOST_PYTHON_LIVE:-}" == 1 ]]; then bad "live check: $*"; else echo "skip: live check ($*)"; fi
-}
-docker_bin="$(command -v docker || true)"
+# hermes_image_gate exits 0 when the live check is left out, so the host
+# part's result has to be settled first.
+[[ "$fail" -eq 0 ]] || exit 1
 # shellcheck source=lib/python.sh
 source "${ROOT}/scripts/lib/python.sh"
-image="$(stack_hermes_image)"
-if [[ -z "$docker_bin" ]] || ! docker info >/dev/null 2>&1; then
-  live_skip "docker is not available"
-elif ! docker image inspect "$image" >/dev/null 2>&1; then
-  live_skip "${image} is not pulled"
+# shellcheck source=lib/hermes-image.sh
+source "${ROOT}/scripts/lib/hermes-image.sh"
+# The image stack_python runs, which follows .env's HERMES_AGENT_IMAGE_TAG.
+# shellcheck disable=SC2034 # read by hermes_image_gate
+HERMES_IMAGE="$(stack_hermes_image)"
+hermes_image_gate "${1:-}" "live check"
+docker_bin="$(command -v docker)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/root"
+for dir in /bin /usr/bin; do
+  for tool in "$dir"/*; do
+    name="${tool##*/}"
+    case "$name" in python|python3|python3.*|node|make) continue ;; esac
+    [[ -e "$tmp/bin/$name" ]] || ln -s "$tool" "$tmp/bin/$name"
+  done
+done
+# docker and its credential helpers, wherever they live.
+for tool in "$(dirname "$docker_bin")"/docker* "$(dirname "$docker_bin")"/podman*; do
+  [[ -e "$tool" && ! -e "$tmp/bin/${tool##*/}" ]] && ln -s "$tool" "$tmp/bin/${tool##*/}"
+done
+# Make sure the trimmed PATH really lacks them.
+for name in python3 node make; do
+  if PATH="$tmp/bin" command -v "$name" >/dev/null 2>&1; then bad "trimmed PATH still has ${name}"; fi
+done
+
+out="$(PATH="$tmp/bin" ROOT="$ROOT" /bin/bash -c '
+  set -euo pipefail
+  source scripts/lib/python.sh
+  printf "import sys; print(sys.version_info >= (3, 9))\n" | stack_python -
+' 2>&1 || true)"
+if [[ "$out" == True ]]; then
+  echo "ok: stack_python runs without host python3"
 else
-  tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
-  mkdir -p "$tmp/bin" "$tmp/root"
-  for dir in /bin /usr/bin; do
-    for tool in "$dir"/*; do
-      name="${tool##*/}"
-      case "$name" in python|python3|python3.*|node|make) continue ;; esac
-      [[ -e "$tmp/bin/$name" ]] || ln -s "$tool" "$tmp/bin/$name"
-    done
-  done
-  # docker and its credential helpers, wherever they live.
-  for tool in "$(dirname "$docker_bin")"/docker* "$(dirname "$docker_bin")"/podman*; do
-    [[ -e "$tool" && ! -e "$tmp/bin/${tool##*/}" ]] && ln -s "$tool" "$tmp/bin/${tool##*/}"
-  done
-  # Make sure the trimmed PATH really lacks them.
-  for name in python3 node make; do
-    if PATH="$tmp/bin" command -v "$name" >/dev/null 2>&1; then bad "trimmed PATH still has ${name}"; fi
-  done
+  bad "stack_python without host python3: ${out}"
+fi
 
-  out="$(PATH="$tmp/bin" ROOT="$ROOT" /bin/bash -c '
-    set -euo pipefail
-    source scripts/lib/python.sh
-    printf "import sys; print(sys.version_info >= (3, 9))\n" | stack_python -
-  ' 2>&1 || true)"
-  if [[ "$out" == True ]]; then
-    echo "ok: stack_python runs without host python3"
-  else
-    bad "stack_python without host python3: ${out}"
-  fi
-
-  printf 'HERMES_TERMINAL_BACKEND=ssh\nCODING_EXTRA_ROOTS=%s/code\nCONTEXT_EXTRA_ROOTS=\n' "$tmp" > "$tmp/root/.env"
-  if PATH="$tmp/bin" SYNC_TERMINAL_ROOT="$tmp/root" /bin/bash scripts/sync-terminal-backend.sh > "$tmp/sync.log" 2>&1 \
-    && grep -q "$tmp/code:$tmp/code" "$tmp/root/docker-compose.override.yml"; then
-    echo "ok: sync-terminal-backend.sh runs without host python3"
-  else
-    bad "sync-terminal-backend.sh without host python3: $(tail -3 "$tmp/sync.log")"
-  fi
+printf 'HERMES_TERMINAL_BACKEND=ssh\nCODING_EXTRA_ROOTS=%s/code\nCONTEXT_EXTRA_ROOTS=\n' "$tmp" > "$tmp/root/.env"
+if PATH="$tmp/bin" SYNC_TERMINAL_ROOT="$tmp/root" /bin/bash scripts/sync-terminal-backend.sh > "$tmp/sync.log" 2>&1 \
+  && grep -q "$tmp/code:$tmp/code" "$tmp/root/docker-compose.override.yml"; then
+  echo "ok: sync-terminal-backend.sh runs without host python3"
+else
+  bad "sync-terminal-backend.sh without host python3: $(tail -3 "$tmp/sync.log")"
 fi
 
 [[ "$fail" -eq 0 ]] && echo "OK no host python3, node or make on the first run"

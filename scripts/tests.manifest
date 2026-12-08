@@ -5,6 +5,13 @@
 # A test exits 0 to pass, 77 to skip (printing a line that starts with SKIP)
 # and anything else to fail. Run one by hand with its interpreter:
 # python3 for .py, bash when its first line names bash, sh otherwise.
+#
+# A test that leaves out one of its checks and still passes (no node on the
+# host, say) calls soft_skip from scripts/lib/testkit.sh or testkit.py. It
+# prints `skip: ...`, or fails when TESTS_STRICT=1, which run-tests.py --strict
+# sets for every test, so CI can't pass without the check. A skip that is fine
+# even under --strict prints its own line ending in `# strict-ok: REASON`;
+# run-tests.py refuses any other line that prints a skip.
 
 @tag docker  needs a running Docker daemon (compose config, docker run or build); skipped without one
 @tag image   has checks inside the pinned Hermes image, through scripts/lib/hermes_image.py or hermes-image.sh; without the image only its host part runs
@@ -50,6 +57,7 @@ scripts/test-bootstrap-stamp.sh                 ci
 scripts/test-browser-exec-hints.py              ci image
 scripts/test-browser-unresolvable-host.py       image
 scripts/test-budget-sh.sh                       ci
+scripts/test-buzz-cli-install.sh                ci
 scripts/test-buzz-host.sh                       ci
 scripts/test-buzz-sync-gate.sh                  ci image
 scripts/test-caldav-foreign-entries.py          image
@@ -129,7 +137,8 @@ scripts/test-mcp-wake.py                        ci image
 scripts/test-messages-mcp-registration.sh
 scripts/test-messages-webhook-config.py         image
 scripts/test-mirror-exclude.py                  image
-scripts/test-no-host-python.sh                  ci
+scripts/test-no-host-python.sh                  ci image
+scripts/test-no-session-content.py              ci
 scripts/test-opencode-mcp.py                    ci
 scripts/test-overlay-kits.py                    ci
 scripts/test-overlay-patch.py                   ci

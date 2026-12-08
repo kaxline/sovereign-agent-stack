@@ -3,9 +3,11 @@
 proxy itself inside the image (docs/contracts/browser.md).
 
 The host part imports compose/web-browser/gateway/rules.py, which is stdlib
-only. The proxy part needs websockets, so it runs inside
-${IMAGE_PREFIX:-assistant}-web-browser:local against a fake CDP upstream, and
-skips with a line when the image is absent (make web-browser-build).
+only. The proxy part needs websockets, so it runs against a fake CDP upstream
+inside ${IMAGE_PREFIX:-assistant}-web-browser:local, or, when that is not
+built, inside the Dockerfile's gateway stage, which this test builds (about
+150 MB; Docker's cache makes later builds quick). Without Docker it skips
+with a line; --image, or run-tests.py --strict, makes that a failure.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 sys.path.insert(0, str(ROOT / "compose" / "web-browser"))
 
-from testkit import Checks  # noqa: E402
+from testkit import Checks, soft_skip  # noqa: E402
 
 from gateway import rules  # noqa: E402
 
@@ -78,10 +80,16 @@ def host_checks(checks: Checks) -> None:
     for method in ("Page.navigate", "Target.createTarget"):
         for url in ("file:///etc/passwd", "FILE:///etc/passwd", "  file:///etc/passwd",
                     "chrome://settings", "chrome-extension://abc/page.html", "devtools://devtools/x",
-                    "chrome-untrusted://x", "view-source:file:///etc/passwd"):
+                    "chrome-untrusted://x", "view-source:file:///etc/passwd",
+                    # The URL parser deletes tab, LF and CR anywhere and strips
+                    # leading C0 controls, so these still open the refused scheme.
+                    "fil\ne:///etc/passwd", "fi\r\nle:///etc/passwd", "chrome:\t//settings",
+                    "view-source:\tfile:///x", "\x01file:///x", "\x00\x1bchrome://settings",
+                    "\x0e view-source:file:///x"):
             checks.expect(verdict(rules.AGENT, method, {"url": url}) == rules.REFUSE,
                           f"{method} to {url!r} is refused")
-        for url in ("https://example.com/login", "http://example.com/", "about:blank", ""):
+        for url in ("https://example.com/login", "http://example.com/", "about:blank", "",
+                    "https://exa\tmple.com/", " https://example.com/\n"):
             checks.expect(verdict(rules.AGENT, method, {"url": url}) == rules.ALLOW,
                           f"{method} to {url!r} passes")
         checks.expect(verdict(rules.AGENT, method, {"url": 7}) == rules.REFUSE,
@@ -232,18 +240,31 @@ def image_name() -> str:
     return f"{os.environ.get('IMAGE_PREFIX') or 'assistant'}-web-browser:local"
 
 
+def gateway_stage(checks: Checks) -> str | None:
+    """Build the Dockerfile's gateway stage and return its tag, or None after a failure."""
+    name = f"{os.environ.get('IMAGE_PREFIX') or 'assistant'}-web-browser-gateway:test"
+    out = subprocess.run(["docker", "build", "-q", "--target", "gateway", "-t", name,
+                          str(ROOT / "compose" / "web-browser")], capture_output=True, text=True)
+    if out.returncode != 0:
+        checks.fail(f"image checks: building the gateway stage failed:\n{out.stdout}{out.stderr}")
+        return None
+    return name
+
+
 def image_checks(checks: Checks, argv: list[str]) -> None:
-    name = image_name()
-    required = "--image" in argv or os.environ.get("WEB_BROWSER_IMAGE_REQUIRED") == "1"
     if "--host-only" in argv:
         return
-    if not shutil.which("docker") or subprocess.run(["docker", "image", "inspect", name],
-                                                    capture_output=True).returncode != 0:
-        if required:
-            checks.fail(f"image checks: {name} is not built (make web-browser-build)")
+    if not shutil.which("docker") or subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
+        if "--image" in argv:
+            checks.fail("image checks: Docker is not running")
         else:
-            print(f"skip image checks ({name} not present; make web-browser-build)")
+            soft_skip("image checks (Docker is not running)", checks.fail)
         return
+    name = image_name()
+    if subprocess.run(["docker", "image", "inspect", name], capture_output=True).returncode != 0:
+        name = gateway_stage(checks)
+        if name is None:
+            return
     out = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none",
                           "--entrypoint", "/usr/bin/python3", name, "-c", IMAGE_DRIVER],
                          capture_output=True, text=True)

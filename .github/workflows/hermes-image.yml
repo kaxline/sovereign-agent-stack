@@ -15,6 +15,8 @@ on:
       - "compose/bitwarden-signin/**"
       - "docker-compose.yml"
       - "scripts/lib/**"
+      # test-no-host-python.sh's image part runs it without host python3.
+      - "scripts/sync-terminal-backend.sh"
       - "scripts/test-*"
       - "imessage/tests/**"
       - "scripts/run-tests.py"

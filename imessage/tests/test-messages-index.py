@@ -288,7 +288,10 @@ def test_cli(tmp: Path, root: Path) -> None:
     chat_db.chmod(0)
     try:
         if os.access(chat_db, os.R_OK):  # running as root: permissions don't apply
-            print("skip permission check (running as root)")
+            # run-tests.py --strict sets TESTS_STRICT=1: a left-out check fails.
+            if os.environ.get("TESTS_STRICT") == "1":
+                fail("skipped under --strict: permission check (running as root)")
+            print("skip: permission check (running as root)")  # strict-ok: fails just above under --strict
         else:
             out = subprocess.run([sys.executable, "-I", str(CLI), "--config", str(cfg), "run"],
                                  capture_output=True, text=True, env=env)

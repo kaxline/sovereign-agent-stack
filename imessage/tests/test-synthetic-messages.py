@@ -261,8 +261,14 @@ def test_append(tmp: Path) -> None:
 
 
 def test_foundation(root: Path, manifest: dict, tmp: Path) -> None:
-    if os.environ.get("SYNTHETIC_MESSAGES_SKIP_FOUNDATION") or sys.platform != "darwin" or not shutil.which("swiftc"):
-        print("skip Foundation cross-check (needs macOS and swiftc)")
+    if os.environ.get("SYNTHETIC_MESSAGES_SKIP_FOUNDATION"):
+        print("skip: Foundation cross-check (SYNTHETIC_MESSAGES_SKIP_FOUNDATION)")  # strict-ok: asked for by name
+        return
+    if sys.platform != "darwin" or not shutil.which("swiftc"):
+        # run-tests.py --strict sets TESTS_STRICT=1: a left-out check fails.
+        if os.environ.get("TESTS_STRICT") == "1":
+            fail("skipped under --strict: Foundation cross-check (needs macOS and swiftc)")
+        print("skip: Foundation cross-check (needs macOS and swiftc)")  # strict-ok: fails just above under --strict
         return
     work = tmp / "foundation"
     work.mkdir()
