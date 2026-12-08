@@ -23,12 +23,73 @@ as they land, each with the RFD it mirrors.
 ## Stack extensions
 
 `schema/stack.json` describes the extensions the gateway sends and accepts: the
-`_io.github.kaxline.stack/tool.generating` notification, the error `data` object, and the
-`_meta["io.github.kaxline.stack"]` objects on session setup params and responses, prompt
-responses and `session/list` rows. Only `tool.generating` is listed in `x-methods`, so it is the
+`_io.github.kaxline.stack/tool.generating` notification, the error `data` object, the
+`stack:context` prompt resource, and the `_meta["io.github.kaxline.stack"]` objects on session
+setup params and responses, prompt responses and `session/list` rows. Only `tool.generating` is listed in `x-methods`, so it is the
 only one `client_gateway/validate.py` checks, and only the test client checks it (the gateway
 validates incoming request params, and only when `CLIENT_GATEWAY_VALIDATE=1`, which is off in
 production). The other definitions are documentation only.
+
+## Client context
+
+A client can give the model context that is not part of the user's message, at two levels.
+
+`systemPrompt` on `session/new`, `session/load` and `session/resume` is session context. Only
+`mode: "append"` with `text` blocks is accepted. The gateway joins the blocks with a blank line
+and sends the result to Hermes as `context` on `session.create` or `session.resume`, which appends
+it to the system prompt without storing it. Blank text clears it. A load or resume without
+`systemPrompt` leaves a live Hermes session's context as it is, and a session Hermes has to rebuild
+starts with none. The gateway does not resend it when it resumes a session on its own, so send it
+again on `session/load` or `session/resume`.
+
+A `resource` block in `session/prompt` whose `uri` is `stack:context` is turn context
+(`StackContextResource` in `schema/stack.json`). Its `text` goes to Hermes as `context` on
+`prompt.submit` instead of into the prompt text, and applies to that turn. With more than one such
+block, the last wins.
+
+Each is limited to 16,000 characters; longer text answers `context_invalid`. A prompt with turn
+context cannot be queued: while Hermes still reports a turn running it answers
+`context_while_busy`. That can happen just after the previous turn's response, so send it again.
+`context_unsupported` means Hermes runs the session's turns on an isolated compute host, where it
+takes neither kind of context; the error comes from `session/prompt`.
+
+## Errors
+
+Clients branch on `data["io.github.kaxline.stack"].reason` (`StackErrorData` in
+`schema/stack.json`). Parse errors, frames that are not JSON-RPC 2.0 objects and cancelled
+requests (-32800) carry no `data`.
+
+| Reason | Code | Sent when |
+|---|---|---|
+| `invalid_request` | -32600 | A request's `id`, `method` or `params` has the wrong type. |
+| `duplicate_request_id` | -32600 | The `id` belongs to a request still in progress. |
+| `method_not_found` | -32601 | The gateway does not serve the method. |
+| `invalid_params` | -32602 | A param is missing or has the wrong type, or fails schema validation when `CLIENT_GATEWAY_VALIDATE=1`. |
+| `session_not_open` | -32002 | `session/prompt` for a session this connection has not opened with `session/new`, `load` or `resume`. |
+| `session_not_found` | -32002 | Hermes has no stored session with that id. |
+| `session_busy` | -32602 | Hermes refused `session/delete` or `session/prompt` because the session is busy. |
+| `system_prompt_mode_unsupported` | -32602 | `systemPrompt.mode` is not `append`. |
+| `system_prompt_invalid` | -32602 | `systemPrompt.content` has a block that is not `text`. |
+| `prompt_content_unsupported` | -32602 | The prompt has a binary resource or a block type the gateway does not take, such as an image. |
+| `context_invalid` | -32602 | `systemPrompt` or `stack:context` text is over 16,000 characters, or Hermes rejected the context. |
+| `context_while_busy` | -32602 | A prompt with `stack:context` arrived while a turn was running. |
+| `context_unsupported` | -32602 | Client context on a session that runs on an isolated compute host. |
+| `history_budget_invalid` | -32602 | `historyBudget` is not a non-negative integer. Also sent for `session/prompt` on a cron session, which is read-only: Hermes' code for that refusal is mapped to this reason. |
+| `profile_mismatch` | -32602 | Hermes refused a `profile` that differs from the session's. The gateway sends no `profile` on `prompt.submit`, where Hermes makes this check. |
+| `rewind_invalid` | -32602 | Hermes rejected a rewind. The gateway sends no rewind parameters, and this applies to the three `rewind_` reasons below too. |
+| `rewind_target_not_found` | -32602 | See `rewind_invalid`. |
+| `rewind_stale` | -32602 | See `rewind_invalid`. |
+| `rewind_empties_session` | -32602 | See `rewind_invalid`. |
+| `turn_failed` | -32603 | The turn ended with an error. `failureReason` holds Hermes' reason when the turn completed with status `error`. |
+| `runtime_restarted` | -32603 | The gateway lost its Hermes connection while the turn was running or queued. |
+| `runtime_unavailable` | -32603 | Hermes is not reachable. |
+| `runtime_timeout` | -32603 | Hermes did not answer a call in time. |
+| `runtime_busy` | -32603 | Hermes has no free session slot. `runtime_code` holds its code. |
+| `runtime_error` | -32603 | Any other Hermes error, with its code in `runtime_code`. `historyBudget: 0` answers this (code 4028), because Hermes takes only a positive budget. |
+| `internal_error` | -32603 | The gateway raised an unexpected exception, named in `type`. |
+
+`_meta["io.github.kaxline.stack"].cwd.reason` on a `session/new` response uses the same reasons.
+`mcpServers.skipped[].reason` is `mcp_server_not_registered`.
 
 ## session/list
 

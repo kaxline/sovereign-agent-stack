@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "io.github.kaxline.stack ACP extensions",
-  "description": "Methods are _io.github.kaxline.stack/<name>; _meta keys sit under \"io.github.kaxline.stack\". Definitions share one namespace with schema/acp-v1.json, so they may $ref ACP definitions by name. x-methods maps each extension method to its params and result definitions; client_gateway/validate.py checks those methods' frames. The gateway validates incoming request params only when CLIENT_GATEWAY_VALIDATE=1, which defaults to off and is off in production; the test client validates every frame it receives. The other definitions (StackErrorData and the Stack*Meta objects) are documentation only: no method references them, so nothing validates them.",
+  "description": "Methods are _io.github.kaxline.stack/<name>; _meta keys sit under \"io.github.kaxline.stack\". Definitions share one namespace with schema/acp-v1.json, so they may $ref ACP definitions by name. x-methods maps each extension method to its params and result definitions; client_gateway/validate.py checks those methods' frames. The gateway validates incoming request params only when CLIENT_GATEWAY_VALIDATE=1, which defaults to off and is off in production; the test client validates every frame it receives. The other definitions (StackErrorData, StackContextResource and the Stack*Meta objects) are documentation only: no method references them, so nothing validates them.",
   "x-methods": {
     "_io.github.kaxline.stack/tool.generating": {"params": "StackToolGeneratingNotification"}
   },
@@ -16,10 +16,10 @@
       "required": ["sessionId", "name"]
     },
     "StackErrorData": {
-      "description": "data[\"io.github.kaxline.stack\"] on every gateway error.",
+      "description": "data[\"io.github.kaxline.stack\"] on gateway errors. Parse errors, frames that are not JSON-RPC 2.0 objects and cancelled requests carry no data.",
       "type": "object",
       "properties": {
-        "reason": {"type": "string"},
+        "reason": {"type": "string", "description": "The reasons are listed under Errors in ACP.md."},
         "runtime_code": {"type": "integer", "description": "The runtime's own code, only with reason runtime_error or runtime_busy."},
         "details": {"type": "array", "items": {"type": "string"}, "description": "Up to five schema errors, only with reason invalid_params."},
         "failureReason": {"type": ["string", "null"], "description": "Hermes' failure reason, only with reason turn_failed when the turn ended with status error."},
@@ -27,11 +27,20 @@
       },
       "required": ["reason"]
     },
+    "StackContextResource": {
+      "description": "The resource field of a session/prompt resource block that carries turn context. The text is sent to Hermes as context on prompt.submit instead of into the prompt; the last such block wins.",
+      "type": "object",
+      "properties": {
+        "uri": {"const": "stack:context"},
+        "text": {"type": "string", "maxLength": 16000}
+      },
+      "required": ["uri", "text"]
+    },
     "StackSessionMeta": {
       "description": "_meta[\"io.github.kaxline.stack\"] on session/new, session/load and session/resume params.",
       "type": "object",
       "properties": {
-        "historyBudget": {"type": "integer", "minimum": 0},
+        "historyBudget": {"type": "integer", "minimum": 0, "description": "Hermes takes only a positive budget: 0 answers runtime_error."},
         "omitMessages": {"type": "boolean", "description": "session/load only: skip the history replay."},
         "source": {"type": "string", "description": "session/new only. Stored as the Hermes session's source (default \"boundary\"). session/list returns only sessions whose source is empty or \"boundary\", so a session created with any other source is hidden from session/list but still loads by id."},
         "title": {"type": "string", "description": "session/new only: the session's initial title."}
