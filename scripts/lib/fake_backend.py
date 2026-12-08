@@ -20,6 +20,7 @@ class FakeBackend(Backend):
         self.permission_answers: list[dict] = []
         self._ids = itertools.count(1)
         self._turns: dict[str, asyncio.Event] = {}
+        self.cancel_delay = 0.0  # seconds cancel() takes, like a slow session.interrupt
 
     async def describe_identity(self, slug):
         return self.identities.get(slug)
@@ -98,6 +99,8 @@ class FakeBackend(Backend):
 
     async def cancel(self, identity, session_id):
         self.cancelled.append(session_id)
+        if self.cancel_delay:
+            await asyncio.sleep(self.cancel_delay)
         ev = self._turns.get(session_id)
         if ev:
             ev.set()

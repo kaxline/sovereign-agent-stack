@@ -780,6 +780,38 @@ def test_fallbacks_file(proxy, tmp: Path) -> None:
         os.environ.update(saved)
 
 
+def test_key_file_reload_is_not_a_push(proxy, tmp: Path) -> None:
+    saved = dict(os.environ)
+    key_path = tmp / "chat_key"
+    key_path.write_text("from-file")
+    inference = None
+    try:
+        os.environ.clear()
+        os.environ["LLM_PROXY_AWAIT_PUSH"] = "chat"
+        os.environ["LLM_BINDING_API_KEY_FILE"] = str(key_path)
+        table = proxy.load_table()
+        key_path.write_text("rotated")
+        assert "chat" in proxy.reload_key_files(table)
+        assert table.route_for("chat").api_key == "rotated"
+        assert table.public_view()["chat"]["pushed"] is False
+        proxy.InferenceHandler.table = table
+        inference = serve(proxy.InferenceHandler)
+        req = Request(f"http://127.0.0.1:{inference.server_address[1]}/v1/chat/completions", data=b"{}", method="POST")
+        try:
+            urlopen(req, timeout=5)
+        except HTTPError as exc:
+            assert exc.code == 503, exc.code
+        else:
+            raise AssertionError("request served before an admin push")
+        table.update({"chat": {"url": "http://pushed.example/v1"}})
+        assert not table.waiting("chat")
+    finally:
+        if inference:
+            inference.shutdown()
+        os.environ.clear()
+        os.environ.update(saved)
+
+
 QWEN = {"temperature": 1.0, "top_k": 20, "presence_penalty": 1.5}
 
 
@@ -947,6 +979,8 @@ def main() -> None:
     test_admin_rejects_bad_fallbacks_over_http(proxy)
     with tempfile.TemporaryDirectory() as tmp:
         test_fallbacks_file(proxy, Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        test_key_file_reload_is_not_a_push(proxy, Path(tmp))
     test_fallback_when_primary_down(proxy)
     test_primary_serves_with_index_zero(proxy)
     test_fallback_on_retry_status(proxy)
