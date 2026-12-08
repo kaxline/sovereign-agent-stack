@@ -199,6 +199,7 @@ def test_exception_returns_none() -> None:
     report = compressor._history_budget_report
     expect(report["history_tokens"] is None and report["history_summarised"] is False,
            f"the previous report is cleared: {report}")
+    expect(report["history_budget"] == 25, f"the session still reports its budget: {report}")
 
 
 def test_cancellation_propagates() -> None:

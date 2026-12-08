@@ -10,6 +10,9 @@ the stack under another app.
 
 ### Changes
 
+- History budget: when building the history window fails, the turn's report
+  keeps the session's `history_budget` instead of sending null.
+
 - llm-proxy: SIGHUP and `POST /admin/reload` no longer count as a push for a
   route that reads its key from a `*_FILE`. A route in `LLM_PROXY_AWAIT_PUSH`
   keeps answering 503 until an admin POST names it, and the reload still

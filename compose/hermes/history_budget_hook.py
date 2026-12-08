@@ -51,6 +51,7 @@ def select_context(
 ) -> Optional[list]:
     """Request-only history window. ``None`` leaves the request unchanged."""
     del incoming_message, budget_tokens
+    budget = None
     try:
         budget = _compressor_budget(compressor)
         compressor._history_budget_blocks_archive = budget is not None
@@ -60,9 +61,7 @@ def select_context(
         return _window_request(compressor, request_messages, conversation_messages, budget)
     except Exception:
         logger.warning("history budget select_context failed", exc_info=True)
-        compressor._history_budget_report = empty_report(
-            _positive_or_none(getattr(compressor, "_history_budget_runtime", None))
-        )
+        compressor._history_budget_report = empty_report(budget)
         return None
 
 
