@@ -10,6 +10,11 @@ the stack under another app.
 
 ### Changes
 
+- llm-proxy: SIGHUP and `POST /admin/reload` no longer count as a push for a
+  route that reads its key from a `*_FILE`. A route in `LLM_PROXY_AWAIT_PUSH`
+  keeps answering 503 until an admin POST names it, and the reload still
+  applies the new key.
+
 - Client gateway: a `session/prompt` cancelled with `$/cancel_request` while it
   is queued behind another turn is now interrupted when Hermes starts it, and
   its approval and clarify requests are answered deny and cancelled without a
@@ -34,6 +39,13 @@ the stack under another app.
   `session/cancel` now runs beside the frames that follow it, so a slow
   interrupt no longer holds up permission answers or new requests on the same
   socket. Well-formed traffic gets the same answers as before.
+
+- Client gateway: `session/load` sends the history replay only to the
+  connection that loads the session. Before, every connection already watching
+  the session got the whole history again as `session/update` notifications,
+  and a client that appends updates to its transcript showed it twice. The
+  loading connection's replay is unchanged, and live updates still reach every
+  watcher.
 
 - `install-buzz-cli.sh` (`make buzz-cli-install`) checks the Buzz Desktop
   `.deb` against a SHA-256 table in the script and stops on a mismatch. A

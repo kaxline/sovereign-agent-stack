@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from typing import NoReturn
 
 from ..auth import Settings
-from ..backend import Backend, Identity, RequestCancelled
+from ..backend import Backend, Identity, Replay, RequestCancelled
 from ..errors import INTERNAL_ERROR, INVALID_PARAMS, NS, AcpError, param_list, param_object, param_str
 from . import projection
 from .errors import to_acp
@@ -334,10 +334,10 @@ class HermesBackend(Backend):
             out["_meta"] = {NS: stack}
         return out
 
-    async def load_session(self, identity: Identity, params: dict, replay: bool) -> dict:
+    async def load_session(self, identity: Identity, params: dict, replay: Replay | None) -> dict:
         meta = (params.get("_meta") or {}).get(NS) or {}
         extra = self._setup_params(params)
-        omit = (not replay) or bool(meta.get("omitMessages"))
+        omit = replay is None or bool(meta.get("omitMessages"))
         created = (identity.profile, params["sessionId"]) not in self._sessions
         s = self._session(identity, params["sessionId"])
         try:
@@ -348,9 +348,9 @@ class HermesBackend(Backend):
             if created and s.runtime_id is None and not s.turns:
                 self._forget(s)
             raise
-        if replay and not omit:
+        if replay is not None and not omit:
             for update in projection.history_updates(res.get("messages") or []):
-                await self.sink.update(s.stored_id, update)
+                await replay(update)
         stack: dict = {}
         report = await self._mcp_report(identity, param_list(params.get("mcpServers"), "mcpServers"))
         if report is not None:
