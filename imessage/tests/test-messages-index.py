@@ -257,6 +257,51 @@ def test_incremental(tmp: Path) -> None:
     expect(reaction_chats <= chats, "no reactions from chats out of scope")
 
 
+class SpyIndex:
+    """Wraps the index connection and reads the chats table from a second
+    connection at every commit."""
+
+    def __init__(self, db: sqlite3.Connection, index: Path, seen: list[set[str]]) -> None:
+        self._db, self._index, self._seen = db, index, seen
+
+    def __getattr__(self, name: str):
+        return getattr(self._db, name)
+
+    def commit(self) -> None:
+        self._db.commit()
+        self._seen.append({r["guid"] for r in rows(self._index, "SELECT guid FROM chats")})
+
+
+def test_chats_during_commits(tmp: Path) -> None:
+    """A pass that commits part way never shows readers a partly refilled chats table."""
+    root = tmp / "synthetic-messages-commits" / "store"
+    sm.build(root)
+    index = tmp / "index-commits" / "index.sqlite"
+    mi.run(mi.load_config(write_config(tmp / "commits.toml", root / "Messages", index)))
+    before = rows(index, "SELECT * FROM chats ORDER BY guid")
+    guids = {r["guid"] for r in before}
+
+    # A scope change re-fingerprints every message, so every row is a change.
+    cfg = mi.load_config(write_config(tmp / "commits2.toml", root / "Messages", index, attachments=False))
+    seen: list[set[str]] = []
+    real_open, real_every = mi.open_index, mi.COMMIT_EVERY
+    mi.open_index = lambda path: SpyIndex(real_open(path), path, seen)
+    mi.COMMIT_EVERY = 1
+    try:
+        stats = mi.run(cfg).as_dict()
+    finally:
+        mi.open_index, mi.COMMIT_EVERY = real_open, real_every
+    expect(stats["updated"] > 2 and len(seen) > 2, f"the pass committed part way: {stats}, {len(seen)} commits")
+    expect(all(s == guids for s in seen), "every commit shows every chat")
+    after = rows(index, "SELECT * FROM chats ORDER BY guid")
+    expect([tuple(r) for r in after] == [tuple(r) for r in before], "chat rows are unchanged")
+
+    fresh = tmp / "index-commits-fresh" / "index.sqlite"
+    mi.run(mi.load_config(write_config(tmp / "commits3.toml", root / "Messages", fresh, attachments=False)))
+    expect([tuple(r) for r in rows(fresh, "SELECT rowid, * FROM chats")]
+           == [tuple(r) for r in rows(index, "SELECT rowid, * FROM chats")], "a fresh index has the same chats")
+
+
 def test_doctor_and_chats(tmp: Path, root: Path, manifest: dict) -> None:
     cfg = mi.load_config(write_config(tmp / "doc.toml", root / "Messages", tmp / "doc" / "index.sqlite",
                                       chats=["*;-;*"], contacts=root / "AddressBook"))
@@ -320,6 +365,7 @@ def main() -> int:
         test_full_run(tmp, root, manifest)
         test_reader_never_writes_store(tmp)
         test_incremental(tmp)
+        test_chats_during_commits(tmp)
         test_doctor_and_chats(tmp, root, manifest)
         test_cli(tmp, root)
     print("ok messages indexer")
