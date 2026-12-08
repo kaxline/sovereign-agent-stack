@@ -42,6 +42,16 @@ the stack under another app.
   loading connection's replay is unchanged, and live updates still reach every
   watcher.
 
+- Client gateway: when a `session/prompt` is cancelled with `$/cancel_request`,
+  or its `prompt.submit` to Hermes times out (`runtime_timeout`), before Hermes
+  answers the submit, the gateway asks Hermes with `session.resume` whether it
+  holds the prompt. If Hermes is running it, it is interrupted and its updates
+  are dropped; otherwise it is forgotten. The next `session/prompt` on the
+  session waits for that answer. Before, the gateway always forgot the prompt,
+  so a prompt Hermes did run streamed its updates to watchers and its
+  completion ended the next prompt in its place. The cancelled or timed-out
+  request gets the same error as before.
+
 ## v0.3.21 — 2026-12-05
 
 ### Upgrade steps
