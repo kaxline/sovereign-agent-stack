@@ -8,6 +8,19 @@ the stack under another app.
 
 ## Unreleased
 
+### Changes
+
+- Client gateway: a `session/prompt` cancelled with `$/cancel_request` while it
+  is queued behind another turn is now interrupted when Hermes starts it, and
+  its approval and clarify requests are answered deny and cancelled without a
+  `session/request_permission` or `elicitation/create` reaching any client.
+  Before, Hermes ran it in full and a client's "allow" let its commands run.
+  As with cancelling the running turn, the interrupt also ends the prompts
+  queued behind it, with stop reason `cancelled`. A `session/load` or
+  `session/resume` that fails, and `session/close`, no longer leave the
+  session held in the gateway; the next load or prompt sets it up again.
+  Nothing on the wire changed for prompts that are not cancelled.
+
 - `install-buzz-cli.sh` (`make buzz-cli-install`) checks the Buzz Desktop
   `.deb` against a SHA-256 table in the script and stops on a mismatch. A
   version with no entry is not downloaded: `BUZZ_CLI_DEB_SHA256` supplies the

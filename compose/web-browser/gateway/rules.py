@@ -77,6 +77,9 @@ _NAVIGATION = {"Page.navigate", "Target.createTarget"}
 _REFUSED_SCHEMES = ("file:", "chrome:", "chrome-extension:", "chrome-untrusted:",
                     "chrome-search:", "chrome-devtools:", "devtools:", "view-source:")
 
+_PARSER_DELETES = str.maketrans("", "", "\t\n\r")
+_C0_AND_SPACE = "".join(chr(c) for c in range(0x21))
+
 
 def _url_verdict(params) -> tuple[str, str]:
     url = params.get("url") if isinstance(params, dict) else None
@@ -85,7 +88,10 @@ def _url_verdict(params) -> tuple[str, str]:
         return ALLOW, "ok"
     if not isinstance(url, str):
         return REFUSE, "url_unreadable"
-    scheme = url.strip().lower()
+    # Read the URL the way the browser's URL parser does (WHATWG): it deletes
+    # tab, LF and CR anywhere and strips leading and trailing C0 controls and
+    # spaces, so "fil\ne:" or "\x01file:" still opens file:.
+    scheme = url.translate(_PARSER_DELETES).strip(_C0_AND_SPACE).lower()
     if scheme.startswith(_REFUSED_SCHEMES):
         return REFUSE, "url_refused"
     return ALLOW, "ok"
