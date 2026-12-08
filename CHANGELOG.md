@@ -10,6 +10,11 @@ the stack under another app.
 
 ### Changes
 
+- The Messages watcher no longer runs at full CPU while it backs off after a
+  failed sync (for example before Full Disk Access is granted); it waits out
+  the 60 seconds. The indexer updates chats in place, so the MCP no longer
+  misses chats while a large pass is part way through.
+
 - `messages.new` events now fit the forwarder's limits instead of being
   deleted by it. An unnamed chat's title lists participants up to 200
   characters and ends `and N more`; sender names are cut to 200 characters;
