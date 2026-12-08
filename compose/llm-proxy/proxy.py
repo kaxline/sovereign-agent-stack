@@ -242,6 +242,11 @@ class Table:
                 if name in fallbacks:
                     route.fallbacks = fallbacks[name]
 
+    def set_key(self, name: str, key: str) -> None:
+        """Replace one route's key. Like set_fallbacks(), not a push."""
+        with self._lock:
+            getattr(self, name).api_key = key
+
     def set_fallbacks(self, fallbacks: dict[str, list[Upstream]]) -> None:
         """Replace every route's fallbacks; a route left out gets none.
 
@@ -447,16 +452,14 @@ def reload_key_files(table: Table) -> list[str]:
     So does the model defaults file (``model_defaults``); a missing one
     clears the table.
     """
-    payload: dict = {}
     reloaded = []
     for name in ENV_PREFIXES:
         path = key_file(name)
         if path:
             key = read_key_file(path)
             if key is not None:
-                payload[name] = {"api_key": key}
+                table.set_key(name, key)
                 reloaded.append(name)
-    table.update(payload)
     path = fallbacks_file()
     parsed = read_fallbacks_file(path) if path else None
     if parsed is not None:
