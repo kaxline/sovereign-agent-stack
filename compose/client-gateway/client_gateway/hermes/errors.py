@@ -21,7 +21,7 @@ TABLE: dict[tuple[str, int], tuple[int, str]] = {
     ("prompt.submit", 4018): (INVALID_PARAMS, "rewind_target_not_found"),
     ("prompt.submit", 4030): (INVALID_PARAMS, "rewind_stale"),
     ("prompt.submit", 4028): (INVALID_PARAMS, "rewind_empties_session"),
-    ("*", 4087): (INVALID_PARAMS, "history_budget_invalid"),
+    ("prompt.submit", 4087): (INVALID_PARAMS, "session_read_only"),
     ("session.resume", 4007): (RESOURCE_NOT_FOUND, "session_not_found"),
     ("session.delete", 4007): (RESOURCE_NOT_FOUND, "session_not_found"),
     ("session.delete", 4023): (INVALID_PARAMS, "session_busy"),

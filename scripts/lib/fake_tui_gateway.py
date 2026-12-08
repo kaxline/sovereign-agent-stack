@@ -5,7 +5,9 @@ and single-use ws tickets, ``gateway.ready``, the session and prompt methods,
 turn events, ``approval`` and ``clarify`` server requests, ``request.cancel``,
 and 4001 for a reaped runtime id. Params are checked against allow-lists the
 way Hermes' ``extra="forbid"`` contracts do (error 4000), with the stack
-overlays' fields (``context``, ``history_budget``, ``profile``) added.
+overlays' fields (``context``, ``history_budget``, ``profile``) added, and
+their refusals: 4028 for a ``history_budget`` that is not a positive integer or
+null, 4087 for a prompt on a cron session.
 
 What a turn does depends on the prompt text: ``tool``, ``approve``,
 ``clarify``, ``hang`` (until interrupted), ``nostream``, ``fail``,
@@ -261,6 +263,7 @@ class FakeTuiGateway:
             raise _RpcError(4064, "profile unavailable")
         if p.get("context") is not None and len(p["context"]) > 16000:
             raise _RpcError(4080, "context too long")
+        _check_history_budget(p)
         stored = f"20261112_120000_{secrets.token_hex(3)}"
         self.sessions[stored] = FakeSession(stored, profile, p.get("source"), p.get("title"), context=p.get("context"))
         return {"session_id": self._new_runtime(ws, stored), "stored_session_id": stored, "message_count": 0, "messages": []}
@@ -269,6 +272,7 @@ class FakeTuiGateway:
         s = self.sessions.get(p.get("session_id", ""))
         if s is None or s.profile != (p.get("profile") or "default"):
             raise _RpcError(4007, "session not found")
+        _check_history_budget(p)
         live = [r for r, sid in self.runtime.items() if sid == s.stored_id]
         rid = live[0] if live else self._new_runtime(ws, s.stored_id)
         self._owner[rid] = ws
@@ -323,6 +327,8 @@ class FakeTuiGateway:
         rid = p["session_id"]
         if p.get("context") is not None and len(p["context"]) > 16000:
             raise _RpcError(4080, "context too long")
+        if s.source == "cron":
+            raise _RpcError(4087, "cron session is read-only")
         if rid in self._running:
             if not p.get("queued"):
                 # Hermes' default busy mode: interrupt the live turn, run this one next.
@@ -402,6 +408,12 @@ class FakeTuiGateway:
             if not completed:
                 await self.emit(rid, "message.complete", {"text": "", "status": "interrupted", "usage": usage})
             raise
+
+
+def _check_history_budget(p: dict) -> None:
+    value = p.get("history_budget")
+    if value is not None and (type(value) is not int or value <= 0):
+        raise _RpcError(4028, "history_budget must be a positive integer or null")
 
 
 class _RpcError(Exception):

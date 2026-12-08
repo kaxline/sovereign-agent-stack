@@ -152,6 +152,20 @@ async def checks(c: Checks) -> None:
         await expect_error(c, a.request("session/new", {
             "cwd": "/", "mcpServers": [], "_meta": {NS: {"historyBudget": -1}},
         }), -32602, "history_budget_invalid", "negative history budget")
+        budgeted = (await a.request("session/new", {"cwd": "/", "mcpServers": [], "_meta": {NS: {"historyBudget": 1}}}))["sessionId"]
+        created = [p for m, p in fake.calls if m == "session.create"][-1]
+        c.expect(created.get("history_budget") == 1, f"positive history budget sent: {created}")
+        # 0 is refused before Hermes: omitting the field keeps a stored budget and
+        # null clears it, so the gateway can't tell which a 0 meant.
+        before = len(fake.calls)
+        await expect_error(c, a.request("session/new", {
+            "cwd": "/", "mcpServers": [], "_meta": {NS: {"historyBudget": 0}},
+        }), -32602, "history_budget_invalid", "zero history budget on session/new")
+        await expect_error(c, a.request("session/load", {
+            "sessionId": budgeted, "cwd": "/", "mcpServers": [], "_meta": {NS: {"historyBudget": 0}},
+        }), -32602, "history_budget_invalid", "zero history budget on session/load")
+        sent = [m for m, p in fake.calls[before:] if m in ("session.create", "session.resume")]
+        c.expect(not sent, f"zero history budget never reaches Hermes: {sent}")
 
         # A plain turn: thought and message chunks, usage, end_turn.
         r = await prompt(a, sid, f"hi {SENTINEL}")
@@ -300,6 +314,7 @@ async def checks(c: Checks) -> None:
         await ag.request("session/load", {"sessionId": hid, "cwd": "/", "mcpServers": []})
         c.expect([p.get("source") for m, p in fake.calls if m == "session.resume"][-1] == "boundary",
                  "resume sends source boundary for a hidden session")
+        await expect_error(c, prompt(ag, hid, "hi"), -32602, "session_read_only", "prompt on a cron session")
         # 200 hidden rows ahead of the listed one fill Hermes' page, so it is not returned.
         listed = dict(fake.sessions)
         fake.sessions = {f"20261112_110000_{i:06d}": FakeSession(f"20261112_110000_{i:06d}", "alpha", "cron") for i in range(200)}

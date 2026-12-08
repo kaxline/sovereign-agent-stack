@@ -68,13 +68,14 @@ requests (-32800) carry no `data`.
 | `session_not_open` | -32002 | `session/prompt` for a session this connection has not opened with `session/new`, `load` or `resume`. |
 | `session_not_found` | -32002 | Hermes has no stored session with that id. |
 | `session_busy` | -32602 | Hermes refused `session/delete` or `session/prompt` because the session is busy. |
+| `session_read_only` | -32602 | `session/prompt` on a cron session, which can be loaded but takes no prompts. |
 | `system_prompt_mode_unsupported` | -32602 | `systemPrompt.mode` is not `append`. |
 | `system_prompt_invalid` | -32602 | `systemPrompt.content` has a block that is not `text`. |
 | `prompt_content_unsupported` | -32602 | The prompt has a binary resource or a block type the gateway does not take, such as an image. |
 | `context_invalid` | -32602 | `systemPrompt` or `stack:context` text is over 16,000 characters, or Hermes rejected the context. |
 | `context_while_busy` | -32602 | A prompt with `stack:context` arrived while a turn was running. |
 | `context_unsupported` | -32602 | Client context on a session that runs on an isolated compute host. |
-| `history_budget_invalid` | -32602 | `historyBudget` is not a non-negative integer. Also sent for `session/prompt` on a cron session, which is read-only: Hermes' code for that refusal is mapped to this reason. |
+| `history_budget_invalid` | -32602 | `historyBudget` is not a positive integer. 0 does not mean no budget: leave the field out. |
 | `profile_mismatch` | -32602 | Hermes refused a `profile` that differs from the session's. The gateway sends no `profile` on `prompt.submit`, where Hermes makes this check. |
 | `rewind_invalid` | -32602 | Hermes rejected a rewind. The gateway sends no rewind parameters, and this applies to the three `rewind_` reasons below too. |
 | `rewind_target_not_found` | -32602 | See `rewind_invalid`. |
@@ -85,7 +86,7 @@ requests (-32800) carry no `data`.
 | `runtime_unavailable` | -32603 | Hermes is not reachable. |
 | `runtime_timeout` | -32603 | Hermes did not answer a call in time. |
 | `runtime_busy` | -32603 | Hermes has no free session slot. `runtime_code` holds its code. |
-| `runtime_error` | -32603 | Any other Hermes error, with its code in `runtime_code`. `historyBudget: 0` answers this (code 4028), because Hermes takes only a positive budget. |
+| `runtime_error` | -32603 | Any other Hermes error, with its code in `runtime_code`. |
 | `internal_error` | -32603 | The gateway raised an unexpected exception, named in `type`. |
 
 `_meta["io.github.kaxline.stack"].cwd.reason` on a `session/new` response uses the same reasons.

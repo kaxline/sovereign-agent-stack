@@ -296,8 +296,8 @@ class HermesBackend(Backend):
         meta = (params.get("_meta") or {}).get(NS) or {}
         if "historyBudget" in meta:
             budget = meta["historyBudget"]
-            if not isinstance(budget, int) or isinstance(budget, bool) or budget < 0:
-                raise AcpError(INVALID_PARAMS, "historyBudget must be a non-negative integer", "history_budget_invalid")
+            if not isinstance(budget, int) or isinstance(budget, bool) or budget <= 0:
+                raise AcpError(INVALID_PARAMS, "historyBudget must be a positive integer", "history_budget_invalid")
             out["history_budget"] = budget
         return out
 
