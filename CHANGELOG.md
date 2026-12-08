@@ -10,6 +10,11 @@ the stack under another app.
 
 ### Changes
 
+- llm-proxy: SIGHUP and `POST /admin/reload` no longer count as a push for a
+  route that reads its key from a `*_FILE`. A route in `LLM_PROXY_AWAIT_PUSH`
+  keeps answering 503 until an admin POST names it, and the reload still
+  applies the new key.
+
 - Client gateway: a `session/prompt` cancelled with `$/cancel_request` while it
   is queued behind another turn is now interrupted when Hermes starts it, and
   its approval and clarify requests are answered deny and cancelled without a
