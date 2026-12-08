@@ -57,6 +57,7 @@ scripts/test-bootstrap-stamp.sh                 ci
 scripts/test-browser-exec-hints.py              ci image
 scripts/test-browser-unresolvable-host.py       image
 scripts/test-budget-sh.sh                       ci
+scripts/test-buzz-cli-install.sh                ci
 scripts/test-buzz-host.sh                       ci
 scripts/test-buzz-sync-gate.sh                  ci image
 scripts/test-caldav-foreign-entries.py          image
@@ -137,6 +138,7 @@ scripts/test-messages-mcp-registration.sh
 scripts/test-messages-webhook-config.py         image
 scripts/test-mirror-exclude.py                  image
 scripts/test-no-host-python.sh                  ci image
+scripts/test-no-session-content.py              ci
 scripts/test-opencode-mcp.py                    ci
 scripts/test-overlay-kits.py                    ci
 scripts/test-overlay-patch.py                   ci
