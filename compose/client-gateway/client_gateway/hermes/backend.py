@@ -27,8 +27,8 @@ from datetime import datetime, timezone
 from typing import NoReturn
 
 from ..auth import Settings
-from ..backend import Backend, Identity, RequestCancelled
-from ..errors import INTERNAL_ERROR, INVALID_PARAMS, NS, AcpError
+from ..backend import Backend, Identity, Replay, RequestCancelled
+from ..errors import INTERNAL_ERROR, INVALID_PARAMS, NS, AcpError, param_list, param_object, param_str
 from . import projection
 from .errors import to_acp
 from .upstream import UPSTREAM_TIMEOUT_S, HermesError, Upstream, UpstreamDown
@@ -273,12 +273,13 @@ class HermesBackend(Backend):
         out: dict = {}
         sp = params.get("systemPrompt")
         if sp is not None:
+            sp = param_object(sp, "systemPrompt")
             if sp.get("mode") != "append":
                 raise AcpError(INVALID_PARAMS, "only systemPrompt mode append is supported", "system_prompt_mode_unsupported")
-            blocks = sp.get("content") or []
+            blocks = [param_object(b, "systemPrompt content block") for b in param_list(sp.get("content"), "systemPrompt content")]
             if any(b.get("type") != "text" for b in blocks):
                 raise AcpError(INVALID_PARAMS, "systemPrompt takes text blocks only", "system_prompt_invalid")
-            text = "\n\n".join(b.get("text", "") for b in blocks)
+            text = "\n\n".join(param_str(b.get("text"), "systemPrompt text") for b in blocks)
             if len(text) > MAX_CONTEXT_CHARS:
                 raise AcpError(INVALID_PARAMS, f"systemPrompt is over {MAX_CONTEXT_CHARS} characters", "context_invalid")
             out["context"] = text
@@ -296,7 +297,7 @@ class HermesBackend(Backend):
         protocol (editor.mcp_servers)."""
         if not servers:
             return None
-        names = [str(s.get("name")) for s in servers]
+        names = [str(param_object(s, "mcpServers entry").get("name")) for s in servers]
         registered: set[str] = set()
         try:
             res = await self.upstream.call("profiles.describe", {"name": identity.profile}, timeout=30)
@@ -325,7 +326,7 @@ class HermesBackend(Backend):
                 stack["cwd"] = {"applied": True}
             except AcpError as exc:
                 stack["cwd"] = {"applied": False, "reason": exc.reason}
-        report = await self._mcp_report(identity, params.get("mcpServers") or [])
+        report = await self._mcp_report(identity, param_list(params.get("mcpServers"), "mcpServers"))
         if report is not None:
             stack["mcpServers"] = report
         out: dict = {"sessionId": s.stored_id}
@@ -333,10 +334,10 @@ class HermesBackend(Backend):
             out["_meta"] = {NS: stack}
         return out
 
-    async def load_session(self, identity: Identity, params: dict, replay: bool) -> dict:
+    async def load_session(self, identity: Identity, params: dict, replay: Replay | None) -> dict:
         meta = (params.get("_meta") or {}).get(NS) or {}
         extra = self._setup_params(params)
-        omit = (not replay) or bool(meta.get("omitMessages"))
+        omit = replay is None or bool(meta.get("omitMessages"))
         created = (identity.profile, params["sessionId"]) not in self._sessions
         s = self._session(identity, params["sessionId"])
         try:
@@ -347,11 +348,11 @@ class HermesBackend(Backend):
             if created and s.runtime_id is None and not s.turns:
                 self._forget(s)
             raise
-        if replay and not omit:
+        if replay is not None and not omit:
             for update in projection.history_updates(res.get("messages") or []):
-                await self.sink.update(s.stored_id, update)
+                await replay(update)
         stack: dict = {}
-        report = await self._mcp_report(identity, params.get("mcpServers") or [])
+        report = await self._mcp_report(identity, param_list(params.get("mcpServers"), "mcpServers"))
         if report is not None:
             stack["mcpServers"] = report
         if res.get("messages_omitted"):
@@ -389,19 +390,22 @@ class HermesBackend(Backend):
         parts: list[str] = []
         context: str | None = None
         for b in blocks:
+            b = param_object(b, "prompt block")
             kind = b.get("type")
             if kind == "text":
-                parts.append(b.get("text", ""))
+                parts.append(param_str(b.get("text"), "text"))
             elif kind == "resource":
-                res = b.get("resource") or {}
-                if res.get("uri") == CONTEXT_URI:
-                    context = res.get("text") or ""
+                res = param_object(b.get("resource"), "resource")
+                uri = param_str(res.get("uri"), "resource uri")
+                if uri == CONTEXT_URI:
+                    context = param_str(res.get("text"), "resource text")
                 elif "text" in res:
-                    parts.append(f"<resource uri=\"{res.get('uri', '')}\">\n{res['text']}\n</resource>")
+                    text = param_str(res["text"], "resource text")
+                    parts.append(f"<resource uri=\"{uri}\">\n{text}\n</resource>")
                 else:
                     raise AcpError(INVALID_PARAMS, "binary resources are not supported", "prompt_content_unsupported")
             elif kind == "resource_link":
-                parts.append(b.get("uri", ""))
+                parts.append(param_str(b.get("uri"), "resource_link uri"))
             else:
                 raise AcpError(INVALID_PARAMS, f"{kind} content is not supported", "prompt_content_unsupported")
         if context is not None and len(context) > MAX_CONTEXT_CHARS:

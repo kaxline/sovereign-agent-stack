@@ -77,6 +77,7 @@ class AcpClient:
         self.validator = validator
         self.connection_id = None
         self.notifications: asyncio.Queue = asyncio.Queue()
+        self.errors: asyncio.Queue = asyncio.Queue()  # error answers to frames sent raw
         self.updates: list[dict] = []
         self.frame_errors: list[str] = []
         self.handlers: dict[str, RequestHandler] = {}
@@ -123,6 +124,9 @@ class AcpClient:
                         self.cancelled_requests.append(frame["params"].get("requestId"))
                     await self.notifications.put(frame)
                 else:
+                    if "error" in frame and frame.get("id") not in self._pending:
+                        await self.errors.put(frame)
+                        continue
                     fut = self._pending.pop(frame.get("id"), None)
                     if fut is not None and not fut.done():
                         if "error" in frame:
@@ -182,6 +186,10 @@ class AcpClient:
 
     async def send_raw(self, text: str) -> None:
         await self.ws.send(text)
+
+    async def next_error(self, timeout: float = 10) -> dict:
+        """The next error answer that matches no pending request (one to send_raw)."""
+        return await asyncio.wait_for(self.errors.get(), timeout)
 
     async def next_notification(self, method: str, timeout: float = 10) -> dict:
         async def find():
