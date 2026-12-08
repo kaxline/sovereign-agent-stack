@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # scripts/lib/json-lines.sh (the host script protocol), write_secret_value in
 # scripts/lib/secret.sh and assert_json_lines in scripts/lib/testkit.sh.
+# The EXIT trap tests pass script text with unexpanded variables in single quotes.
+# shellcheck disable=SC2016
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,11 +18,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "${ROOT}/scripts/lib/env.sh"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 
 export STACK_PYTHON=host
 export JL_JSON=1 JL_PREFIX=t
 jl_init
+# After jl_init, whose EXIT trap this replaces: a failing check prints no
+# error line.
+trap 'rm -rf "$tmp"' EXIT
 
 eq() { [ "$2" = "$3" ] || fail "$1: want [$3], got [$2]"; }
 
@@ -149,6 +153,87 @@ for v in $'p"w\\\t\nx\x02' 'plain' $'\x7f\x1b[0m'; do
   printf '"%s"' "$(jl_escape_exact "$v")" | python3 -I -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v == sys.argv[1] else 1)' "$v" \
     || fail "jl_escape_exact round trip: $(printf '%q' "$v")"
 done
+
+# --- EXIT trap: one done or error line per JSON run ---------------------------
+# run_script BODY [ARGS...]: BODY as a host script that sources the lib under
+# set -euo pipefail, run with ARGS; sets rc, and fills $tmp/out and $tmp/err.
+cat > "$tmp/head.sh" << HEAD
+set -euo pipefail
+. "${ROOT}/scripts/lib/env.sh"
+. "${ROOT}/scripts/lib/json-lines.sh"
+JL_JSON=0 JL_PREFIX=s
+jl_init
+jl_scan_json "\$@"
+WORK="\$(mktemp -d "${tmp}/work.XXXXXX")"
+jl_on_exit 'rm -rf "\$WORK"'
+jl_on_exit 'echo cleanup-ran >&2'
+HEAD
+mkdir -p "$tmp/td"
+run_script() {
+  { cat "$tmp/head.sh"; printf '%s\n' "$1"; } > "$tmp/s.sh"
+  shift
+  rc=0
+  TMPDIR="$tmp/td" bash "$tmp/s.sh" "$@" > "$tmp/out" 2> "$tmp/err" || rc=$?
+}
+lines() { wc -l < "$tmp/out" | tr -d ' '; }
+no_leftovers() {
+  [ -z "$(ls "$tmp/td")" ] || fail "$1: marker left in TMPDIR: $(ls "$tmp/td")"
+  [ -z "$(find "$tmp" -maxdepth 1 -name 'work.*')" ] || fail "$1: jl_on_exit cleanup didn't remove WORK"
+  grep -q cleanup-ran "$tmp/err" || fail "$1: second jl_on_exit command didn't run"
+}
+
+# An unwrapped command that fails under set -e.
+run_script 'JL_STEP=prep; mkdir "$WORK/a/b"; jl_done ""' --json
+eq "unwrapped failure exit" "$rc" 1
+eq "unwrapped failure lines" "$(lines)" 1
+eq "unwrapped failure line" "$(cat "$tmp/out")" \
+  '{"phase":"error","error":"command_failed","step":"prep","message":"failed with status 1: mkdir \"$WORK/a/b\"","logTail":[]}'
+assert_json_lines "$tmp/out" error
+grep -q '^\[s\] ERROR: failed with status 1: mkdir' "$tmp/err" || fail "unwrapped failure stderr: $(cat "$tmp/err")"
+no_leftovers "unwrapped failure"
+
+# Without --json: no line, same status.
+run_script 'mkdir "$WORK/a/b"'
+eq "plain failure exit" "$rc" 1
+eq "plain failure out" "$(cat "$tmp/out")" ''
+no_leftovers "plain failure"
+
+# jl_die prints the only line.
+run_script 'jl_die boom bad_input' --json
+eq "jl_die exit" "$rc" 2
+eq "jl_die lines" "$(lines)" 1
+assert_json_lines "$tmp/out" error
+no_leftovers "jl_die"
+
+# jl_fail in $(...): the subshell printed the line, then the script fails.
+run_script 'x="$(jl_fail not_found "" gone)"; echo "$x"' --json
+eq "subshell jl_fail exit" "$rc" 2
+eq "subshell jl_fail lines" "$(lines)" 1
+case "$(cat "$tmp/out")" in *'"error":"not_found"'*) ;; *) fail "subshell jl_fail line: $(cat "$tmp/out")" ;; esac
+no_leftovers "subshell jl_fail"
+
+# A done line followed by a failure adds no error line.
+run_script 'jl_done ""; false' --json
+eq "done then fail exit" "$rc" 1
+eq "done then fail out" "$(cat "$tmp/out")" '{"phase":"done"}'
+no_leftovers "done then fail"
+
+# Success: setup and done lines only, status 0.
+run_script 'jl_setup s running; jl_done "\"a\":1"' --json
+eq "success exit" "$rc" 0
+eq "success lines" "$(lines)" 2
+assert_json_lines "$tmp/out" "done"
+no_leftovers "success"
+
+# A plain exit with a status and no line.
+run_script 'exit 3' --json
+eq "exit 3 status" "$rc" 3
+case "$(cat "$tmp/out")" in *'"message":"exited with status 3"'*) ;; *) fail "exit 3 line: $(cat "$tmp/out")" ;; esac
+
+# A failing cleanup doesn't stop the others or change the status.
+run_script 'jl_on_exit false; jl_on_exit "exit 7"; jl_on_exit "echo last-ran >&2"; jl_done ""' --json
+eq "failing cleanup exit" "$rc" 0
+grep -q last-ran "$tmp/err" || fail "a cleanup after a failing one didn't run"
 
 # --- write_secret_value ------------------------------------------------------
 write_secret_value "$tmp/s/k" v

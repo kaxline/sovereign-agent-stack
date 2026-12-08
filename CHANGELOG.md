@@ -62,6 +62,13 @@ the stack under another app.
   status and line shape are unchanged. `budget.sh` keeps a trailing newline in
   a password it sends to the Actual server; it used to drop it.
 
+- `crm.sh`, `budget.sh`, `todo.sh`, `vault.sh` and `credentials.sh` with
+  `--json`: a run where a command fails before the done or error line (the
+  `mkdir -p` of `todo.sh prepare`'s files folder or of `budget.sh connect`'s
+  secrets folder, say) now ends with one `command_failed` line naming the
+  command, where it used to end with no line. The exit status is the failed
+  command's, as before.
+
 ## v0.3.21 — 2026-12-05
 
 ### Upgrade steps

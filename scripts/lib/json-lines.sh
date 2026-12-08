@@ -10,15 +10,69 @@
 #
 # Source it, set JL_JSON=1 for JSON mode, set JL_PREFIX to the script's
 # stderr prefix and call jl_init once: it saves stdout as fd 3, so a line
-# printed inside $(...) still reaches the caller. jl_exit_code maps an error
-# name to the exit status.
+# printed inside $(...) still reaches the caller, and installs the EXIT trap
+# that ends a failed JSON run with an error line (see _jl_exit). jl_exit_code
+# maps an error name to the exit status.
 #
 # bash 3.2 compatible.
 
 JL_JSON="${JL_JSON:-0}"
 JL_PREFIX="${JL_PREFIX:-}"
 
-jl_init() { exec 3>&1; }
+_JL_ENDED=0
+_JL_ON_EXIT=""
+
+jl_init() {
+  exec 3>&1
+  # A marker left by an earlier process with this PID, whose own EXIT trap
+  # replaced _jl_exit, would hide this run's error line.
+  rm -f "$(_jl_end_mark)"
+  trap '_jl_exit "$?" "$BASH_COMMAND"' EXIT
+}
+
+# jl_on_exit COMMAND: COMMAND runs (through eval, in a subshell) when the
+# script exits. Scripts register their cleanups here: a trap of their own on
+# EXIT would replace _jl_exit.
+jl_on_exit() {
+  _JL_ON_EXIT="${_JL_ON_EXIT}${1}
+"
+}
+
+# _jl_end_mark: the file a subshell leaves when it prints the done or error
+# line, since _JL_ENDED set there doesn't reach the script. $$ is the
+# script's PID in its subshells too.
+_jl_end_mark() { printf '%s/jl-ended.%s' "${TMPDIR:-/tmp}" "$$"; }
+
+# _jl_ended: records that the done or error line was printed.
+_jl_ended() {
+  _JL_ENDED=1
+  [[ "${BASH_SUBSHELL:-0}" == 0 ]] || (set -C && : > "$(_jl_end_mark)") 2> /dev/null || true
+}
+
+# _jl_exit STATUS COMMAND: the EXIT trap. Runs the jl_on_exit commands. Then,
+# in JSON mode, a run that exits non-zero without a done or error line (a
+# command under set -e that nothing wrapped in jl_die, say) gets one
+# command_failed line naming the command by its source text, so no variable
+# value reaches it. The exit status is kept.
+_jl_exit() {
+  local rc="$1" cmd="$2" c mark msg
+  while IFS= read -r c; do
+    [[ -z "$c" ]] || (eval "$c") || true
+  done <<< "$_JL_ON_EXIT"
+  mark="$(_jl_end_mark)"
+  if [[ -e "$mark" ]]; then
+    _JL_ENDED=1
+    rm -f "$mark"
+  fi
+  if [[ "$rc" != 0 && "$JL_JSON" == 1 && "$_JL_ENDED" == 0 ]]; then
+    case "$cmd" in
+      exit | "exit "*) msg="exited with status ${rc}" ;;
+      *) msg="failed with status ${rc}: ${cmd}" ;;
+    esac
+    _jl_error command_failed "${JL_STEP:-}" "$msg" "" ""
+  fi
+  return "$rc"
+}
 
 # jl_scan_json ARGS...: JL_JSON=1 when --json is among ARGS. Call it once
 # before dispatch; per-command parsers then accept --json without setting it.
@@ -120,7 +174,14 @@ jl_tail() {
   printf '[%s]' "$out"
 }
 
-jl_emit() { [[ "$JL_JSON" == 1 ]] && printf '%s\n' "$1" >&3; return 0; }
+# jl_emit LINE: LINE on fd 3 in JSON mode. A done or error line is recorded,
+# so the EXIT trap adds none.
+jl_emit() {
+  [[ "$JL_JSON" == 1 ]] || return 0
+  printf '%s\n' "$1" >&3
+  case "$1" in '{"phase":"done"'* | '{"phase":"error"'*) _jl_ended ;; esac
+  return 0
+}
 
 # jl_setup STEP STATUS [EXTRA]: EXTRA is more members, starting with a comma.
 jl_setup() { jl_emit "{\"phase\":\"setup\",\"step\":$(jl_str "$1"),\"status\":\"$2\"${3:-}}"; }
@@ -145,14 +206,18 @@ jl_log() { printf '[%s] %s\n' "$JL_PREFIX" "$1" >&2; }
 # mode) and `[PREFIX] ERROR: MESSAGE` on stderr (`error: MESSAGE` without a
 # prefix), and exits with CODE's status.
 jl_fail() {
-  local code="$1" step="$2" msg="$3" log="${4:-}" extra="${5:-}"
-  jl_emit "{\"phase\":\"error\",\"error\":\"${code}\",\"step\":$(jl_str_or_null "$step"),\"message\":$(jl_str "$msg"),\"logTail\":$(jl_tail "$log")${extra}}"
+  _jl_error "$1" "$2" "$3" "${4:-}" "${5:-}"
+  exit "$(jl_exit_code "$1")"
+}
+
+# _jl_error CODE STEP MESSAGE LOGFILE EXTRA: jl_fail's output, without the exit.
+_jl_error() {
+  jl_emit "{\"phase\":\"error\",\"error\":\"$1\",\"step\":$(jl_str_or_null "$2"),\"message\":$(jl_str "$3"),\"logTail\":$(jl_tail "$4")$5}"
   if [[ -n "$JL_PREFIX" ]]; then
-    printf '[%s] ERROR: %s\n' "$JL_PREFIX" "$msg" >&2
+    printf '[%s] ERROR: %s\n' "$JL_PREFIX" "$3" >&2
   else
-    printf 'error: %s\n' "$msg" >&2
+    printf 'error: %s\n' "$3" >&2
   fi
-  exit "$(jl_exit_code "$code")"
 }
 
 # jl_die MESSAGE [CODE]: jl_fail for the step in JL_STEP, command_failed by
