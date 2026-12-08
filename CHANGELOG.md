@@ -25,15 +25,23 @@ the stack under another app.
   request whose `id` is not a string, integer or null is answered
   `-32600` with reason `invalid_request` and `id: null`; a request whose
   `params` is not an object, or whose `method` is not a string, is answered
-  `-32600` `invalid_request` with its `id`. A malformed notification, a
+  `-32600` `invalid_request` with its `id`. A malformed notification and a
   `$/cancel_request` with a non-scalar `requestId` are dropped, and a client
-  response whose `error` is not an object fails its request as `-32603`. Wrong-typed `prompt`, prompt blocks, `systemPrompt`
-  and `mcpServers` entries are answered `-32602` `invalid_params` instead of
+  response whose `error` is not an object fails its request as `-32603`.
+  Wrong-typed `prompt`, prompt blocks, `systemPrompt` and `mcpServers` entries are answered `-32602` `invalid_params` instead of
   `-32603` `internal_error`, with `CLIENT_GATEWAY_VALIDATE` off as in compose.
   A malformed permission or elicitation answer counts as deny or cancel.
   `session/cancel` now runs beside the frames that follow it, so a slow
   interrupt no longer holds up permission answers or new requests on the same
   socket. Well-formed traffic gets the same answers as before.
+
+- `install-buzz-cli.sh` (`make buzz-cli-install`) checks the Buzz Desktop
+  `.deb` against a SHA-256 table in the script and stops on a mismatch. A
+  version with no entry is not downloaded: `BUZZ_CLI_DEB_SHA256` supplies the
+  checksum, and `BUZZ_CLI_METHOD=auto` on arm64 builds from source as before.
+  The cargo build stops when `BUZZ_CLI_GIT_REF` is not a ref of
+  github.com/block/buzz or the build fails with `--locked`; it used to fall
+  back to the default branch and an unlocked build.
 
 ## v0.3.21 — 2026-12-05
 
