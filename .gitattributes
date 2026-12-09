@@ -1,0 +1,4 @@
+# Changelog bullets that two branches add at the same spot are both kept, one
+# side after the other, rather than conflicting. scripts/test-changelog.sh
+# fails if a bullet lands outside a ### section.
+CHANGELOG.md merge=union

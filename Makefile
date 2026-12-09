@@ -16,7 +16,7 @@
 	crm-init crm-add crm-remove crm-access crm-open crm-mode \
 	vault-init vault-add vault-unlock vault-lock vault-sync vault-requests vault-remove vault-open \
 	web-browser-build web-browser-viewer web-browser-test \
-	bitwarden-test addon-list addon-test test hermes-image-test actual-mcp-test \
+	bitwarden-test addon-list addon-test test check hermes-image-test actual-mcp-test \
 	ssh-listener-image ssh-listener-test \
 	budget-open budget-access budget-connect budget-disconnect \
 	coding-root-list coding-root-add coding-root-remove \
@@ -653,6 +653,12 @@ tool-eval-score:
 RUN_TESTS = python3 scripts/run-tests.py
 test:
 	@$(RUN_TESTS) $(ARGS)
+
+# What `land` runs: the same tests, stopped at the first failure, so a failing
+# branch releases the landing lock in seconds rather than after the whole run.
+# Use `make test` to see every failure at once.
+check:
+	@$(RUN_TESTS) --fail-fast $(ARGS)
 
 # Every test tagged image (it has checks inside the pinned Hermes image). Run
 # it on every Hermes bump. A missing image fails rather than skips.

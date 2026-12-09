@@ -275,9 +275,46 @@ def test_timeout(tmp: Path) -> None:
     checks.expect(child and gone, f"the test's background child {child} is stopped too")
 
 
+FAIL_FAST_TESTS = {
+    "scripts/test-a-fail.sh": "#!/bin/sh\nsleep 0.5\necho broken\nexit 1\n",
+    # Both record that their cleanup ran when stopped: the shell one in its EXIT
+    # trap, the Python one in a finally block, through testkit's SIGTERM handler.
+    "scripts/test-b-slow.sh": "#!/bin/sh\ntrap 'echo trap > \"$OUT/slow-sh\"' EXIT\nsleep 30 &\nwait\n",
+    "scripts/test-c-slow.py": f"import os, sys, time\nsys.path.insert(0, {str(ROOT / 'scripts' / 'lib')!r})\n"
+                              "import testkit\ntry:\n    time.sleep(30)\nfinally:\n"
+                              "    open(os.environ['OUT'] + '/slow-py', 'w').write('finally')\n",
+    "scripts/test-d-queued.sh": "#!/bin/sh\ntouch \"$OUT/queued\"\n",
+}
+
+
+def test_fail_fast(tmp: Path) -> None:
+    root = tree(tmp, HEADER + "".join(f"{p}\n" for p in FAIL_FAST_TESTS), FAIL_FAST_TESTS)
+    logs = tmp / "logs"
+    start = time.monotonic()
+    rc, out = run(root, "--log-root", str(logs), "-j", "3", "--fail-fast")
+    took = time.monotonic() - start
+    checks.expect(rc == 1 and took < 15, f"--fail-fast fails the run without waiting for the slow tests: "
+                  f"{rc} {took:.1f}s {out}")
+    checks.expect("4 tests in" in out and "0 passed, 0 skipped, 1 failed, 3 stopped" in out,
+                  f"stopped tests are counted apart from failures: {out}")
+    checks.expect("--- FAIL scripts/test-a-fail.sh" in out and "--- STOP" not in out and "broken" in out,
+                  f"only the real failure prints its log: {out}")
+    checks.expect("Stopped by --fail-fast: 2 running, 1 not started" in out, f"the stop is summarised: {out}")
+    checks.expect(recorded(root, "slow-sh") == "trap", "a stopped shell test runs its EXIT trap")
+    checks.expect(recorded(root, "slow-py") == "finally", "a stopped Python test that imports testkit runs finally")
+    checks.expect(recorded(root, "queued") is None, "a queued test does not start after the failure")
+    times = json.loads((logs / "times.json").read_text())
+    checks.expect(set(times) == {"scripts/test-a-fail.sh"}, f"stopped tests leave the times file alone: {times}")
+
+    reset(root)
+    rc, out = run(root, "--log-root", str(logs), "-j", "3", "a-fail", "d-queued")
+    checks.expect(rc == 1 and recorded(root, "queued") == "" and "stopped" not in out,
+                  f"without --fail-fast the run goes on after a failure: {out}")
+
+
 def main() -> int:
     for fn in (test_manifest_problems, test_selection, test_run, test_soft_skips, test_parallel_and_order,
-               test_timeout):
+               test_timeout, test_fail_fast):
         with tempfile.TemporaryDirectory(prefix="run-tests-") as tmp:
             fn(Path(tmp))
     rc, out = run(ROOT, "--check", env=FULL)
