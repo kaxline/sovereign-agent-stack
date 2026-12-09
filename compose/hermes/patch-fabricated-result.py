@@ -8,8 +8,11 @@ into /opt/hermes/agent/ and:
 - continues the turn from turn_final_response.py (max 2) with an ephemeral
   placeholder, so the fabricated claim or password request is not stored as
   the assistant reply
-- skips those rows in session_persistence.py
-- treats the nudge as synthetic in context_compressor.py
+- skips those rows in the durable transcript (session_persistence.py up to
+  v0.23.2; v0.23.6 moved the flag list to session_rules/turns.py)
+- treats the nudge as synthetic in context_compressor.py, in the copy of that
+  check in session_rules/turns.py (v0.23.6) and in the user-role flag list in
+  conversation_compression_scaffolding.py
 """
 from __future__ import annotations
 
@@ -22,6 +25,8 @@ HELPER_DST = ROOT / "agent" / "fabricated_result.py"
 TURN_FINAL = ROOT / "agent" / "turn_final_response.py"
 PERSIST = ROOT / "agent" / "session_persistence.py"
 COMPRESSOR = ROOT / "agent" / "context_compressor.py"
+TURNS = ROOT / "session_rules" / "turns.py"  # v0.23.6
+SCAFFOLDING = ROOT / "agent" / "conversation_compression_scaffolding.py"
 TAG = "[patch-fabricated-result]"
 MARKER = "# assistant-stack: fabricated result without a tool call"
 
@@ -151,13 +156,57 @@ NEW_COMPRESS = """        from agent.conversation_loop import (
         } or text.startswith((
 """
 
+# v0.23.6 keeps a second copy of the synthetic-turn check in session_rules/turns.py; it
+# defines the nudge constants itself, so the stack nudges are added through a helper.
+OLD_TURNS_COMPRESS = """        _LENGTH_CONTINUATION_OUTPUT_LIMIT,
+    } or text.startswith((
+        _BACKGROUND_PROCESS_NOTIFICATION_PREFIX,"""
+
+NEW_TURNS_COMPRESS = """        _LENGTH_CONTINUATION_OUTPUT_LIMIT,
+        *_stack_fabricated_nudges(),
+    } or text.startswith((
+        _BACKGROUND_PROCESS_NOTIFICATION_PREFIX,"""
+
+TURNS_ANCHOR = "def _is_synthetic_compression_user_turn("
+
+TURNS_HELPER = '''def _stack_fabricated_nudges() -> tuple:
+    """assistant-stack: nudges from agent.fabricated_result."""
+    from agent.fabricated_result import (
+        FABRICATED_RESULT_NUDGE, LEGACY_SECRET_REQUEST_NUDGE, SECRET_REQUEST_NUDGE,
+    )
+    return FABRICATED_RESULT_NUDGE, SECRET_REQUEST_NUDGE, LEGACY_SECRET_REQUEST_NUDGE
+
+
+'''
+
+OLD_SCAFFOLD = """    "_dropped_toolcall_nudge",
+)
+
+
+def has_scaffolding_flag("""
+
+NEW_SCAFFOLD = """    "_dropped_toolcall_nudge",
+    "_fabricated_result_nudge",  # assistant-stack: claimed result with no tool call
+)
+
+
+def has_scaffolding_flag("""
+
+
 def main() -> None:
     install(HELPER_SRC, HELPER_DST, TAG)
-    edit_files([
-        FileEdit(TURN_FINAL, [(OLD_FLAGS, NEW_FLAGS), (OLD_GENUINE, NEW_GENUINE)]),
-        FileEdit(PERSIST, [(OLD_PERSIST, NEW_PERSIST)], marker="_fabricated_result_nudge"),
-        FileEdit(COMPRESSOR, [(OLD_COMPRESS, NEW_COMPRESS)], marker="FABRICATED_RESULT_NUDGE"),
-    ], MARKER, TAG)
+    files = [FileEdit(TURN_FINAL, [(OLD_FLAGS, NEW_FLAGS), (OLD_GENUINE, NEW_GENUINE)])]
+    if TURNS.is_file():
+        files.append(FileEdit(TURNS, [
+            (OLD_PERSIST, NEW_PERSIST),
+            (OLD_TURNS_COMPRESS, NEW_TURNS_COMPRESS),
+            (TURNS_ANCHOR, TURNS_HELPER + TURNS_ANCHOR),
+        ], marker="_stack_fabricated_nudges"))
+    else:
+        files.append(FileEdit(PERSIST, [(OLD_PERSIST, NEW_PERSIST)], marker="_fabricated_result_nudge"))
+    files.append(FileEdit(COMPRESSOR, [(OLD_COMPRESS, NEW_COMPRESS)], marker="FABRICATED_RESULT_NUDGE"))
+    files.append(FileEdit(SCAFFOLDING, [(OLD_SCAFFOLD, NEW_SCAFFOLD)], marker="_fabricated_result_nudge"))
+    edit_files(files, MARKER, TAG)
 
 
 if __name__ == "__main__":

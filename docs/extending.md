@@ -807,7 +807,7 @@ upgrades.
 ```json
 {
   "version": "v0.3.17",
-  "images": {"hermes_agent": "v0.23.2", "hermes_webui": "0.52.702"},
+  "images": {"hermes_agent": "v0.23.6", "hermes_webui": "0.52.777"},
   "project": "boundary-assistant",
   "host": {"os": "linux", "arch": "x86_64", "engine_kind": "docker-engine"},
   "engine": true,

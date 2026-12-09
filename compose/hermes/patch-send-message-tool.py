@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from overlay_patch import ROOT, FileEdit, edit_files, fail, install
+from overlay_patch import ROOT, FileEdit, edit_files, fail, install, one_of
 
 SIGNAL_ENV_SRC = Path("/bootstrap/signal_env.py")
 SIGNAL_ENV_DST = ROOT / "agent" / "signal_env.py"
@@ -25,7 +25,9 @@ TAG = "[patch-send-message-tool]"
 TOOL_TARGET = next((p for p in (ROOT / "tools" / "send_message_tool.py",
                                 ROOT / "gateway" / "outbound" / "send.py") if p.is_file()),
                    ROOT / "gateway" / "outbound" / "send.py")
-TOOLSETS_TARGET = ROOT / "toolsets.py"
+# v0.23.6 moved toolsets.py to tools/toolsets.py and left a generated shim at the old path.
+TOOLSETS_TARGET = next((p for p in (ROOT / "tools" / "toolsets.py", ROOT / "toolsets.py") if p.is_file()),
+                       ROOT / "tools" / "toolsets.py")
 
 SIGNAL_MARKER = "# assistant-stack: synthesize Signal from env when adapter disabled"
 TOOL_MARKER = "# assistant-stack: re-register send_message for agent"
@@ -69,6 +71,21 @@ CALL_NEW = '''    if not pconfig or not pconfig.enabled:
             pconfig = _signal_env_pconfig()
         else:
             pconfig = None
+'''
+
+# v0.23.6 moved Weixin to a plugin and dropped _weixin_env_pconfig: the helper goes
+# ahead of _send_only_pconfig instead, and the disabled-platform branch has its own shape.
+SEND_ONLY_DEF = "def _send_only_pconfig(entry, pconfig):\n"
+
+CALL_OLD_V0236 = '''    if not pconfig or not pconfig.enabled:
+        pconfig = _send_only_pconfig(entry, pconfig)
+'''
+
+CALL_NEW_V0236 = '''    if not pconfig or not pconfig.enabled:
+        if platform_name == "signal":
+            pconfig = _signal_env_pconfig() or _send_only_pconfig(entry, pconfig)
+        else:
+            pconfig = _send_only_pconfig(entry, pconfig)
 '''
 
 # --- Re-register send_message ---
@@ -160,7 +177,8 @@ def main() -> None:
         if TOOL_MARKER not in text and "SEND_MESSAGE_SCHEMA = {" in text:
             fail(TAG, f"upstream SEND_MESSAGE_SCHEMA present again in {TOOL_TARGET}: re-check the reregister block")
     edit_files([
-        FileEdit(TOOL_TARGET, [(WEIXIN_HELPER, SIGNAL_HELPER), (CALL_OLD, CALL_NEW)],
+        FileEdit(TOOL_TARGET, [one_of((WEIXIN_HELPER, SIGNAL_HELPER), (SEND_ONLY_DEF, SIGNAL_FN + SEND_ONLY_DEF)),
+                                         one_of((CALL_OLD, CALL_NEW), (CALL_OLD_V0236, CALL_NEW_V0236))],
                  label=f"(signal synth) {TOOL_TARGET}", marker=SIGNAL_MARKER),
         FileEdit(TOOL_TARGET, [(NOTE, REGISTER_BLOCK)], label=f"(reregister) {TOOL_TARGET}", marker=TOOL_MARKER),
         FileEdit(TOOLSETS_TARGET, [(TOOLSETS_OLD, TOOLSETS_NEW)], marker=TOOLSETS_MARKER),

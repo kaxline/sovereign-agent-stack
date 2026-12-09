@@ -26,6 +26,8 @@ SYNTH_MARKER = "# assistant-stack: cron synthesize Signal from env when adapter 
 
 # --- Origin reject ---
 
+# v0.23.6 continues the last comment line ("... dropping. A saved home ..."), so the
+# anchor ends mid-line.
 ORIGIN_OLD_V9 = '''    if deliver_value == "origin":
         if origin:
             return {
@@ -34,8 +36,7 @@ ORIGIN_OLD_V9 = '''    if deliver_value == "origin":
                 "thread_id": _origin_delivery_thread(origin),
                 "_resolved_from": "origin",  # provenance for _target_mirror_eligible
             }
-        # No origin (API/script job): fall back to a home channel instead of silently dropping.
-'''
+        # No origin (API/script job): fall back to a home channel instead of silently dropping.'''
 
 ORIGIN_NEW_V9 = '''    if deliver_value == "origin":
         if origin and _is_known_delivery_platform(origin.get("platform", "")):
@@ -50,8 +51,7 @@ ORIGIN_NEW_V9 = '''    if deliver_value == "origin":
         # sessions capture origin.platform="api_server", but that adapter's
         # send() is a no-op. Treat undeliverable origins like missing ones.
         # assistant-stack: reject undeliverable cron origin (api_server)
-        # No origin (API/script job): fall back to a home channel instead of silently dropping.
-'''
+        # No origin (API/script job): fall back to a home channel instead of silently dropping.'''
 
 
 BARE_OLD_V9 = '''    if origin and origin.get("platform") == platform_name:
@@ -72,6 +72,7 @@ SYNTH_BLOCK = '''        # assistant-stack: cron synthesize Signal from env when
 
 '''
 
+# Ends before the return line: v0.23.6 appended moved_platform_hint() to its message.
 OLD_V9 = '''    if transport is not None and (transport.is_relay or pconfig is None):
         # Relay transport carries the RELAY adapter's config (enablement already checked): the
         # logical platform is deliberately NOT natively enabled. A live NATIVE adapter with no
@@ -81,7 +82,6 @@ OLD_V9 = '''    if transport is not None and (transport.is_relay or pconfig is N
             from gateway.config import PlatformConfig
             pconfig = PlatformConfig(enabled=True)
     elif not pconfig or not pconfig.enabled:
-        return None, f"platform '{platform_name}' not configured/enabled"
 '''
 
 NEW_V9 = SYNTH_BLOCK + '''    if transport is not None and (transport.is_relay or pconfig is None):
@@ -93,7 +93,6 @@ NEW_V9 = SYNTH_BLOCK + '''    if transport is not None and (transport.is_relay o
             from gateway.config import PlatformConfig
             pconfig = PlatformConfig(enabled=True)
     elif not pconfig or not pconfig.enabled:
-        return None, f"platform '{platform_name}' not configured/enabled"
 '''
 
 

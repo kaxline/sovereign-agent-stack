@@ -232,6 +232,21 @@ assert isinstance(result, dict), resp
 assert result["history_budget"] == 5000 and result["history_summarised"] is False, result
 assert {"history_tokens", "history_first_row_id"} <= set(result), result
 registry.METHODS["session.context_breakdown"].result.model_validate(result)
+
+# The budget round-trips through the gateway's own store handle: a SessionDB on
+# v0.23.2, the storage interface on v0.23.6 (which has no get_session_model_config_value).
+from hermes_state import SessionDB
+from agent.history_budget import model_config_patcher
+from agent.history_budget_hook import _budget_from_db
+seed = SessionDB()
+seed.create_session("hbstore", source="cli")
+seed.close()
+store = server._get_db()
+assert store is not None, "gateway store unavailable"
+model_config_patcher(store)("hbstore", {"history_budget": 7000})
+assert _budget_from_db(store, "hbstore") == 7000, "budget not stored through the gateway handle"
+model_config_patcher(store)("hbstore", {"history_budget": None})
+assert _budget_from_db(store, "hbstore") is None, "cleared budget still read"
 os.write(1, b"image ok\n")  # importing the gateway points sys.stdout at stderr
 '''
 

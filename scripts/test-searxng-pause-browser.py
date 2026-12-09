@@ -29,9 +29,14 @@ again = subprocess.run([sys.executable, "/bootstrap/patch-searxng-pause-browser.
 assert "already applied" in again.stdout, again.stdout + again.stderr
 
 sys.path.insert(0, "/opt/hermes")
-from tools import mcp_tool_handlers as h
-from tools.mcp_tool_common import _core
-from tools.mcp_tool_scope import _resolve_server_key
+try:  # v0.23.6 moved these modules (no shim for the handlers)
+    from tools.mcp import handlers as h
+    from tools.mcp.common import _core
+    from tools.mcp.scope import _resolve_server_key
+except ImportError:
+    from tools import mcp_tool_handlers as h
+    from tools.mcp_tool_common import _core
+    from tools.mcp_tool_scope import _resolve_server_key
 
 
 def open_breaker(name, application):

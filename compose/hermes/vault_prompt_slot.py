@@ -7,7 +7,7 @@ prompt scope, patched once by whichever vault overlay runs first
 (``PROMPT_SCOPE_EDITS`` below), calls ``install(ask)`` beside upstream's code
 prompt and ``reset(tokens)`` when it restores it. A turn on the dashboard socket without
 a session authority (tui_gateway's own turn loop) gets them from
-agent_callbacks._wire_callbacks instead (``SIDECAR_EDITS``). A slot is a
+agent_callbacks._wire_callbacks instead (``sidecar_edits()``). A slot is a
 ContextVar, so tool workers started with ``propagate_context_to_thread`` inherit it.
 
 A new action adds its module to ``ACTION_MODULES``. ``action_error``,
@@ -61,6 +61,17 @@ def can_prompt(can_prompt_here: Callable[..., bool], prompt: Callable[..., Any])
     return can_prompt_here()
 
 
+def no_viewer_answered() -> tuple:
+    """The exception a prompt raises when no viewer answered it (none attached, a client without the
+    card, a timeout): ``VaultPromptUnavailable`` from v0.23.6, where the gateway's ask stopped folding
+    that into an empty answer. An empty tuple before that, so ``except`` clauses catch nothing."""
+    try:
+        from agent.vault_backends.unlock import VaultPromptUnavailable
+    except ImportError:
+        return ()
+    return (VaultPromptUnavailable,)
+
+
 def prompt_refusal(can_prompt_here: Callable[..., bool], prompt: Optional[Callable[..., Any]],
                    no_user_can_answer: Optional[Callable[[], bool]] = None) -> str:
     """The check that stops this action asking the user, or "" when it may ask: ``no_slot`` (this
@@ -69,7 +80,10 @@ def prompt_refusal(can_prompt_here: Callable[..., bool], prompt: Optional[Callab
     if prompt is None:
         return "no_slot"
     if no_user_can_answer is None:
-        from tools.approval_context import _no_user_can_answer as no_user_can_answer
+        try:
+            from approval.context import _no_user_can_answer as no_user_can_answer  # v0.23.6
+        except ImportError:
+            from tools.approval_context import _no_user_can_answer as no_user_can_answer
     if no_user_can_answer():
         return "no_user_can_answer"
     return "" if can_prompt(can_prompt_here, prompt) else "no_callback"
@@ -136,16 +150,27 @@ PROMPT_SCOPE_EDITS = [
 # vault_prompt_scope above never sees. _wire_callbacks sets upstream's vault callbacks
 # per thread at the start of each turn and never clears them; the slots follow it.
 SIDECAR_MARKER = "# assistant-stack: vault prompt slots (sidecar)"
-SIDECAR_EDITS = [
-    ("    set_code_prompt_callback(lambda site, hint: _ask(\n"
-     "        \"vault.code\", sid, {\"site\": site, \"hint\": hint}, timeout=180))\n",
-     "    set_code_prompt_callback(lambda site, hint: _ask(\n"
-     "        \"vault.code\", sid, {\"site\": site, \"hint\": hint}, timeout=180))\n"
-     f"    {SIDECAR_MARKER}\n"
-     "    try:\n"
-     "        from tools.vault_prompt_slot import install as _stack_install_slots\n"
-     "        _stack_install_slots(lambda method, params, timeout: _ask(method, sid, params, timeout=timeout))\n"
-     "    except Exception:  # health: allow BLE001 -- stack vault actions then report prompt_unavailable\n"
-     "        import logging as _stack_logging\n"
-     "        _stack_logging.getLogger(__name__).warning(\"vault prompt slots unavailable\", exc_info=True)\n"),
-]
+_SIDECAR_INSTALL = (
+    f"    {SIDECAR_MARKER}\n"
+    "    try:\n"
+    "        from tools.vault_prompt_slot import install as _stack_install_slots\n"
+    "        _stack_install_slots(lambda method, params, timeout: _ask(method, sid, params, timeout=timeout))\n"
+    "    except Exception:  # health: allow BLE001 -- stack vault actions then report prompt_unavailable\n"
+    "        import logging as _stack_logging\n"
+    "        _stack_logging.getLogger(__name__).warning(\"vault prompt slots unavailable\", exc_info=True)\n"
+)
+# v0.23.6 sends the code prompt through server_requests.send and _vault_answer.
+_SIDECAR_ANCHORS = (
+    "    set_code_prompt_callback(lambda site, hint: _ask(\n"
+    "        \"vault.code\", sid, {\"site\": site, \"hint\": hint}, timeout=180))\n",
+    "    set_code_prompt_callback(lambda site, hint: _vault_answer(server_requests.send(\n"
+    "        \"vault.code\", sid, {\"site\": site, \"hint\": hint}, timeout=180)))\n",
+)
+
+
+def sidecar_edits() -> list:
+    """The edits for agent_callbacks.py. Built on call: this module is also installed into Hermes's
+    tools package, where overlay_patch does not exist."""
+    from overlay_patch import one_of
+
+    return [one_of(*((anchor, anchor + _SIDECAR_INSTALL) for anchor in _SIDECAR_ANCHORS))]

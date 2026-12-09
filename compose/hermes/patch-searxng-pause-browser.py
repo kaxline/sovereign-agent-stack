@@ -7,7 +7,8 @@ error that says to "use a different approach" without naming one. On
 2026-11-05 a turn kept calling searxng_web_search through the pause until
 same_tool_failure_halt ended it, instead of searching in the browser.
 
-This wraps tools/mcp_tool_handlers.py's _check_circuit_breaker: for the
+This wraps _check_circuit_breaker (tools/mcp/handlers.py; tools/mcp_tool_handlers.py
+before v0.23.6): for the
 searxng server only, the pause error also says how to search with
 browser_exec and not to call searxng tools until the pause ends. Other MCP
 servers keep upstream's text.
@@ -18,7 +19,9 @@ from __future__ import annotations
 
 from overlay_patch import ROOT, edit
 
-HANDLERS = ROOT / "tools" / "mcp_tool_handlers.py"
+# v0.23.6 moved tools/mcp_tool_handlers.py to tools/mcp/handlers.py without a shim.
+_NEW = ROOT / "tools" / "mcp" / "handlers.py"
+HANDLERS = _NEW if _NEW.is_file() else ROOT / "tools" / "mcp_tool_handlers.py"
 TAG = "[patch-searxng-pause-browser]"
 MARKER = "# assistant-stack: searxng pause points at browser search"
 ANCHOR = "def _check_circuit_breaker(server_name: str) -> Optional[str]:\n"

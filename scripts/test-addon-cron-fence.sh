@@ -241,7 +241,10 @@ fence_mail_from_cron "" >/dev/null
 echo "hand:$(cron_list)"
 # Hermes loads a marked entry as it is.
 echo "hermes-loads:$(HERMES_HOME=/h python3 -c 'import sys; sys.path.insert(0, "/opt/hermes")
-from tools.mcp_tool_config import _load_mcp_config
+try:  # v0.23.6 moved tools/mcp_tool_config.py to tools/mcp/config.py
+    from tools.mcp.config import _load_mcp_config
+except ImportError:
+    from tools.mcp_tool_config import _load_mcp_config
 print(_load_mcp_config()["calendar-mac"].get("cron_fence"))' 2>/dev/null)"
 
 # The sweep: every profile under profiles/ is fenced, not only the default and

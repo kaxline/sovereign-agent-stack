@@ -268,7 +268,8 @@ redact.clear_vault_redaction_values()
 
 for _ in range(registry._VAULT_REDACTION_MAX_PER_PROFILE + 5):
     redact.register_vault_redaction_digest(build_entry(os.urandom(12).hex(), redact.vault_redaction_base()))
-bucket = registry._VAULT_REDACTION_DIGESTS[registry._vault_scope()]
+scope_fn = getattr(registry, "vault_scope", None) or registry._vault_scope  # v0.23.6 renamed it
+bucket = registry._VAULT_REDACTION_DIGESTS[scope_fn()]
 assert len(bucket) == registry._VAULT_REDACTION_MAX_PER_PROFILE, len(bucket)
 redact.clear_vault_redaction_values()
 os.write(1, b"image ok\n")

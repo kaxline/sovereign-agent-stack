@@ -25,9 +25,9 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 try:
-    from tools.vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
+    from tools.vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, no_viewer_answered, prompt_refusal
 except ImportError:  # host tests import this module from compose/hermes
-    from vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
+    from vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, no_viewer_answered, prompt_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -472,7 +472,13 @@ def browser_vault_create_login(identifier: str = "", label: str = "", handle: st
                     f"the account for {origin} in their own browser, then sign in with the browser-login steps.",
                     "prompt_unavailable")
     host = origin.split("://", 1)[-1]
-    answer = prompt(origin, host, identifier, regenerate=meta is not None)
+    try:
+        answer = prompt(origin, host, identifier, regenerate=meta is not None)
+    except no_viewer_answered():
+        log_refusal(ACTION, "no_viewer_answered")
+        return _err(f"No client answered the approval card, so no login was created. Tell the user to create the "
+                    f"account for {origin} in their own browser, then sign in with the browser-login steps.",
+                    "prompt_unavailable")
     if not answer:
         return _err("The user chose not to create this login. Do not ask again this turn.", "save_declined")
     typed = answer.get("password") if isinstance(answer.get("password"), str) else ""

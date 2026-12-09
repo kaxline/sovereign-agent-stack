@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from overlay_patch import ROOT, FileEdit, edit_files, install
+from overlay_patch import ROOT, FileEdit, edit_files, install, one_of
 
 TAG = "[patch-browser-exec-hint]"
 TARGET = ROOT / "tools" / "browser_use_cli.py"
@@ -85,12 +85,38 @@ NEW_SAVE_NEXT = (
 )
 
 
+# v0.23.6 returns the fill's own ``next``, else a one-line note that the fill did not land. The overlay
+# keeps that for a fill that landed and replaces the note with the handle-naming text.
+OLD_SAVE_NEXT_V0236 = (
+    "    filled = json.loads(browser_vault_fill(meta.id, task_id=effective_task_id))\n"
+    "    return json.dumps({\"success\": True, \"handle\": meta.id, \"origin\": origin, \"identifier\": identifier,\n"
+    "                       \"identifier_type\": id_type, \"fill\": filled,\n"
+    "                       \"next\": filled.get(\"next\") or \"The login is saved but the fill did not land (see fill); call \"\n"
+    "                                                     \"browser_vault action=fill with this handle once the form is ready.\"},\n"
+)
+
+NEW_SAVE_NEXT_V0236 = (
+    "    filled = json.loads(browser_vault_fill(meta.id, task_id=effective_task_id))\n"
+    "    # assistant-stack: vault save next step\n"
+    "    _save_next = filled.get(\"next\") or \"The login is saved but the fill did not land (see fill).\"\n"
+    "    if not filled.get(\"success\"):\n"
+    "        try:\n"
+    "            from tools.browser_exec_hints import save_login_next\n"
+    "            _save_next = save_login_next(meta.id, False)\n"
+    "        except Exception:\n"
+    "            logger.debug(\"vault save next-step hint failed\", exc_info=True)\n"
+    "    return json.dumps({\"success\": True, \"handle\": meta.id, \"origin\": origin, \"identifier\": identifier,\n"
+    "                       \"identifier_type\": id_type, \"fill\": filled,\n"
+    "                       \"next\": _save_next},\n"
+)
+
+
 def main() -> None:
     install(HELPER_SRC, HELPER_DST, TAG)
     edit_files([
         FileEdit(TARGET, [(OLD_RESULT, NEW_RESULT)], label="result hints", marker=MARKER_RESULT),
         FileEdit(TARGET, [(OLD_ECHO, NEW_ECHO)], label="expression echo", marker=MARKER_ECHO),
-        FileEdit(VAULT_TARGET, [(OLD_SAVE_NEXT, NEW_SAVE_NEXT)], label="vault save next step",
+        FileEdit(VAULT_TARGET, [one_of((OLD_SAVE_NEXT, NEW_SAVE_NEXT), (OLD_SAVE_NEXT_V0236, NEW_SAVE_NEXT_V0236))], label="vault save next step",
                  marker=MARKER_SAVE_NEXT),
     ], MARKER_RESULT, TAG)
 

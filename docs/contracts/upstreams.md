@@ -33,7 +33,7 @@ on a bump: [actual-mcp](../../compose/actual-mcp/VENDORED.md),
 
 ## Hermes
 
-`nousresearch/hermes-agent` at `v0.23.2` (`HERMES_AGENT_IMAGE_TAG`), unmodified as an image.
+`nousresearch/hermes-agent` at `v0.23.6` (`HERMES_AGENT_IMAGE_TAG`), unmodified as an image.
 The stack changes it at container start: cont-init scripts in `compose/hermes/` run patch
 scripts that edit files under `/opt/hermes`, copy modules beside them and install the `bwbroker`
 plugin. Each patch anchors on text in the pinned release, so a bump means running the re-test
@@ -61,7 +61,7 @@ The overlays fall into three classes:
 | `history-budget` | over | `history_budget` on session.create/resume windows the prompt without archiving rows; `session.context_breakdown` fields; error 4028. | client API | becomes a client API method; [upstream candidate](../upstream/history-budget.md), not filed | `scripts/test-history-budget.py` |
 | `mcp-wake` | over | `POST /v1/mcp/servers/{name}/reconnect` wakes a parked MCP server in every gateway process; `mcp_servers.<name>.parked_retry_interval`; parks a server once when another profile just parked it. | client API | becomes a client API method | `scripts/test-mcp-wake.py`, `scripts/test-mcp-parked-retry.sh` |
 | `dashboard-handoff` | over | `GET /auth/handoff?code=` one-time sign-in link, HMAC code, off until `HERMES_DASHBOARD_HANDOFF_SECRET` is set; `make dashboard-open`. | client API | becomes a client API method | `scripts/test-dashboard-handoff.py` |
-| `cron-gated-sessions` | over | Titles, hides and ends (`cron_skipped`) the session of a cron fire that a gate skipped; `prompt.submit` on a resumed `source: cron` session answers 4087 with upstream's read-only text. Appends to two upstream files (`gateway/session_cron.py`, `tui_gateway/server.py`); approved over the cap for Boundary CR 0033. | upstream | gated sessions: [draft](../upstream/cron-gated-sessions.md), not filed; read-only: not filed, upstream already intends it (see the draft) | `scripts/test-cron-gated-sessions.py --image` |
+| `cron-gated-sessions` | over | Titles, hides and ends (`cron_skipped`) the session of a cron fire that a gate skipped (since v0.23.6 upstream titles and ends it, `cron_suppressed`, and the overlay only hides it); `prompt.submit` on a resumed `source: cron` session answers 4087 with upstream's read-only text. Appends to two upstream files (`gateway/session_cron.py`, `tui_gateway/server.py`); approved over the cap for Boundary CR 0033. | upstream | gated sessions: [draft](../upstream/cron-gated-sessions.md), not filed; read-only: not filed, upstream already intends it (see the draft) | `scripts/test-cron-gated-sessions.py --image` |
 | `mirror-exclude` | over | `mirror_exclude` glob list on `profiles.create` removes keys from the mirrored `.env`; result lists `mirrored.env_excluded`; fails closed. | upstream | not drafted | `scripts/test-mirror-exclude.py` |
 | `mcp-trust-details` | over | Structured `mcp: {server, tool, arguments, tool_call_id}` on trust-gate approval entries via a new `details` keyword on `request_elicitation_consent`. | upstream | not drafted | `scripts/test-mcp-trust-details.py` |
 | `kanban-guards` | over | Refuses unbuildable worktree/dir workspaces at filing; gives up at once (`retryable: false`) on final workspace errors; creator-comment wrap. | adapter | stays in the adapter | `scripts/test-kanban-guards.py` |
@@ -130,7 +130,7 @@ add-on plans, is the Hermes adapter rather than an overlay; see [agent](agent.md
 
 ## Hermes WebUI
 
-`ghcr.io/nesquena/hermes-webui` at `0.52.702` (`HERMES_WEBUI_IMAGE_TAG`), unmodified as an image.
+`ghcr.io/nesquena/hermes-webui` at `0.52.777` (`HERMES_WEBUI_IMAGE_TAG`), unmodified as an image.
 At every start `compose/hermes/scripts/hermeswebui-entrypoint.sh` adds a patch step to a copy of
 the image's init script. The container refuses to start if the init script no longer has the line
 that announces the server start. If the patch's own anchor is gone, it logs the miss and WebUI

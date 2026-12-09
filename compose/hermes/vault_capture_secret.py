@@ -35,9 +35,9 @@ from datetime import UTC, datetime
 from typing import Any, Callable, Optional
 
 try:
-    from tools.vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
+    from tools.vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, no_viewer_answered, prompt_refusal
 except ImportError:  # host tests import this module from compose/hermes
-    from vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, prompt_refusal
+    from vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, no_viewer_answered, prompt_refusal
 
 ACTION = "capture_secret"
 PROMPT_METHOD = "vault.capture_secret"
@@ -363,8 +363,13 @@ def browser_vault_capture_secret(name: str = "", destination: str = "", selector
                     "where the key is on the page so they can copy it into the app themselves.", "prompt_unavailable")
     host = origin.split("://", 1)[-1]
     capture_id = f"capture_{secrets.token_hex(16)}" if destination == "viewer" else ""
-    approved = prompt(origin=origin, site=host, name=name, destination=destination, last4=masked(value),
-                      replaces=replaces, capture_id=capture_id)
+    try:
+        approved = prompt(origin=origin, site=host, name=name, destination=destination, last4=masked(value),
+                          replaces=replaces, capture_id=capture_id)
+    except no_viewer_answered():
+        log_refusal(ACTION, "no_viewer_answered")
+        return _err("No client answered the approval card, so nothing was stored. Tell the user where the key is "
+                    "on the page so they can copy it into the app themselves.", "prompt_unavailable")
     if not approved:
         return _err("The user chose not to store this value. Do not ask again this turn.", "save_declined")
 

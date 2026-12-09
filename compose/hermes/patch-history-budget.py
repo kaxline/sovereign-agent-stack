@@ -11,7 +11,7 @@ history_budget_hook.install, from one call appended to tui_gateway/server.py.
 """
 from __future__ import annotations
 
-from overlay_patch import BOOTSTRAP, ROOT, SERVER_TAIL_ANCHOR, FileEdit, edit_files, fail, install, install_tail
+from overlay_patch import BOOTSTRAP, ROOT, SERVER_TAIL_ANCHOR, FileEdit, edit_files, fail, install, install_tail, one_of
 
 TAG = "[patch-history-budget]"
 AGENT = ROOT / "agent"
@@ -38,6 +38,45 @@ ContextCompressor.select_context = _history_budget_select_context
 INSTALL_TAG = "# assistant-stack: history budget install"
 INSTALL = install_tail(INSTALL_TAG, "history_budget_hook", "history budget",
                        alias="_history_budget_install")
+
+
+MODEL_CONFIG_BUDGET = '''    # assistant-stack: history budget
+    budget = session.get("history_budget")
+    if isinstance(budget, int) and not isinstance(budget, bool) and budget > 0:
+        model_config["history_budget"] = budget
+    summary = session.get("history_summary")
+    if isinstance(summary, str) and summary:
+        model_config["history_summary"] = summary
+    through = session.get("history_summary_through_row_id")
+    if isinstance(through, int) and not isinstance(through, bool):
+        model_config["history_summary_through_row_id"] = through
+'''
+
+
+# v0.23.6 added **_pause_mark(session, status) to the message.complete payload.
+COMPLETE_PAYLOAD_LINES = (
+    '    payload = {"text": raw, "usage": _get_usage(agent), "status": status}\n',
+    '    payload = {"text": raw, "usage": _get_usage(agent), "status": status, **_pause_mark(session, status)}\n',
+)
+COMPLETE_FIELDS = '''    # assistant-stack: history budget
+    try:
+        from agent.history_budget_hook import complete_fields
+        payload.update(complete_fields(agent))
+    except Exception:
+        payload.update({
+            "history_budget": None, "history_tokens": None,
+            "history_first_row_id": None, "history_summarised": False})
+'''
+
+
+def _model_config_edit() -> one_of:
+    """The model_config anchor under each tag: v0.23.6 moved tools.approval_yolo to approval.yolo."""
+    pairs = []
+    for module in ("tools.approval_yolo", "approval.yolo"):
+        imp = f"    from {module} import with_session_yolo  # a /yolo toggled before the row existed\n"
+        tail = "    return row_model, with_session_yolo(model_config, session.get(\"session_key\") or \"\")\n"
+        pairs.append((imp + tail, MODEL_CONFIG_BUDGET + imp + tail))
+    return one_of(*pairs)
 
 
 def main() -> None:
@@ -156,7 +195,8 @@ def _(rid, params: dict) -> dict:
                 patch["history_summary_through_row_id"] = None
                 summary, through_ok = None, None
             try:
-                ctx.db.patch_session_model_config(ctx.target, patch)
+                from agent.history_budget import model_config_patcher
+                model_config_patcher(ctx.db)(ctx.target, patch)
             except Exception:
                 logger.debug("history_budget persist failed", exc_info=True)
     else:
@@ -188,22 +228,7 @@ def _(rid, params: dict) -> dict:
 def _(rid, params: dict) -> dict:
 ''')],
                  label="resume helper", marker="def _apply_resume_history_budget"),
-        FileEdit(GATEWAY / "session_workdir.py", [('''    from tools.approval_yolo import with_session_yolo  # a /yolo toggled before the row existed
-    return row_model, with_session_yolo(model_config, session.get("session_key") or "")
-''',
-                '''    # assistant-stack: history budget
-    budget = session.get("history_budget")
-    if isinstance(budget, int) and not isinstance(budget, bool) and budget > 0:
-        model_config["history_budget"] = budget
-    summary = session.get("history_summary")
-    if isinstance(summary, str) and summary:
-        model_config["history_summary"] = summary
-    through = session.get("history_summary_through_row_id")
-    if isinstance(through, int) and not isinstance(through, bool):
-        model_config["history_summary_through_row_id"] = through
-    from tools.approval_yolo import with_session_yolo  # a /yolo toggled before the row existed
-    return row_model, with_session_yolo(model_config, session.get("session_key") or "")
-''')],
+        FileEdit(GATEWAY / "session_workdir.py", [_model_config_edit()],
                  label="model_config", marker='model_config["history_budget"]'),
         FileEdit(factory, [('''        agent._pending_fallback_notice = fallback_notice
     return agent
@@ -220,18 +245,8 @@ def _(rid, params: dict) -> dict:
     return agent
 ''')],
                  label="make_agent", marker="stamp_agent_budget("),
-        FileEdit(GATEWAY / "prompt_turn.py", [('''    payload = {"text": raw, "usage": _get_usage(agent), "status": status}
-''',
-                '''    payload = {"text": raw, "usage": _get_usage(agent), "status": status}
-    # assistant-stack: history budget
-    try:
-        from agent.history_budget_hook import complete_fields
-        payload.update(complete_fields(agent))
-    except Exception:
-        payload.update({
-            "history_budget": None, "history_tokens": None,
-            "history_first_row_id": None, "history_summarised": False})
-''')],
+        FileEdit(GATEWAY / "prompt_turn.py", [one_of(*[
+            (line, line + COMPLETE_FIELDS) for line in COMPLETE_PAYLOAD_LINES])],
                  label="message.complete", marker="complete_fields(agent)"),
         FileEdit(AGENT / "conversation_compression.py", [('''    """
     attempt = _begin_compression_attempt(

@@ -289,11 +289,17 @@ for _ in range(2):
     out = subprocess.run([sys.executable, "/bootstrap/patch-web-search-mode.py"], capture_output=True, text=True)
     assert out.returncode == 0, out.stdout + out.stderr
 assert "already applied" in out.stdout, out.stdout
-src = open("/opt/hermes/tools/mcp_tool_handlers.py").read()
+HANDLERS_PATH = "/opt/hermes/tools/mcp/handlers.py"  # v0.23.6; tools/mcp_tool_handlers.py before
+if not os.path.exists(HANDLERS_PATH):
+    HANDLERS_PATH = "/opt/hermes/tools/mcp_tool_handlers.py"
+src = open(HANDLERS_PATH).read()
 assert src.count("# assistant-stack: web search mode") == 1
 
 sys.path.insert(0, "/opt/hermes")
-from tools import mcp_tool_handlers as h
+try:
+    from tools.mcp import handlers as h
+except ImportError:
+    from tools import mcp_tool_handlers as h
 wrapped = h._make_tool_handler("searxng", "searxng_web_search", 5)
 plain = h._make_tool_handler("lightrag", "query_document", 5)
 assert "wrap_handler" in wrapped.__qualname__, wrapped.__qualname__
@@ -315,7 +321,8 @@ assert "API key" in (wsm._url_refusal("https://x.example.com/?api_key=sk-abcdefg
 
 tmp = tempfile.mkdtemp()
 os.makedirs(f"{tmp}/agent"); os.makedirs(f"{tmp}/tools")
-open(f"{tmp}/tools/mcp_tool_handlers.py", "w").write(src.replace("# assistant-stack: web search mode", "").replace(
+os.makedirs(os.path.dirname(f"{tmp}{HANDLERS_PATH[len('/opt/hermes'):]}"), exist_ok=True)
+open(f"{tmp}{HANDLERS_PATH[len('/opt/hermes'):]}", "w").write(src.replace("# assistant-stack: web search mode", "").replace(
     "    return _wrap_web_search_mode(server_name, tool_name, _handler)\n", "    return _handlerX\n"))
 out = subprocess.run([sys.executable, "/bootstrap/patch-web-search-mode.py"], capture_output=True, text=True,
                      env={**os.environ, "HERMES_ROOT": tmp})

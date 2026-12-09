@@ -4,7 +4,7 @@
 # alone is the failure mode this script exists to prevent; pass both tags.
 #
 #   scripts/hermes-upgrade.sh <agent-tag> <webui-tag>
-#   make hermes-upgrade AGENT=v0.23.2 WEBUI=0.52.702
+#   make hermes-upgrade AGENT=v0.23.6 WEBUI=0.52.777
 #
 # Refuses an agent tag that dropped gateway.standalone while the stack still
 # pins it (scripts/check-hermes-standalone.sh). Then it sets

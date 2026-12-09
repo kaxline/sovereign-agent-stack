@@ -37,6 +37,27 @@ def message_row_id(message: Dict[str, Any]) -> Optional[int]:
     return raw
 
 
+def model_config_getter(db: Any) -> Optional[Callable[..., Any]]:
+    """``(session_id, key)`` -> the stored ``model_config`` value, on either store shape:
+    v0.23.2's ``SessionDB.get_session_model_config_value`` or v0.23.6's storage interface
+    (``sessions.get_model_config_value``). None when ``db`` has neither."""
+    getter = getattr(db, "get_session_model_config_value", None)
+    if callable(getter):
+        return getter
+    getter = getattr(getattr(db, "sessions", None), "get_model_config_value", None)
+    return getter if callable(getter) else None
+
+
+def model_config_patcher(db: Any) -> Optional[Callable[..., Any]]:
+    """``(session_id, patch)`` merging ``patch`` into the session's ``model_config``, on either
+    store shape (``patch_session_model_config`` or ``sessions.patch_model_config``)."""
+    patch = getattr(db, "patch_session_model_config", None)
+    if callable(patch):
+        return patch
+    patch = getattr(getattr(db, "sessions", None), "patch_model_config", None)
+    return patch if callable(patch) else None
+
+
 def agent_has_history_budget(agent: Any) -> bool:
     """True when this agent must not archive its stored transcript.
 
@@ -50,8 +71,8 @@ def agent_has_history_budget(agent: Any) -> bool:
         return is_positive_int(attrs.get("history_budget"))
     db = getattr(agent, "session_db", None)
     sid = getattr(agent, "session_id", None)
-    getter = getattr(db, "get_session_model_config_value", None)
-    if not callable(getter) or not sid:
+    getter = model_config_getter(db)
+    if getter is None or not sid:
         return False
     try:
         stored = getter(sid, "history_budget")

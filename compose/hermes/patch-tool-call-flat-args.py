@@ -15,7 +15,7 @@ Fixes observed in WebUI sessions:
 These are stack-wide compatibility shims: correct calls are unchanged.
 
 A stringified ``calls`` (tool_call({calls: "[{...}]"})) is parsed upstream
-(#114484) in every tag the overlays support (v0.22.7, v0.23.1, v0.23.2), so
+(#114484) in every tag the overlays support (v0.22.7, v0.23.1, v0.23.2, v0.23.6), so
 this overlay no longer edits that check. scripts/test-text-tool-call-recovery.py
 covers every shape above.
 """
@@ -25,7 +25,10 @@ from pathlib import Path
 
 from overlay_patch import ROOT, edit, install
 
-TARGET = ROOT / "tools" / "tool_search_validation.py"
+# v0.23.6 moved tools.tool_search_validation to tools.deferral and left a generated shim.
+TARGET = ROOT / "tools" / "deferral.py"
+if not TARGET.is_file():
+    TARGET = ROOT / "tools" / "tool_search_validation.py"
 MARKER = "# assistant-stack: tool_call arg shape fixes"
 TAG = "[patch-tool-call-flat-args]"
 

@@ -12,7 +12,10 @@ from __future__ import annotations
 
 from overlay_patch import ROOT, edit
 
-TARGET = ROOT / "model_tools.py"
+# v0.23.6 moved handle_function_call from model_tools.py (now a shim) to tools/calls.py.
+TARGET = ROOT / "tools" / "calls.py"
+if not TARGET.is_file():
+    TARGET = ROOT / "model_tools.py"
 TAG = "[patch-block-native-web-tools]"
 MARKER = "# assistant-stack: rewrite native web tools to mcp"
 
@@ -67,6 +70,7 @@ PATCH = '''    function_args = coerce_tool_args(function_name, function_args)
                 tool_request_middleware_trace=list(trace),
                 enabled_toolsets=enabled_toolsets,
                 disabled_toolsets=disabled_toolsets,
+                CONVERSATION_ID_ARG
             )
         return tool_error(
             f"{function_name} is not available on this stack (native web "
@@ -75,6 +79,11 @@ PATCH = '''    function_args = coerce_tool_args(function_name, function_args)
             "Do not call web_search or web_extract again this turn."
         )
 '''
+
+
+# v0.23.6 added a conversation_id parameter to handle_function_call; pass it on.
+PATCH = PATCH.replace("                CONVERSATION_ID_ARG\n", "                conversation_id=conversation_id,\n"
+                      if TARGET.name == "calls.py" else "")
 
 
 def main() -> None:

@@ -8,7 +8,8 @@ and the real ``gateway.session_cron.execute`` runs fires for a monitor_url job
 against a local server and a fake model:
 
 - three unchanged fires leave no row in ``session.list``; each is titled,
-  hidden and ended ``cron_skipped`` (``include_hidden`` lists them);
+  hidden and ended ``cron_skipped``, or ``cron_suppressed`` where v0.23.6 ends
+  it first (``include_hidden`` lists them);
 - a changed fire runs the agent and lists one titled session;
 - a typed message into a cron session (the gateway's own refusal) leaves the
   session alone;
@@ -87,14 +88,44 @@ class FakeDB:
         self.ended = reason
 
 
+class FakeSessions:
+    """v0.23.6's sessions repository: get returns a record, set_hidden and end write."""
+
+    def __init__(self, record):
+        self.record = record
+        self.hidden = None
+        self.ended = None
+
+    def get(self, sid):
+        return self.record
+
+    def set_hidden(self, sid, hidden):
+        self.hidden = hidden
+
+    def end(self, sid, reason):
+        self.ended = reason
+
+
 def test_settle() -> None:
+    # v0.23.2: the authority holds a SessionDB as db.
     db = FakeDB({"message_count": 2, "title": None})
-    expect(cgs.settle_skipped(db, "s", {"id": "j"}) is False, "a session with messages is left alone")
+    expect(cgs.settle_skipped(SimpleNamespace(db=db), "s", {"id": "j"}) is False,
+           "a session with messages is left alone")
     expect(db.hidden is None and db.ended is None, "and untouched")
     db = FakeDB({"message_count": 0, "title": "Already"})
-    expect(cgs.settle_skipped(db, "s", {"id": "j"}) is True, "an empty session settles")
+    expect(cgs.settle_skipped(SimpleNamespace(db=db), "s", {"id": "j"}) is True, "an empty session settles")
     expect(db.hidden is True and db.ended == cgs.SKIPPED_END_REASON, "hidden and ended")
-    expect(cgs.settle_skipped(FakeDB(None), "s", {"id": "j"}) is False, "a missing row is skipped")
+    expect(cgs.settle_skipped(SimpleNamespace(db=FakeDB(None)), "s", {"id": "j"}) is False,
+           "a missing row is skipped")
+    # v0.23.6: the authority holds the storage interface as persistence.
+    sessions = FakeSessions(SimpleNamespace(message_count=0, title="Already"))
+    authority = SimpleNamespace(persistence=SimpleNamespace(sessions=sessions))
+    expect(cgs.settle_skipped(authority, "s", {"id": "j"}) is True, "an empty session settles (v0.23.6)")
+    expect(sessions.hidden is True and sessions.ended == cgs.SKIPPED_END_REASON, "hidden and ended (v0.23.6)")
+    sessions = FakeSessions(SimpleNamespace(message_count=1, title=None))
+    authority = SimpleNamespace(persistence=SimpleNamespace(sessions=sessions))
+    expect(cgs.settle_skipped(authority, "s", {"id": "j"}) is False and sessions.ended is None,
+           "a session with messages is left alone (v0.23.6)")
 
 
 IMAGE_DRIVER = r'''
@@ -187,7 +218,10 @@ report = os.fdopen(os.dup(1), "w")  # the gateway import points sys.stdout at st
 from tui_gateway import server  # noqa: E402
 from gateway import session_cron  # noqa: E402
 from gateway.session_contract import SessionRef  # noqa: E402
-from hermes_state_keys import CRON_PRINCIPAL_ID  # noqa: E402
+try:  # v0.23.6 dropped hermes_state_keys
+    from persistence.authority.vocabulary import CRON_PRINCIPAL_ID  # noqa: E402
+except ImportError:
+    from hermes_state_keys import CRON_PRINCIPAL_ID  # noqa: E402
 from hermes_state_registry import acquire  # noqa: E402
 from cron.monitor import hash_monitor_output  # noqa: E402
 from agent import cron_gated_sessions as cgs  # noqa: E402
@@ -201,6 +235,11 @@ def say(*a):
 assert hasattr(session_cron.execute, "__wrapped__"), "execute is wrapped"
 db = acquire(Path(home) / "state.db")
 authority = SimpleNamespace(db=db, sessions={}, pending_results={}, profile_id="default")
+try:  # v0.23.6's gateway authority carries the storage interface handle
+    import persistence_assembly as _pa  # noqa: E402
+    authority.persistence = _pa.open_persistence(_pa.profile_scope(home=Path(home)))
+except ImportError:
+    pass
 JOB = {"id": "watch1", "name": "Watch status page", "prompt": "Report what changed.",
        "monitor_url": f"http://127.0.0.1:{MONITOR_PORT}/status", "schedule_display": "every 15m"}
 
@@ -236,7 +275,8 @@ for sid, out in gated:
     assert sid not in visible, f"gated fire {sid} is listed: {out!r}"
     stored = db.get_session(sid)
     assert stored["hidden"] in (1, True), stored
-    assert stored["end_reason"] == "cron_skipped" and stored["ended_at"], stored
+    # v0.23.6 ends a gated fire itself ("cron_suppressed", first end wins); before it the overlay does.
+    assert stored["end_reason"] in ("cron_skipped", "cron_suppressed") and stored["ended_at"], stored
     assert stored["title"] and stored["title"].startswith("Watch status page · "), stored["title"]
 hidden = listed(include_hidden=True)
 assert all(sid in hidden for sid, _ in gated), "include_hidden still lists them"
@@ -251,7 +291,7 @@ row = listed().get(sid)
 assert row is not None, f"changed fire is listed: {out!r}"
 stored = db.get_session(sid)
 assert stored["title"] and stored["title"].startswith("Watch status page · "), stored
-assert stored["end_reason"] != "cron_skipped" and not stored["hidden"], stored
+assert stored["end_reason"] not in ("cron_skipped", "cron_suppressed") and not stored["hidden"], stored
 say("changed fire: listed and titled by upstream")
 
 # A typed message reaching the gateway's cron execute is refused upstream; the session stays as it was.

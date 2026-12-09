@@ -21,7 +21,7 @@ Hermes bumps.
 """
 from __future__ import annotations
 
-from overlay_patch import ROOT as HERMES, FileEdit, edit_files
+from overlay_patch import ROOT as HERMES, FileEdit, edit_files, one_of
 
 TAG = "[patch-tool-loop-replay]"
 GUARDRAILS = HERMES / "agent" / "tool_guardrails.py"
@@ -84,10 +84,24 @@ GUARDRAIL_EDITS = [
     ),
 ]
 
+# v0.23.2 reads the controller's halt decision after after_call and lets the identical-call
+# codes through; this adds ours. v0.23.6 removed that branch (streaks and cycles steer and never
+# halt), so run_agent no longer looks at the controller's halt decision: read it here, put the
+# note on the result like the notes overlay does, and record it as the turn's halt.
 RUN_AGENT_EDITS = [
-    (
-        'streak_halt.code in ("identical_call_streak_halt", "identical_cycle_halt"):\n',
-        'streak_halt.code in ("identical_call_streak_halt", "identical_cycle_halt", "stale_replay_halt"):\n',
+    one_of(
+        (
+            'streak_halt.code in ("identical_call_streak_halt", "identical_cycle_halt"):\n',
+            'streak_halt.code in ("identical_call_streak_halt", "identical_cycle_halt", "stale_replay_halt"):\n',
+        ),
+        (
+            "        if stall_notice:\n",
+            "        _replay_halt = self._tool_guardrails.halt_decision\n"
+            '        if _replay_halt is not None and _replay_halt.code == "stale_replay_halt":\n'
+            "            _queue_loop_note(_replay_halt.code, append_toolguard_guidance(\"\", _replay_halt))\n"
+            "            self._set_tool_guardrail_halt(_replay_halt)\n"
+            "        if stall_notice:\n",
+        ),
     ),
 ]
 
@@ -105,7 +119,7 @@ def main() -> None:
     # Hermes bump never leaves a half-patched guard.
     edit_files([
         FileEdit(GUARDRAILS, GUARDRAIL_EDITS),
-        FileEdit(RUN_AGENT, RUN_AGENT_EDITS, marker='"identical_cycle_halt", "stale_replay_halt"'),
+        FileEdit(RUN_AGENT, RUN_AGENT_EDITS, marker="stale_replay_halt"),
         FileEdit(METRICS, METRICS_EDITS, marker='"stale_replay_halt": "stale_replay"'),
     ], MARKER, TAG)
 

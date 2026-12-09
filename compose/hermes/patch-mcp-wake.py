@@ -4,10 +4,10 @@
 Compatibility overlay (not upstream). Copies mcp_wake.py into tools/ and:
 
 - reads ``mcp_servers.<name>.parked_retry_interval`` when a server parks
-  (tools/mcp_tool_server_run.py), and marks the task parked while it waits;
+  (tools/mcp/server_run.py; tools/mcp_tool_server_run.py before v0.23.6), and marks the task parked while it waits;
 - parks a server after one failed initial attempt when another profile has
   just parked it after the full initial ladder (same file);
-- starts the wake watcher with the MCP loop (tools/mcp_tool_loop.py);
+- starts the wake watcher with the MCP loop (tools/mcp/loop.py; tools/mcp_tool_loop.py before v0.23.6);
 - adds ``POST /v1/mcp/servers/{name}/reconnect`` to the API server
   (gateway/platforms/api_server.py).
 
@@ -24,46 +24,75 @@ TAG = "[patch-mcp-wake]"
 _INTERVAL = "_assistant_mcp_wake.parked_retry_interval(self._config, _core._PARKED_RETRY_INTERVAL)"
 
 
+def _server_run_path():
+    # v0.23.6 moved tools/mcp_tool_server_run.py to tools/mcp/server_run.py (no shim).
+    new = ROOT / "tools" / "mcp" / "server_run.py"
+    return new if new.is_file() else ROOT / "tools" / "mcp_tool_server_run.py"
+
+
 def _patch_server_run() -> None:
-    # MCPServerRunMixin._park: the timed wait inside its ``while True`` loop.
-    wait = ("            outcome = await self._wait_for_reconnect_or_shutdown(\n"
-            "                timeout=_core._PARKED_RETRY_INTERVAL)\n")
+    wake_import = f"from tools import mcp_wake as _assistant_mcp_wake  {MARKER}\n"
     ladder = ("        budget.initial_retries += 1\n"
               "        if budget.initial_retries > _core._MAX_INITIAL_CONNECT_RETRIES:\n")
-    edit(ROOT / "tools" / "mcp_tool_server_run.py", [
-        ("from tools import mcp_tool_sampling as _sampling\n",
-         "from tools import mcp_tool_sampling as _sampling\n"
-         f"from tools import mcp_wake as _assistant_mcp_wake  {MARKER}\n"),
-        # The wait itself: per-server interval, parked flag for the wake watcher.
-        (wait,
-         f"            self._assistant_parked = True  {MARKER}\n"
-         "            try:\n"
-         "                outcome = await self._wait_for_reconnect_or_shutdown(\n"
-         f"                    timeout={_INTERVAL})\n"
-         "            finally:\n"
-         "                self._assistant_parked = False\n"),
-        # The three "will self-probe every %ds" warnings.
-        ("_core._PARKED_RETRY_INTERVAL, type(root).__name__, root)",
-         f"{_INTERVAL}, type(root).__name__, root)", 2),
-        ("self.name, _core._MAX_RECONNECT_RETRIES, _core._PARKED_RETRY_INTERVAL)\n",
-         f"self.name, _core._MAX_RECONNECT_RETRIES, {_INTERVAL})\n"),
-        # _on_initial_connect_error: skip the ladder when another profile just ran it.
-        (ladder,
-         "        if budget.initial_retries == 0 and _assistant_mcp_wake.peer_parked(\n"
-         f"                self.name, self._config):  {MARKER}\n"
-         "            self._log_park(\n"
-         "                \"MCP server '%s' failed initial connection and another profile parked it after \"\n"
-         "                \"its retries, parking without retries (state: connecting → parked): %s: %s\",\n"
-         "                self.name, type(root).__name__, root)\n"
-         "            return await self._park_initial_failure(exc, \"after initial connection failures\", budget)\n"
-         + ladder
-         + "            _assistant_mcp_wake.note_initial_park(self.name, self._config)\n"),
-    ], MARKER, TAG, label="parked retry interval")
+    # _on_initial_connect_error: skip the ladder when another profile just ran it.
+    ladder_new = (
+        "        if budget.initial_retries == 0 and _assistant_mcp_wake.peer_parked(\n"
+        f"                self.name, self._config):  {MARKER}\n"
+        "            self._log_park(\n"
+        "                \"MCP server '%s' failed initial connection and another profile parked it after \"\n"
+        "                \"its retries, parking without retries (state: connecting → parked): %s: %s\",\n"
+        "                self.name, type(root).__name__, root)\n"
+        "            return await self._park_initial_failure(exc, \"after initial connection failures\", budget)\n"
+        + ladder
+        + "            _assistant_mcp_wake.note_initial_park(self.name, self._config)\n")
+    # MCPServerRunMixin._park: the timed wait inside its ``while True`` loop. v0.23.6 backs the wait off per
+    # failed probe in _next_park_probe_timeout, so the per-server interval replaces that method's base instead.
+    wait_old = ("            outcome = await self._wait_for_reconnect_or_shutdown(\n"
+                "                timeout=_core._PARKED_RETRY_INTERVAL)\n")
+    wait_new = (f"            self._assistant_parked = True  {MARKER}\n"
+                "            try:\n"
+                "                outcome = await self._wait_for_reconnect_or_shutdown(\n"
+                f"                    timeout={_INTERVAL})\n"
+                "            finally:\n"
+                "                self._assistant_parked = False\n")
+    wait_262_old = ("            outcome = await self._wait_for_reconnect_or_shutdown(\n"
+                    "                timeout=None if quiet else self._next_park_probe_timeout())\n")
+    wait_262_new = (f"            self._assistant_parked = True  {MARKER}\n"
+                    "            try:\n"
+                    "                outcome = await self._wait_for_reconnect_or_shutdown(\n"
+                    "                    timeout=None if quiet else self._next_park_probe_timeout())\n"
+                    "            finally:\n"
+                    "                self._assistant_parked = False\n")
+    path = _server_run_path()
+    if "_next_park_probe_timeout" in path.read_text(encoding="utf-8"):
+        interval_edits = [
+            ("        base = _core._PARKED_RETRY_INTERVAL\n", f"        base = {_INTERVAL}\n"),
+            (wait_262_old, wait_262_new),
+            # The three "will self-probe every %ds" warnings.
+            ("self.name, _core._MAX_RECONNECT_RETRIES, _core._PARKED_RETRY_INTERVAL)\n",
+             f"self.name, _core._MAX_RECONNECT_RETRIES, {_INTERVAL})\n"),
+            ("self.name, _core._MAX_RECONNECT_RETRIES, _core._PARKED_RETRY_INTERVAL, type(root).__name__, root)",
+             f"self.name, _core._MAX_RECONNECT_RETRIES, {_INTERVAL}, type(root).__name__, root)"),
+            ("self.name, _core._PARKED_RETRY_INTERVAL,\n                type(root).__name__, root)",
+             f"self.name, {_INTERVAL},\n                type(root).__name__, root)"),
+        ]
+        sampling_new = "from tools.mcp import sampling as _sampling\n"
+    else:
+        interval_edits = [
+            (wait_old, wait_new),
+            ("_core._PARKED_RETRY_INTERVAL, type(root).__name__, root)", f"{_INTERVAL}, type(root).__name__, root)", 2),
+            ("self.name, _core._MAX_RECONNECT_RETRIES, _core._PARKED_RETRY_INTERVAL)\n",
+             f"self.name, _core._MAX_RECONNECT_RETRIES, {_INTERVAL})\n"),
+        ]
+        sampling_new = "from tools import mcp_tool_sampling as _sampling\n"
+    edit(path, [(sampling_new, sampling_new + wake_import), *interval_edits, (ladder, ladder_new)],
+         MARKER, TAG, label="parked retry interval")
 
 
 def _patch_loop() -> None:
     start = "        _origin._mcp_thread.start()\n"
-    edit(ROOT / "tools" / "mcp_tool_loop.py", [
+    new = ROOT / "tools" / "mcp" / "loop.py"  # v0.23.6; tools/mcp_tool_loop.py before
+    edit(new if new.is_file() else ROOT / "tools" / "mcp_tool_loop.py", [
         (start,
          start
          + f"        from tools import mcp_wake as _assistant_mcp_wake  {MARKER}\n"

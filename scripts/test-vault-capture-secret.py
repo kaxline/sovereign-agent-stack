@@ -147,6 +147,11 @@ def fake_ask_viewer(events, session_id, method, params, **kw):
     frames.append((method, dict(params)))
     return answer["value"]
 ssr.ask_viewer = fake_ask_viewer
+# v0.23.6 asks through ask_viewer_result and raises VaultPromptUnavailable when it returns None.
+def fake_ask_viewer_result(events, session_id, method, params, **kw):
+    value = fake_ask_viewer(events, session_id, method, params, **kw)
+    return None if value is None else {"value": value}
+ssr.ask_viewer_result = fake_ask_viewer_result
 rtp.local_viewer_turn = lambda turn: True
 turn = SimpleNamespace(_approval_owner=(SimpleNamespace(sessions={"s1": SimpleNamespace(event_stream=object())}), "s1", 1))
 agent = SimpleNamespace(_interrupt_requested=False)

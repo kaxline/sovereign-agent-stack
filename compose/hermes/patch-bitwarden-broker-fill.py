@@ -38,15 +38,27 @@ MARKER = "# assistant-stack: bitwarden broker fill"
 # v0.22.7, then v0.23.0+ (with_identifier for the Desktop key button; the broker fills the password only).
 # On v0.23's target='preview' path _page_backend() returns the in-app page, so _bwbroker_fill refuses
 # with supervisor_required instead of writing into the managed browser's tab.
+# v0.23.6 pins the fill to the checked page (_pinned_page_session, a nonce for the stamps) and names the
+# origin page.origin; the route goes in after the pin's refusal check and before the nonce is minted,
+# so the broker never inspects or stamps the page.
 FILL_ANCHORS = (
-    "        return _fill_bound_page(backend, handle, meta, page_origin, effective_task_id)\n",
-    "        return _fill_bound_page(backend, handle, meta, page_origin, effective_task_id, with_identifier)\n",
+    ("        return _fill_bound_page(backend, handle, meta, page_origin, effective_task_id)\n", "page_origin"),
+    ("        return _fill_bound_page(backend, handle, meta, page_origin, effective_task_id, with_identifier)\n",
+     "page_origin"),
+    ("        nonce = secrets.token_hex(8)  # binds this fill to THIS inspection's stamps\n"
+     "        with _stamps_removed(effective_task_id, nonce):\n"
+     "            return _fill_bound_page(backend, handle, meta, page.origin, effective_task_id, nonce, with_identifier)\n",
+     "page.origin"),
 )
-FILL = (
-    f"        {MARKER} (route)\n"
-    "        if _bwbroker_owns(backend, handle):\n"
-    "            return _bwbroker_fill(handle, meta, page_origin, effective_task_id, field=\"password\")\n"
-)
+
+
+def _fill(origin: str) -> str:
+    return (
+        f"        {MARKER} (route)\n"
+        "        if _bwbroker_owns(backend, handle):\n"
+        f"            return _bwbroker_fill(handle, meta, {origin}, effective_task_id, field=\"password\")\n"
+    )
+
 
 META_NONE_ANCHOR = (
     "    if meta is None:\n"
@@ -168,7 +180,10 @@ def _bwbroker_origin(value: Any) -> Optional[str]:
 
 def _bwbroker_target_id(supervisor: Any) -> Optional[str]:
     """The target id of the supervisor's page session, asked on that session on the supervisor loop."""
-    from tools.browser_supervisor import _schedule
+    try:
+        from browser.supervisor import _schedule  # v0.23.6 moved tools.browser_supervisor here
+    except ImportError:
+        from tools.browser_supervisor import _schedule
 
     loop = supervisor._loop
     with supervisor._state_lock:
@@ -196,7 +211,10 @@ _BWBROKER_BROWSERS = {"web-browser": "stack", "host.docker.internal": "boundary"
 def _bwbroker_browser(supervisor: Any, task_id: str) -> Optional[str]:
     """The provider name of the task's browser, or None when the broker cannot reach it."""
     from urllib.parse import urlsplit
-    from tools.browser_session import session_for_task
+    try:
+        from browser.session import session_for_task  # v0.23.6 moved tools.browser_session here
+    except ImportError:
+        from tools.browser_session import session_for_task
 
     for url in (session_for_task(task_id).get("cdp_url"), getattr(supervisor, "cdp_url", "")):
         try:
@@ -375,14 +393,14 @@ NEEDED = {
         "_TAB_PROBES = {",
         "_TAB_PROBES[\"otp\"] = ",
         "from tools.browser_vault_context import plugin_errors_as_refusal, saved_origins, snapshot_refusal",
-        "from typing import Any, Dict, Optional",
+        "from typing import Any, Dict, ",  # v0.23.6 adds Iterator between Dict and Optional
         "\nlogger = logging.getLogger(__name__)\n",
         "    effective_task_id = task_id or \"default\"\n    backend, meta = _saved_login(handle)\n",
-        "    with backend.fill_context():\n        refusal = snapshot_refusal(backend, handle, meta, page_origin)\n",
     ),
     "browser_supervisor.py": (
         "def _schedule(coro, loop, *, timeout: float):",
-        "    def focus_page(self, origin: str, *, accept: Optional[str] = None, timeout: float = 10.0)",
+        "    def focus_page(self, origin: ",  # v0.23.6 also takes a tuple of origins; accept= is checked below
+        ", accept: Optional[str] = None,",
         "self._page_session_id: Optional[str] = None",
         "self._state_lock = threading.Lock()",
         "async def _cdp(self, method: str, params: Optional[dict[str, Any]] = None, *,\n"
@@ -394,18 +412,25 @@ NEEDED = {
         "def session_for_task(task_id: Optional[str]) -> dict[str, Any]:",
     ),
 }
+def _module(package: str, name: str, old_name: str):
+    """The real module: v0.23.6 moved tools/browser_supervisor.py and browser_session.py (now shims)
+    into the browser package."""
+    moved = ROOT / package / name
+    return moved if moved.is_file() else TOOLS / old_name
+
+
 def main() -> None:
     edit_files([
         FileEdit(TOOLS / "browser_vault_tool.py", [
-            one_of(*((anchor, FILL + anchor) for anchor in FILL_ANCHORS)),
+            one_of(*((anchor, _fill(origin) + anchor) for anchor, origin in FILL_ANCHORS)),
             (META_NONE_ANCHOR, META_NONE + META_NONE_ANCHOR),
             (CODE_ANCHOR, CODE + CODE_ANCHOR),
             (LIST_ANCHOR, LIST),
             (HELPERS_ANCHOR, HELPERS + HELPERS_ANCHOR),
         ], requires=NEEDED["browser_vault_tool.py"]),
         # Names the inserted code calls in modules it does not edit.
-        FileEdit(TOOLS / "browser_supervisor.py", requires=NEEDED["browser_supervisor.py"]),
-        FileEdit(TOOLS / "browser_session.py", requires=NEEDED["browser_session.py"]),
+        FileEdit(_module("browser", "supervisor.py", "browser_supervisor.py"), requires=NEEDED["browser_supervisor.py"]),
+        FileEdit(_module("browser", "session.py", "browser_session.py"), requires=NEEDED["browser_session.py"]),
     ], MARKER, TAG)
 
 

@@ -3,7 +3,7 @@
 
 Compatibility overlay (not upstream). Copies web_search_mode.py (and the
 blocked_fetch_hint.py it imports) into the agent package, and makes
-tools/mcp_tool_handlers.py's _make_tool_handler return
+_make_tool_handler (tools/mcp/handlers.py; tools/mcp_tool_handlers.py before v0.23.6) return
 web_search_mode.wrap_handler(...) around its handler. wrap_handler leaves
 every tool but searxng_web_search and web_url_read alone, and returns
 upstream's handler untouched in the default `private` mode. See
@@ -44,13 +44,16 @@ RETURN_NEW = (
     "_result_is_error(text) else text\n"
     "    return _wrap_web_search_mode(server_name, tool_name, _handler)\n"
 )
-NEEDED = ("\nlogger = logging.getLogger(\"tools.mcp_tool\")\n",)
+# v0.23.6 moved tools/mcp_tool_handlers.py to tools/mcp/handlers.py (no shim) and renamed its logger.
+NEW = ROOT / "tools" / "mcp" / "handlers.py"
+HANDLERS = NEW if NEW.is_file() else ROOT / "tools" / "mcp_tool_handlers.py"
+NEEDED = ("\nlogger = logging.getLogger(",)
 
 
 def main() -> None:
     install(BOOTSTRAP / "web_search_mode.py", AGENT / "web_search_mode.py", TAG)
     install(BOOTSTRAP / "blocked_fetch_hint.py", AGENT / "blocked_fetch_hint.py", TAG)
-    edit(ROOT / "tools" / "mcp_tool_handlers.py", [(DEF_ANCHOR, HELPER + DEF_ANCHOR), (RETURN_ANCHOR, RETURN_NEW)],
+    edit(HANDLERS, [(DEF_ANCHOR, HELPER + DEF_ANCHOR), (RETURN_ANCHOR, RETURN_NEW)],
          MARKER, TAG, requires=NEEDED)
 
 

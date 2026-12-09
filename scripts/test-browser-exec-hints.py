@@ -232,11 +232,12 @@ unlock.get_save_login_prompt_callback = lambda: (lambda origin, host: {"identifi
 store.get_vault_store = lambda: SimpleNamespace(add_item=lambda *a, **k: SimpleNamespace(id="vault_b47b899a7fe7"))
 for fill_ok in (False, True):
     vt.browser_vault_fill = lambda handle, task_id=None, ok=fill_ok: json.dumps(
-        {"success": ok} if ok else {"success": False, "error": "No login form fields were found on the current page."})
+        {"success": ok, "next": "Submit."} if ok else {"success": False, "error": "No login form fields were found on the current page."})
     r = json.loads(vt.browser_vault_save_login("LinkedIn", task_id="t"))
     assert r["success"] and r["handle"] == "vault_b47b899a7fe7", r
     if fill_ok:
-        assert r["next"].startswith("Type the identifier"), r
+        # v0.23.2 text, or v0.23.6 passing the fill's own next through
+        assert r["next"].startswith("Type the identifier") or r["next"] == "Submit.", r
     else:
         assert "action fill" in r["next"] and "vault_b47b899a7fe7" in r["next"], r
 print("image ok")

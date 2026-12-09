@@ -18,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from overlay_patch import ROOT as HERMES, FileEdit, edit_files, install
-from vault_prompt_slot import PROMPT_SCOPE_EDITS, PROMPT_SCOPE_MARKER, SIDECAR_EDITS, SIDECAR_MARKER
+from vault_prompt_slot import PROMPT_SCOPE_EDITS, PROMPT_SCOPE_MARKER, SIDECAR_MARKER, sidecar_edits
 
 TAG = "[patch-vault-create-login]"
 HELPER_SRC = Path("/bootstrap/vault_create_login.py")
@@ -82,7 +82,7 @@ def main() -> None:
         FileEdit(VAULT_TOOL, [(OLD_REGISTER, NEW_REGISTER), (OLD_DISPATCH, NEW_DISPATCH)],
                  label="create_login schema and dispatch"),
         FileEdit(PROMPT_SCOPE, PROMPT_SCOPE_EDITS, label="vault prompt slots", marker=PROMPT_SCOPE_MARKER),
-        FileEdit(AGENT_CALLBACKS, SIDECAR_EDITS, label="vault prompt slots (sidecar)",
+        FileEdit(AGENT_CALLBACKS, sidecar_edits(), label="vault prompt slots (sidecar)",
                  marker=SIDECAR_MARKER),
         FileEdit(CONTRACTS, [], label="create_login contract", append=CONTRACT,
                  requires=["class ServerRequestParams", "server_request("]),

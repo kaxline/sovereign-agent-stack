@@ -30,7 +30,7 @@ sys.path.insert(0, "/opt/hermes")
 from run_agent import AIAgent
 from agent.plugin_live_notes import attach_to_tool_message
 from agent.tool_dispatch_helpers import make_tool_result_message
-from agent.tool_guardrails import ToolCallGuardrailConfig, ToolCallGuardrailController
+from agent.tool_guardrails import ToolCallGuardrailConfig, ToolCallGuardrailController, _DECISION_MESSAGES
 
 TOOL = "mcp__todos__tasks_list"
 CLOSE = "</untrusted_tool_result>"
@@ -42,7 +42,7 @@ agent._tool_guardrails = ToolCallGuardrailController(config)
 agent._tool_guardrail_halt_decision = None
 
 noted = 0
-halted_at = None
+halted_at = steered_at = None
 for i in range(1, 21):
     task = 7 if i % 2 else 15
     raw = f"synthetic task {task} " * 5
@@ -59,9 +59,16 @@ for i in range(1, 21):
     if "Tool loop hard stop" in tail:
         halted_at = i
         break
+    if "Tool loop steer" in tail:
+        steered_at = steered_at or i
 
 assert noted, "no loop note was attached"
-assert halted_at == 10, f"expected the halt on call 10, got {halted_at}"
+if "identical_cycle_steer" in _DECISION_MESSAGES:
+    # v0.23.6 steers an identical cycle and never halts it; the steer note rides the result.
+    assert halted_at is None, f"unexpected halt on call {halted_at}"
+    assert steered_at is not None, "no steer note was attached"
+else:
+    assert halted_at == 10, f"expected the halt on call 10, got {halted_at}"
 print("image ok")
 '''
 

@@ -202,6 +202,11 @@ def fake_ask_viewer(events, session_id, method, params, **kw):
     frames.append((method, dict(params)))
     return answer["value"]
 ssr.ask_viewer = fake_ask_viewer
+# v0.23.6 asks through ask_viewer_result and raises VaultPromptUnavailable when it returns None.
+def fake_ask_viewer_result(events, session_id, method, params, **kw):
+    value = fake_ask_viewer(events, session_id, method, params, **kw)
+    return None if value is None else {"value": value}
+ssr.ask_viewer_result = fake_ask_viewer_result
 rtp.local_viewer_turn = lambda turn: True
 authority = SimpleNamespace(sessions={"s1": SimpleNamespace(event_stream=object())})
 turn = SimpleNamespace(_approval_owner=(authority, "s1", 1))
@@ -227,6 +232,15 @@ try:
     assert not store.list_items() and dom("document.querySelector('[name=pw]').value") == ""
     assert frames[-1] == ("vault.create_login", {"origin": origin, "site": origin.split("://")[1],
                                                  "identifier": "new@example.com", "regenerate": False}), frames
+
+    # No viewer answered (v0.23.6 raises VaultPromptUnavailable; before, ask returned "" and read as a decline).
+    import inspect
+    import gateway.session_vault_prompt as _svp
+    if "ask_viewer_result" in inspect.getsource(_svp):
+        answer["value"] = None
+        out = json.loads(in_turn({"action": "create_login", "identifier": "new@example.com"}))
+        assert out["error_type"] == "prompt_unavailable" and not store.list_items(), out
+        answer["value"] = ""
 
     # Approved: both new-password fields get the same 16-character password, one item, no password in the result.
     answer["value"] = '{"generate": true}'

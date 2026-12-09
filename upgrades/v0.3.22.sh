@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# v0.3.22: image pin bumps, and the browser and Bitwarden broker images move to
-# Debian trixie. CHANGELOG.md "v0.3.22" has the detail.
+# v0.3.22: Hermes Agent v0.23.6 / WebUI 0.52.777, image pin bumps, and the
+# browser and Bitwarden broker images move to Debian trixie. CHANGELOG.md
+# "v0.3.22" has the detail.
 #
-# Backup this hook makes, skipped when it already exists:
+# Backups this hook makes, each skipped when it already exists:
+#   data/hermes.bak-<date>-pre-v0.23.6           Hermes home, hermes stopped
 #   data/backups/n8n-before-2.50.8-<date>.tar    n8n_storage, n8n stopped
 # A backup that fails stops the upgrade before anything migrates.
 set -euo pipefail
@@ -47,6 +49,50 @@ service_image() {
   [[ -n "$id" ]] || return 0
   docker inspect --format '{{.Config.Image}}' "$id" 2> /dev/null || true
 }
+
+stop_service() {
+  local ids
+  ids="$(service_ids "$1" running)"
+  [[ -z "$ids" ]] && return 0
+  # shellcheck disable=SC2086  # one id per word
+  docker stop $ids > /dev/null || die "couldn't stop $1 for its backup"
+  echo "stopped $1 for its backup" >&2
+}
+
+# --- Hermes Agent v0.23.6, WebUI 0.52.777 ---------------------------------------
+# v0.23.3 moved conversation storage behind a storage interface, and the store
+# migrates on first start, forward only. An unset tag meant v0.23.2 before this
+# release and means v0.23.6 now.
+agent="$(env_get HERMES_AGENT_IMAGE_TAG)"
+if [[ -z "$agent" || "$agent" == v0.23.2 ]]; then
+  if [[ -d data/hermes ]] && ! compgen -G "data/hermes.bak-*-pre-v0.23.6" > /dev/null; then
+    if [[ -n "$PROJECT" ]]; then
+      for s in hermes-webui hermes; do stop_service "$s"; done
+    fi
+    bak="data/hermes.bak-${TODAY}-pre-v0.23.6"
+    rm -rf "${bak}.partial"
+    if ! cp -Rp data/hermes "${bak}.partial"; then
+      rm -rf "${bak}.partial"
+      die "couldn't copy data/hermes to ${bak}. Make that copy yourself (sudo cp -Rp data/hermes ${bak} when some files belong to root), then run the upgrade again."
+    fi
+    mv "${bak}.partial" "$bak"
+    echo "backed up data/hermes to ${bak}" >&2
+  fi
+fi
+pin HERMES_AGENT_IMAGE_TAG v0.23.2 v0.23.6
+pin HERMES_WEBUI_IMAGE_TAG 0.52.702 0.52.777
+
+# The overlays changed for v0.23.6's module moves, so both bootstraps run again
+# whatever the tag. bitwarden-signin and client-gateway are built FROM the agent
+# image; client-gateway only where COMPOSE_PROFILES lists it.
+reload_hermes
+if enabled BITWARDEN_ENABLED; then
+  rebuild bitwarden-signin
+fi
+if has_compose_profile client-gateway; then
+  rebuild client-gateway
+fi
+notice "Hermes Agent is now v0.23.6 and WebUI 0.52.777. Run the verification block in docs/hermes-webui.md: the tool filters and skills.external_dirs are what silently regress."
 
 # --- image pins ------------------------------------------------------------------
 pin N8N_IMAGE n8nio/n8n:2.48.7 n8nio/n8n:2.50.8

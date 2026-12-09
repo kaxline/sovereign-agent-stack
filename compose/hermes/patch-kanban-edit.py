@@ -9,7 +9,8 @@ Copies kanban_edit.py into hermes_cli/ and:
   refused change leaves the rest of the PATCH unapplied
   (plugins/kanban/dashboard/plugin_api.py);
 - lists ``kanban_update`` and ``kanban_archive`` in the core tool list next to
-  ``kanban_unblock``, which puts them in the ``kanban`` toolset (toolsets.py);
+  ``kanban_unblock``, which puts them in the ``kanban`` toolset (toolsets.py, or
+  tools/toolsets.py from v0.23.6);
 - registers both tools at the end of tools/kanban_tools.py.
 
 See kanban_edit.py for the design and docs/extending.md for the contract.
@@ -58,7 +59,11 @@ def _patch_dashboard() -> None:
 def _patch_toolsets() -> None:
     old = '    "kanban_unblock",\n'
     new = old + f'    "kanban_update", "kanban_archive",  {MARKER}\n'
-    edit(ROOT / "toolsets.py", [(old, new)], MARKER, TAG, label="core tool list")
+    # v0.23.6 moved the code to tools/toolsets.py and left a regenerated shim at toolsets.py.
+    target = ROOT / "tools" / "toolsets.py"
+    if not target.is_file():
+        target = ROOT / "toolsets.py"
+    edit(target, [(old, new)], MARKER, TAG, label="core tool list")
 
 
 def _patch_tools() -> None:

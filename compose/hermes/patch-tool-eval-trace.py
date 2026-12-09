@@ -5,8 +5,8 @@ Copies tool_eval_trace.py into /opt/hermes/agent/ and inserts a record call
 after text-mimicked tool-call recovery and after the tool/text phase (so
 recovered calls and final content_len are visible). The anchors are upstream
 lines, not the recovery block, but patch-text-tool-call-recovery.py must run
-first: without its marker this patch exits. Also patches model_tools web
-rewrite path to log rewrites.
+first: without its marker this patch exits. Also patches the web
+rewrite path (model_tools.py, tools/calls.py from v0.23.6) to log rewrites.
 """
 from __future__ import annotations
 
@@ -19,7 +19,10 @@ HELPER_DST = ROOT / "agent" / "tool_eval_trace.py"
 ALIASES_SRC = Path("/bootstrap/stack_tool_aliases.py")
 ALIASES_DST = ROOT / "tools" / "stack_tool_aliases.py"
 LOOP_TARGET = ROOT / "agent" / "conversation_loop.py"
-MODEL_TOOLS = ROOT / "model_tools.py"
+# v0.23.6 moved handle_function_call from model_tools.py (now a shim) to tools/calls.py.
+MODEL_TOOLS = ROOT / "tools" / "calls.py"
+if not MODEL_TOOLS.is_file():
+    MODEL_TOOLS = ROOT / "model_tools.py"
 MARKER = "# assistant-stack: tool-eval turn trace"
 REWRITE_MARKER = "# assistant-stack: tool-eval web rewrite log"
 

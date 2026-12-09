@@ -118,7 +118,10 @@ assert resp.status == 401, resp.status
 assert not (root / "mcp-wake").exists(), "an unauthenticated call must not request a wake"
 
 # End to end: server down -> parked; up -> woken by request, not by the 120 s probe.
-from tools.mcp_tool_common import _core
+try:  # v0.23.6 moved tools.mcp_tool_common to tools.mcp.common
+    from tools.mcp.common import _core
+except ImportError:
+    from tools.mcp_tool_common import _core
 from tools.mcp_tool_discovery import register_mcp_servers, get_registered_mcp_server_names
 register_mcp_servers({"wake-test": server_cfg})
 
@@ -179,7 +182,8 @@ wake_and_wait("down at start")
 srv.should_exit = True
 wait_for(parked, 120, "park (server quit)")
 assert "wake-test" not in get_registered_mcp_server_names()
-assert any("every 120s" in r for r in records), "park log names the per-server interval"
+# v0.23.6 words the park line "self-probe after 120s, backing off to 1h"; before it said "every 120s".
+assert any("every 120s" in r or "after 120s" in r for r in records), "park log names the per-server interval"
 time.sleep(0.05)  # a new request needs a newer mtime than the first
 srv = serve()
 wake_and_wait("server quit")

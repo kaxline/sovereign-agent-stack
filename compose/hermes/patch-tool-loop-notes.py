@@ -12,7 +12,7 @@ Run scripts/test-tool-loop-notes.py on Hermes bumps.
 """
 from __future__ import annotations
 
-from overlay_patch import ROOT, edit
+from overlay_patch import ROOT, edit, one_of
 
 RUN_AGENT = ROOT / "run_agent.py"
 TAG = "[patch-tool-loop-notes]"
@@ -38,9 +38,19 @@ NEW_STREAK = (
     "                _queue_loop_note(streak_halt.code, append_toolguard_guidance(\"\", streak_halt))\n"
 )
 
+# v0.23.6 dropped the identical-call streak halt branch above: a streak or cycle is now a steer
+# whose note arrives as stall_notice, which the notice edit covers. The no-op variant matches an
+# anchor that occurs once in that shape so the edit passes.
+NOOP_STREAK = "        if stall_notice:\n"
+
 OLD_NOTICE = (
     "        if stall_notice:\n"
     "            function_result = (function_result or \"\") + \"\\n\\n\" + stall_notice\n"
+)
+# v0.23.6 appends through append_tool_result_note, which also handles multimodal results.
+OLD_NOTICE_V0236 = (
+    "        if stall_notice:\n"
+    "            function_result = append_tool_result_note(function_result, stall_notice)\n"
 )
 NEW_NOTICE = (
     "        if stall_notice:\n"
@@ -49,7 +59,11 @@ NEW_NOTICE = (
 
 
 def main() -> None:
-    edit(RUN_AGENT, [(OLD_DECISION, NEW_DECISION), (OLD_STREAK, NEW_STREAK), (OLD_NOTICE, NEW_NOTICE)], MARKER, TAG)
+    edit(RUN_AGENT, [
+        (OLD_DECISION, NEW_DECISION),
+        one_of((OLD_STREAK, NEW_STREAK), (NOOP_STREAK, NOOP_STREAK)),
+        one_of((OLD_NOTICE, NEW_NOTICE), (OLD_NOTICE_V0236, NEW_NOTICE)),
+    ], MARKER, TAG)
 
 
 if __name__ == "__main__":

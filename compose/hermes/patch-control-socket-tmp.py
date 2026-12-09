@@ -28,6 +28,11 @@ v0.22.7 falls back to the temp-dir socket itself when bind() in $HERMES_HOME
 fails with EOPNOTSUPP, and treats a failed control-socket start as fatal. That
 fallback still uses tempfile.gettempdir(), which is virtiofs here, so this
 overlay is still needed.
+
+v0.23.6 also falls back when the direct socket stays group/other-accessible, and
+resolve_client_socket_path then returns the direct path unless a private pointer
+validates. With the pointer in place and the direct node skipped here, clients
+reach the /tmp socket through the pointer as before.
 """
 from __future__ import annotations
 
@@ -47,15 +52,12 @@ SERVER_NEW = f'''    direct = Path(home) / _SOCKET_FILENAME
     return (direct, None) if _fits_sun_path(direct) else (_fallback_socket_path(home), Path(home) / _POINTER_FILENAME)
 '''
 
-CLIENT_OLD = '''    direct = Path(home) / _SOCKET_FILENAME
-    with contextlib.suppress(OSError):  # an un-stat-able stale inode (#123761) is absent, not an error
+# Two lines are enough to anchor: v0.23.6 added an unprivate-inode branch under the ``if``.
+CLIENT_OLD = '''    with contextlib.suppress(OSError):  # an un-stat-able stale inode (#123761) is absent, not an error
         if direct.exists():
-            return direct
 '''
-CLIENT_NEW = f'''    direct = Path(home) / _SOCKET_FILENAME
-    with contextlib.suppress(OSError):  # an un-stat-able stale inode (#123761) is absent, not an error
+CLIENT_NEW = f'''    with contextlib.suppress(OSError):  # an un-stat-able stale inode (#123761) is absent, not an error
         if direct.exists() and not _assistant_socket_in_tmp():  {MARKER}
-            return direct
 '''
 
 HELPER_ANCHOR = "def resolve_server_socket_path("

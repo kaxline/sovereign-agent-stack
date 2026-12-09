@@ -13,7 +13,10 @@ from __future__ import annotations
 
 from overlay_patch import ROOT, edit
 
-TARGET = ROOT / "tools" / "tool_search.py"
+# v0.23.6 moved tools.tool_search to tools.deferral and left a generated shim behind.
+TARGET = ROOT / "tools" / "deferral.py"
+if not TARGET.is_file():
+    TARGET = ROOT / "tools" / "tool_search.py"
 TAG = "[patch-tool-search-visible]"
 MARKER = "# assistant-stack: also search visible/core tools"
 

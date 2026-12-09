@@ -15,10 +15,35 @@ scripts/test-bitwarden-signer.py does for the scrub encodings.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from urllib.parse import parse_qsl, urlsplit
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _serialized_ipv6(host: str) -> str:
+    """An IPv6 host as a browser writes it in ``location.origin``: lowercase hex
+    groups without leading zeros, the first longest run of two or more zero groups
+    as ``::``, never a dotted IPv4 tail. A host that is not an address (a zone id)
+    is kept as given. Core has the same rule since v0.23.6."""
+    try:
+        packed = ipaddress.IPv6Address(host).packed
+    except ValueError:
+        return host
+    groups = [int.from_bytes(packed[i:i + 2], "big") for i in range(0, 16, 2)]
+    start, length, i = -1, 1, 0
+    while i < 8:
+        j = i
+        while j < 8 and groups[j] == 0:
+            j += 1
+        if j - i > length:
+            start, length = i, j - i
+        i = max(j, i + 1)
+    text = [f"{g:x}" for g in groups]
+    if start < 0:
+        return ":".join(text)
+    return ":".join(text[:start]) + "::" + ":".join(text[start + length:])
 
 
 def normalize_origin(url: str) -> str | None:
@@ -35,6 +60,9 @@ def normalize_origin(url: str) -> str | None:
     host = (parts.hostname or "").lower()
     if not scheme or not host:
         return None
+    if ":" in host:
+        # hostname drops IPv6 brackets; a serialized origin keeps them.
+        host = f"[{_serialized_ipv6(host)}]"
     if port is None or port == _DEFAULT_PORTS.get(scheme):
         return f"{scheme}://{host}"
     return f"{scheme}://{host}:{port}"

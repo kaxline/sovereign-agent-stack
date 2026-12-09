@@ -31,6 +31,19 @@ the stack under another app.
 
 ### Upgrade steps
 
+- Hermes Agent v0.23.2 -> v0.23.6 and Hermes WebUI 0.52.702 -> 0.52.777. The
+  `upgrades/v0.3.22.sh` hook moves `HERMES_AGENT_IMAGE_TAG` and
+  `HERMES_WEBUI_IMAGE_TAG` when they still hold v0.3.21's values, and keeps
+  any other value with a notice. v0.23.3 put conversation storage behind a
+  storage interface and the store migrates forward on first start, so when the
+  tag is unset or `v0.23.2` the hook stops `hermes-webui` and `hermes` and
+  copies `data/hermes` to `data/hermes.bak-<date>-pre-v0.23.6` first; a failed
+  copy stops the upgrade. It reloads Hermes, rebuilds `bitwarden-signin` when
+  `BITWARDEN_ENABLED` is on and `client-gateway` when `COMPOSE_PROFILES` lists
+  it (both are built from the agent image), and prints a notice to run the
+  verification block in `docs/hermes-webui.md`. Outside `upgrade.sh`, run
+  `make hermes-upgrade AGENT=v0.23.6 WEBUI=0.52.777` after the same backup.
+
 - `scripts/upgrade.sh` runs the `upgrades/v0.3.22.sh` hook. `.env` lines
   override the compose defaults, so the hook moves `N8N_IMAGE`,
   `OLLAMA_IMAGE`, `MCP_SEARXNG_IMAGE`, `VIKUNJA_PROXY_IMAGE`,
@@ -47,6 +60,30 @@ the stack under another app.
   the installed Buzz CLI is not replaced on its own.
 
 ### Changes
+
+- Hermes Agent v0.23.6 and WebUI 0.52.777. v0.23.6 moves Feishu/Lark, QQ Bot,
+  DingTalk and Weixin from core to plugins and removes the ByteRover and
+  RetainDB memory providers. The overlays follow upstream's module moves
+  (`tools.deferral`, `tools.calls`, `tools.mcp.*`, `approval.*`,
+  `tools.toolsets`, `session_rules.turns`) and still apply to v0.23.2. Two
+  behaviours changed upstream and the overlays keep the stack's: v0.23.6 only
+  steers identical-call streaks and cycles instead of halting the turn, and
+  the stale-replay halt now records its own halt; and a parked MCP server's
+  probe interval now doubles after each failed probe, up to an hour, starting
+  from its `parked_retry_interval`. New homes get upstream's config defaults
+  (`_config_version` 56, `prompt_caching.cache_ttl` left to `auto`, no
+  `qqbot` toolset) and the `hermes-mobile-app-connector` plugin, which v0.23.6
+  installs and enables by default and which stays idle with no phone paired.
+
+- Client-visible, cron: on v0.23.6 a cron fire that a gate skipped ends with
+  `end_reason: cron_suppressed` instead of `cron_skipped`. Upstream now titles
+  and ends that session itself and the first end wins; the stack still hides
+  it, so the default `session.list` leaves it out as before. A client that
+  matches `cron_skipped` should accept both until every install runs v0.23.6.
+
+- `scripts/sessions.sh` uses Hermes' storage interface on v0.23.3 and later,
+  where `hermes_state.SessionDB` no longer has `import_sessions`, and
+  `SessionDB` on older images. Output is unchanged.
 
 - Client-visible, client gateway: `session/prompt` on a read-only cron
   session answers reason `session_read_only` instead of

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Honor tools.tool_search.always_include when classifying deferrable tools.
 
-Hermes v2026.9+ (still v0.23.2) ignores that list;
+Hermes v2026.9+ (still v0.23.6) ignores that list;
 scripts/test-text-tool-call-recovery.py fails once upstream reads it. MCP tools (toolset mcp-*)
 always defer, so the model must tool_search → tool_describe → tool_call even
 for stack pins (SearXNG, LightRAG, OpenCode). This overlay keeps
@@ -12,7 +12,10 @@ from __future__ import annotations
 
 from overlay_patch import ROOT, edit
 
-TARGET = ROOT / "tools" / "tool_search.py"
+# v0.23.6 moved tools.tool_search to tools.deferral and left a generated shim behind.
+TARGET = ROOT / "tools" / "deferral.py"
+if not TARGET.is_file():
+    TARGET = ROOT / "tools" / "tool_search.py"
 TAG = "[patch-tool-search-always-include]"
 MARKER = "# assistant-stack: honor always_include"
 

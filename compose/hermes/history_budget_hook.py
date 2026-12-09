@@ -20,6 +20,8 @@ from agent.history_budget import (
     empty_report,
     is_positive_int,
     message_row_id,
+    model_config_getter,
+    model_config_patcher,
 )
 
 logger = logging.getLogger(__name__)
@@ -179,8 +181,8 @@ def _store_summary(compressor: Any, text: str, through: Optional[int]) -> None:
     compressor._history_summary_through_row_id = through
     db = getattr(compressor, "_session_db", None)
     sid = getattr(compressor, "_session_id", "")
-    patch = getattr(db, "patch_session_model_config", None)
-    if not sid or not callable(patch):
+    patch = model_config_patcher(db)
+    if not sid or patch is None:
         return
     try:
         patch(sid, {
@@ -256,8 +258,8 @@ def _budget_from_session(session: Any) -> Optional[int]:
 
 
 def _budget_from_db(session_db: Any, session_id: Any) -> Optional[int]:
-    getter = getattr(session_db, "get_session_model_config_value", None)
-    if not session_id or not callable(getter):
+    getter = model_config_getter(session_db)
+    if not session_id or getter is None:
         return None
     try:
         return _positive_or_none(getter(session_id, "history_budget"))
@@ -288,8 +290,8 @@ def _summary_cache_from_compressor(compressor: Any) -> tuple[Optional[str], Opti
         return text, through if isinstance(through, int) and not isinstance(through, bool) else None
     db = getattr(compressor, "_session_db", None)
     sid = getattr(compressor, "_session_id", "")
-    getter = getattr(db, "get_session_model_config_value", None)
-    if not sid or not callable(getter):
+    getter = model_config_getter(db)
+    if not sid or getter is None:
         return None, None
     try:
         cached = getter(sid, "history_summary")

@@ -36,13 +36,20 @@ py_in() { # py_in HOME: python in the image with HOME as the Hermes home
   printf 'docker run --rm -i -u hermes -v %s:/opt/data -w /opt/hermes --entrypoint /opt/hermes/.venv/bin/python %s' \
     "$1" "$HERMES_IMAGE"
 }
+# py_seed HOME: py_in with scripts/lib mounted, so seeding imports through
+# sessions_move._Store on whichever storage API the image has.
+py_seed() {
+  printf 'docker run --rm -i -u hermes -v %s:/opt/data -v %s:/lib-stack:ro -w /opt/hermes --entrypoint /opt/hermes/.venv/bin/python %s' \
+    "$1" "${ROOT}/scripts/lib" "$HERMES_IMAGE"
+}
 
 # Seed both homes. Titles and text carry a marker the output must never show.
-$(py_in "$src") - <<'PY' || fail "seeding the source home"
+$(py_seed "$src") - <<'PY' || fail "seeding the source home"
 import json, sys, time
 sys.path.insert(0, "/opt/hermes")
+sys.path.insert(0, "/lib-stack")
 from pathlib import Path
-from hermes_state import SessionDB
+from sessions_move import _Store
 
 def sess(sid, n, parent=None, archived=0):
     msgs = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"SECRET-TEXT {sid} {i}",
@@ -56,7 +63,7 @@ def sess(sid, n, parent=None, archived=0):
     return s
 
 def seed(path, sessions):
-    db = SessionDB(db_path=Path(path))
+    db = _Store(Path(path))
     res = db.import_sessions(sessions)
     assert res["ok"] and res["imported"] == len(sessions), res
     db.close()
@@ -67,20 +74,27 @@ seed("/opt/data/profiles/coder/state.db", [sess("c-1", 2), sess("c-2", 5)])
 seed("/opt/data/profiles/writer/state.db", [sess("w-1", 1)])
 PY
 
-$(py_in "$dst") - <<'PY' || fail "seeding the target home"
+$(py_seed "$dst") - <<'PY' || fail "seeding the target home"
 import sys, time
 sys.path.insert(0, "/opt/hermes")
+sys.path.insert(0, "/lib-stack")
 from pathlib import Path
 from hermes_state import SessionDB
-from hermes_state_mutation_retirement import retired_session
-db = SessionDB(db_path=Path("/opt/data/state.db"))
-assert db.import_sessions([{"id": "s-deleted", "source": "cli", "started_at": time.time(),
-                            "messages": [{"role": "user", "content": "x"}]}])["ok"]
+from sessions_move import _Store
+path = Path("/opt/data/state.db")
+store = _Store(path)
+assert store.import_sessions([{"id": "s-deleted", "source": "cli", "started_at": time.time(),
+                               "messages": [{"role": "user", "content": "x"}]}])["ok"]
+store.close()
+db = SessionDB(db_path=path)
 db.delete_session("s-deleted")
-assert retired_session(db, "s-deleted"), "delete_session did not fence the id"
+db.close()
+store = _Store(path)
+assert store.taken(["s-deleted"])[2] == {"s-deleted"}, "delete_session did not fence the id"
 # A local chat whose title the source's s-parent also has (CR 0039 R5).
-assert db.import_sessions([{"id": "t-local", "source": "cli", "title": "SECRET-TITLE s-parent",
-                            "started_at": time.time(), "messages": [{"role": "user", "content": "x"}]}])["ok"]
+assert store.import_sessions([{"id": "t-local", "source": "cli", "title": "SECRET-TITLE s-parent",
+                               "started_at": time.time(), "messages": [{"role": "user", "content": "x"}]}])["ok"]
+store.close()
 PY
 
 out="${tmp}/out"
@@ -185,7 +199,7 @@ id_lists "${tmp}/again.jsonl" default "" "s-arch,s-child,s-dup,s-parent" \
   || fail "second import id lists: $(head -1 "${tmp}/again.jsonl")"
 
 # A batch that raises is retried one session at a time, so only the session
-# that raises again is failed. A stub store stands in for SessionDB.
+# that raises again is failed. A stub store stands in for _Store.
 docker run --rm -i -u hermes -v "${ROOT}/scripts/lib:/lib-stack:ro" -w /opt/hermes \
   --entrypoint /opt/hermes/.venv/bin/python "$HERMES_IMAGE" - <<'PY' || fail "batch retry"
 import sqlite3, sys

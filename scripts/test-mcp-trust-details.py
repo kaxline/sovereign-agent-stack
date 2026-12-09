@@ -78,9 +78,14 @@ os.makedirs("/tmp/hermes-home", exist_ok=True)
 os.environ["HERMES_GATEWAY_SESSION"] = "1"
 sys.path.insert(0, "/opt/hermes")
 from tools import approval
-from tools import mcp_tool_handlers as h
-from tools.approval_context import set_current_observability_context, set_current_session_key
-from tools.mcp_tool_scope import _server_key
+try:  # v0.23.6 moved these modules (no shim for the handlers)
+    from tools.mcp import handlers as h
+    from approval.context import set_current_observability_context, set_current_session_key
+    from tools.mcp.scope import _server_key
+except ImportError:
+    from tools import mcp_tool_handlers as h
+    from tools.approval_context import set_current_observability_context, set_current_session_key
+    from tools.mcp_tool_scope import _server_key
 from tui_gateway import server
 from tui_gateway.contracts import registry
 from tui_gateway.contracts.common import PendingApproval

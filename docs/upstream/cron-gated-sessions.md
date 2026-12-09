@@ -23,6 +23,8 @@ Two possible fixes:
 1. Run the monitor, wake and payload gates before `submit` commits the session. This changes where the gates run (the firing process instead of the owner).
 2. When `execute` returns for a fire that never opened the session store, title the session as `_finalize_cron_session` would, hide it (`set_session_hidden`) and end it with a reason such as `cron_skipped`. Deleting it instead would retire its receipt while the firer still polls the admission.
 
+v0.23.6 does most of option 2 upstream: `cron/scheduler_session_cleanup.py` titles and ends such a session with `cron_suppressed`, but does not hide it. What is left to propose is the hide.
+
 The stack runs option 2 as a runtime wrapper of `session_cron.execute`, keyed on whether `_open_cron_session_db` ran during the fire, so a fire whose agent outlived `run_job` (deferred teardown) is never touched.
 
 ## The read-only half (not proposed)

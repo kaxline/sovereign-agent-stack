@@ -5,7 +5,7 @@ Compatibility overlay (not upstream). The Bitwarden broker fills passwords
 itself, so the gateway never holds the value core's exact pass needs. The
 broker returns a digest entry instead (see digest_redaction.py, copied here
 into the agent package). This adds agent.redact.register_vault_redaction_digest,
-which stores normalized entries per _vault_scope() under core's lock and
+which stores normalized entries per vault scope under core's lock and
 per-profile cap, and agent.redact.vault_redaction_base, the per-profile
 fingerprint base the broker builds entries with.
 redact_registered_vault_values runs the digest scrub after core's exact pass,
@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from overlay_patch import ROOT, FileEdit, edit_files, install
+from overlay_patch import ROOT, FileEdit, edit_files, install, one_of
 
 AGENT = ROOT / "agent"
 BOOTSTRAP = Path(os.environ.get("DIGEST_REDACTION_BOOTSTRAP", "/bootstrap"))
@@ -39,7 +39,7 @@ REGISTRY = (
     "def vault_redaction_base() -> int:\n"
     "    \"\"\"The current profile's fingerprint base, created on first use.\"\"\"\n"
     "    with _VAULT_REDACTION_LOCK:\n"
-    "        return _VAULT_REDACTION_BASES.setdefault(_vault_scope(), _digest_redaction.new_base())\n"
+    "        return _VAULT_REDACTION_BASES.setdefault(@SCOPE@(), _digest_redaction.new_base())\n"
     "\n"
     "\n"
     "def register_vault_redaction_digest(entry) -> bool:\n"
@@ -52,7 +52,7 @@ REGISTRY = (
     "    if parsed is None:\n"
     "        return False\n"
     "    with _VAULT_REDACTION_LOCK:\n"
-    "        scope = _vault_scope()\n"
+    "        scope = @SCOPE@()\n"
     "        if parsed[1] != _VAULT_REDACTION_BASES.get(scope):\n"
     "            return False\n"
     "        bucket = _VAULT_REDACTION_DIGESTS.setdefault(scope, {})\n"
@@ -68,12 +68,12 @@ REGISTRY = (
 
 CLEAR_ANCHOR = (
     "    with _VAULT_REDACTION_LOCK:\n"
-    "        _VAULT_REDACTION_VALUES.pop(_vault_scope(), None)\n"
+    "        _VAULT_REDACTION_VALUES.pop(@SCOPE@(), None)\n"
 )
 CLEAR = CLEAR_ANCHOR + (
-    "        _VAULT_REDACTION_DIGESTS.pop(_vault_scope(), None)\n"
-    "        _VAULT_REDACTION_TABLES.pop(_vault_scope(), None)\n"
-    "        _VAULT_REDACTION_BASES.pop(_vault_scope(), None)\n"
+    "        _VAULT_REDACTION_DIGESTS.pop(@SCOPE@(), None)\n"
+    "        _VAULT_REDACTION_TABLES.pop(@SCOPE@(), None)\n"
+    "        _VAULT_REDACTION_BASES.pop(@SCOPE@(), None)\n"
 )
 
 SCRUB_ANCHOR = (
@@ -87,7 +87,7 @@ SCRUB = (
     "        if value in text:\n"
     f"            text = text.replace(value, \"{REDACTION_MARKER}\")\n"
     "    with _VAULT_REDACTION_LOCK:\n"
-    "        scope = _vault_scope()\n"
+    "        scope = @SCOPE@()\n"
     "        table = _VAULT_REDACTION_TABLES.get(scope)\n"
     "        base = _VAULT_REDACTION_BASES.get(scope)\n"
     "    if table and base is not None:\n"
@@ -95,11 +95,20 @@ SCRUB = (
     "    return text\n"
 )
 
+# v0.23.6 scrubs through vault_values() and the REDACTED_VAULT_VALUE constant.
+SCRUB_ANCHOR_V0236 = (
+    "    for value in vault_values(vault_scope()):\n"
+    "        if value in text:\n"
+    "            text = text.replace(value, REDACTED_VAULT_VALUE)\n"
+    "    return text\n"
+)
+SCRUB_V0236 = SCRUB_ANCHOR_V0236[: -len("    return text\n")] + SCRUB[SCRUB.index("    with _VAULT_REDACTION_LOCK:"):]
+
 # Names the inserted code reads from the module that holds the registry.
 NEEDED = (
     "def redact_registered_vault_values(text: str) -> str:\n",
     "def clear_vault_redaction_values() -> None:\n",
-    "def _vault_scope() -> str:\n",
+    "def @SCOPE@() -> str:\n",  # _vault_scope up to v0.23.2, vault_scope from v0.23.6
     "_VAULT_REDACTION_LOCK = threading.Lock()\n",
     "_VAULT_REDACTION_MAX_PER_PROFILE = ",
     REDACTION_MARKER,
@@ -118,13 +127,22 @@ REEXPORT = (
 )
 
 
+def _scoped(text: str, scope: str) -> str:
+    return text.replace("@SCOPE@", scope)
+
+
 def main() -> None:
     install(BOOTSTRAP / "digest_redaction.py", AGENT / "digest_redaction.py", TAG)
     redact = AGENT / "redact.py"
     split = (AGENT / VAULT_MODULE).is_file()
-    files = [FileEdit(AGENT / VAULT_MODULE if split else redact,
-                      [(CLEAR_ANCHOR, CLEAR), (SCRUB_ANCHOR, SCRUB), (REGISTRY_ANCHOR, REGISTRY + REGISTRY_ANCHOR)],
-                      requires=NEEDED)]
+    target = AGENT / VAULT_MODULE if split else redact
+    # v0.23.6 renamed _vault_scope to vault_scope.
+    scope = "vault_scope" if "def vault_scope() -> str:\n" in target.read_text(encoding="utf-8") else "_vault_scope"
+    files = [FileEdit(target,
+                      [(CLEAR_ANCHOR.replace("@SCOPE@", scope), _scoped(CLEAR, scope)),
+                       one_of((SCRUB_ANCHOR, _scoped(SCRUB, scope)), (SCRUB_ANCHOR_V0236, _scoped(SCRUB_V0236, scope))),
+                       (REGISTRY_ANCHOR, _scoped(REGISTRY, scope) + REGISTRY_ANCHOR)],
+                      requires=tuple(_scoped(n, scope) for n in NEEDED))]
     if split:
         files.append(FileEdit(redact, [(REEXPORT_ANCHOR, REEXPORT + REEXPORT_ANCHOR)]))
     # Every anchor in both files is checked before either is written.

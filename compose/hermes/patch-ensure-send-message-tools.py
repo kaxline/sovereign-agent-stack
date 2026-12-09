@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from overlay_patch import ROOT, edit, one_of
 
-TARGET = ROOT / "model_tools.py"
+# v0.23.6 turned model_tools.py into a shim over tools/schemas.py, where the code now lives.
+TARGET = next((p for p in (ROOT / "tools" / "schemas.py", ROOT / "model_tools.py") if p.is_file()),
+              ROOT / "tools" / "schemas.py")
 TAG = "[patch-ensure-send-message-tools]"
 FORCE_MARKER = "# assistant-stack: force-import send_message_tool"
 
@@ -95,11 +97,27 @@ ENSURE_NEW_HOSTED = (
 """
 )
 
+# v0.23.6 filters through tool_context.hosted_tool_refusal (tools.context).
+ENSURE_OLD_CONTEXT = """    except Exception as e:  # pragma: no cover — never break tool loading
+        logger.warning("Tool search assembly skipped: %s", e)
+
+    # A hosted scope runs only its allowlist"""
+
+ENSURE_NEW_CONTEXT = (
+    """    except Exception as e:  # pragma: no cover — never break tool loading
+        logger.warning("Tool search assembly skipped: %s", e)
+
+"""
+    + ENSURE_BLOCK
+    + """    # A hosted scope runs only its allowlist"""
+)
+
 
 def main() -> None:
     # Both edits or neither, so FORCE_MARKER alone says whether the file is patched.
     edit(TARGET, [(FORCE_OLD, FORCE_NEW),
-                  one_of((ENSURE_OLD, ENSURE_NEW), (ENSURE_OLD_HOSTED, ENSURE_NEW_HOSTED))],
+                  one_of((ENSURE_OLD, ENSURE_NEW), (ENSURE_OLD_HOSTED, ENSURE_NEW_HOSTED),
+                          (ENSURE_OLD_CONTEXT, ENSURE_NEW_CONTEXT))],
          FORCE_MARKER, TAG, label=f"{TARGET} (force-import, ensure)")
 
 

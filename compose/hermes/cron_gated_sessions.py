@@ -10,7 +10,9 @@ each gated fire left an untitled, never-ended, empty session in every
 client's list. ``install_cron`` wraps ``gateway.session_cron.execute``: when
 the fire never opened the store and its session has no messages, the session
 is titled like a finished run, hidden from the default ``session.list`` and
-ended with ``end_reason: cron_skipped``. A fire that opened the store is left
+ended with ``end_reason: cron_skipped``. Since v0.23.6 upstream titles and
+ends such a session itself (``end_reason: cron_suppressed``, and the first end
+wins), so there only the hide is the overlay's. A fire that opened the store is left
 to upstream's own finalize, including one whose agent outlived ``run_job``.
 
 R2. ``gateway.errors.cron_session_read_only`` is only raised for admissions
@@ -77,19 +79,37 @@ def skipped_title(job: dict) -> str:
     return f"{base} · {safe_strftime(now(), '%b %d %H:%M')}"
 
 
-def settle_skipped(db: Any, session_id: str, job: dict) -> bool:
-    """Title, hide and end an empty cron session. Returns False when it is not empty."""
-    row = db.get_session(session_id)
-    if row is None or int(row.get("message_count") or 0) > 0:
-        return False
-    if not (row.get("title") or "").strip():
+def settle_skipped(authority: Any, session_id: str, job: dict) -> bool:
+    """Title, hide and end an empty cron session. Returns False when it is not empty.
+
+    v0.23.6's gateway authority holds the storage interface (``persistence``,
+    whose ``sessions`` repository ``_set_cron_session_title`` takes); v0.23.2's
+    holds a ``SessionDB`` as ``db``."""
+    persistence = getattr(authority, "persistence", None)
+    if persistence is not None:
+        store = persistence.sessions
+        record = store.get(session_id)
+        if record is None or int(record.message_count or 0) > 0:
+            return False
+        title = record.title
+    else:
+        store = authority.db
+        row = store.get_session(session_id)
+        if row is None or int(row.get("message_count") or 0) > 0:
+            return False
+        title = row.get("title")
+    if not (title or "").strip():
         try:
             from cron.scheduler import _set_cron_session_title
-            _set_cron_session_title(db, session_id, skipped_title(job))
+            _set_cron_session_title(store, session_id, skipped_title(job))
         except Exception:
             logger.warning("cron %s: could not title skipped session %s", job.get("id"), session_id, exc_info=True)
-    db.set_session_hidden(session_id, True)
-    db.end_session(session_id, SKIPPED_END_REASON)
+    if persistence is not None:
+        store.set_hidden(session_id, True)
+        store.end(session_id, SKIPPED_END_REASON)
+    else:
+        store.set_session_hidden(session_id, True)
+        store.end_session(session_id, SKIPPED_END_REASON)
     return True
 
 
@@ -118,7 +138,7 @@ def wrap_execute(execute: Callable) -> Callable:
             job = None if fire["opened"] else _own_fire(row, policy)
             if job is not None:
                 try:
-                    if await asyncio.to_thread(settle_skipped, authority.db, ref.session_id, job):
+                    if await asyncio.to_thread(settle_skipped, authority, ref.session_id, job):
                         logger.info("cron %s: gated fire, session %s hidden", job.get("id"), ref.session_id)
                 except Exception:
                     logger.warning("cron %s: could not settle skipped session %s",
@@ -138,13 +158,22 @@ def install_cron(module: Any) -> None:
 # --- R2: typed turns in a resumed cron session -------------------------------
 
 def _stored_source(server: Any, params: dict, ids: list[str]) -> str | None:
+    # v0.23.6's _profile_db yields a storage interface handle (sessions.get gives
+    # a record); v0.23.2's a SessionDB (get_session gives a row dict).
     with server._profile_db(params) as db:
         if db is None:
             return None
         for sid in ids:
-            row = db.get_session(sid) if sid else None
-            if row is not None:
-                return (row.get("source") or "").strip().lower()
+            if not sid:
+                continue
+            if hasattr(db, "get_session"):
+                row = db.get_session(sid)
+                source = row.get("source") if row is not None else None
+            else:
+                record = db.sessions.get(sid)
+                source = getattr(record, "source", None) if record is not None else None
+            if source is not None:
+                return str(source).strip().lower()
     return None
 
 

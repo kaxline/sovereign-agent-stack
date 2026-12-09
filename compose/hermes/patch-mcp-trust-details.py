@@ -15,20 +15,33 @@ from __future__ import annotations
 from overlay_patch import BOOTSTRAP, ROOT, FileEdit, edit_files, install
 
 TOOLS = ROOT / "tools"
-HANDLERS = TOOLS / "mcp_tool_handlers.py"
-PROMPT = TOOLS / "approval_prompt.py"
+# v0.23.6 moved tools/mcp_tool_handlers.py to tools/mcp/handlers.py and tools/approval_prompt.py to
+# approval/prompt.py, with no shim; tools/approval_context.py became a shim for approval/context.py.
+HANDLERS = TOOLS / "mcp" / "handlers.py"
+PROMPT = ROOT / "approval" / "prompt.py"
+if not HANDLERS.is_file():
+    HANDLERS = TOOLS / "mcp_tool_handlers.py"
+if not PROMPT.is_file():
+    PROMPT = TOOLS / "approval_prompt.py"
 MARKER = "# assistant-stack: mcp trust details"
 TAG = "[patch-mcp-trust-details]"
 
 ASK_SIG_OLD = '''                  gated: bool = True, args: Optional[dict] = None) -> Optional[str]:
     """Ask the user about one gated and/or costed call; book the charge only on an explicit yes."""
 '''
-ASK_SIG_NEW = f'''                  gated: bool = True, args: Optional[dict] = None) -> Optional[str]:
+
+
+def _ask_sig_new(context_module: str) -> str:
+    return f'''                  gated: bool = True, args: Optional[dict] = None) -> Optional[str]:
     """Ask the user about one gated and/or costed call; book the charge only on an explicit yes."""
-    from tools.approval_context import _approval_tool_call_id  {MARKER}
+    from {context_module} import _approval_tool_call_id  {MARKER}
     from tools.mcp_trust_details import approval_details
     _details = approval_details(server_name, tool_name, args, _approval_tool_call_id.get())
 '''
+
+
+ASK_SIG = (ASK_SIG_OLD, _ask_sig_new("approval.context" if (ROOT / "approval" / "context.py").is_file()
+                                       else "tools.approval_context"))
 
 ASK_OLD = '''        answer = request_elicitation_consent(message, description, surface=f"mcp-trust/{server_name}", title=title,
                                             remember_key=remember_key)
@@ -52,7 +65,7 @@ DATA_NEW = 'notify_cb, {**(details or {}), "command": message, "description": de
 def main() -> None:
     files = [
         FileEdit(PROMPT, [(KW_OLD, KW_NEW), (DATA_OLD, DATA_NEW)], label=PROMPT.name),
-        FileEdit(HANDLERS, [(ASK_SIG_OLD, ASK_SIG_NEW), (ASK_OLD, ASK_NEW)], label=HANDLERS.name),
+        FileEdit(HANDLERS, [ASK_SIG, (ASK_OLD, ASK_NEW)], label=HANDLERS.name),
     ]
     install(BOOTSTRAP / "mcp_trust_details.py", TOOLS / "mcp_trust_details.py", TAG)
     # Both targets are checked before either is written, so a moved anchor leaves Hermes as shipped.
