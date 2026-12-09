@@ -23,6 +23,15 @@ soft_skip in scripts/lib/testkit.sh or testkit.py. --check refuses a test that
 prints a skip line any other way, unless the line ends in a
 `# strict-ok: REASON` comment saying why that skip is fine under --strict.
 
+--fail-fast stops the run at the first failure (or, under --strict, the first
+skip): running tests get SIGTERM, queued ones never start, and both are listed
+as stopped rather than failed. `make check`, which `land` runs, uses it.
+
+A stopped or timed-out test gets SIGTERM, then SIGKILL after STOP_GRACE
+seconds. Shell tests clean up in their EXIT trap; Python tests that import
+scripts/lib/testkit.py run their finally blocks, because it turns SIGTERM
+into SystemExit.
+
 Exit status: 0 when nothing failed, 1 when a test failed (or skipped under
 --strict), 2 for a bad manifest or selection, 130 when interrupted.
 """
@@ -57,6 +66,9 @@ GATE_RE = re.compile(r"hermes_image\.(maybe_run|image_gate|run_driver)|hermes_im
 SOFT_SKIP_RE = re.compile(r"""\b(?:print|echo|printf)\b\s*\(?\s*f?["']skip\b""")
 STRICT_OK_RE = re.compile(r"#\s*strict-ok:\s*\S")
 KEEP_RUNS = 10
+# Seconds between SIGTERM and SIGKILL. Docker tests remove their containers and
+# networks on SIGTERM, which can take a while on a loaded machine.
+STOP_GRACE = 30
 
 
 class ManifestError(Exception):
@@ -193,7 +205,7 @@ def plan(test: Test, env: Env, root: Path, host_only: bool, strict: bool) -> Job
 @dataclass
 class Result:
     job: Job
-    status: str  # PASS, FAIL or SKIP
+    status: str  # PASS, FAIL, SKIP, or STOP (stopped or never started by --fail-fast)
     seconds: float
     log: Path
     reason: str = ""
@@ -215,31 +227,45 @@ def skip_reason(log: Path) -> str:
 
 
 class Runner:
-    def __init__(self, root: Path, logdir: Path, timeout: float, out=sys.stdout):
+    def __init__(self, root: Path, logdir: Path, timeout: float, out=sys.stdout,
+                 fail_fast: bool = False, strict: bool = False):
         self.root = root
+        self.fail_fast = fail_fast
+        self.strict = strict
         self.logdir = logdir
         self.timeout = timeout
         self.out = out
         self.lock = threading.Lock()
         self.running: dict = {}
         self.stopping = threading.Event()
+        # How a test the stop cut short is reported: FAIL for an interrupt, STOP for --fail-fast.
+        self.stop_status = "FAIL"
+        self.stop_reason = "interrupted"
 
     def run(self, job: Job) -> Result:
+        r = self._run(job)
+        # Stopped here, in the worker, before it takes the next job from the queue.
+        if self.fail_fast and (r.status == "FAIL" or (self.strict and r.status == "SKIP")):
+            self.stop("STOP", "stopped by --fail-fast")
+        return r
+
+    def _run(self, job: Job) -> Result:
         log = self.logdir / log_name(job.test.path)
         if job.skip:
             log.write_text(f"SKIP {job.skip} (not started)\n")
             return Result(job, "SKIP", 0.0, log, job.skip)
-        if self.stopping.is_set():
-            log.write_text("not started: the run was interrupted\n")
-            return Result(job, "FAIL", 0.0, log, "not started (interrupted)")
         env = {**os.environ, **job.env}
         start = time.monotonic()
         with log.open("wb") as fh:
-            fh.write(f"$ {' '.join(job.argv)}\n".encode())
-            fh.flush()
-            proc = subprocess.Popen(job.argv, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
-                                    stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+            # Checked and registered under the lock, so stop() sees every test that started.
             with self.lock:
+                if self.stopping.is_set():
+                    fh.write(f"not started: {self.stop_reason}\n".encode())
+                    return Result(job, self.stop_status, 0.0, log, f"not started ({self.stop_reason})")
+                fh.write(f"$ {' '.join(job.argv)}\n".encode())
+                fh.flush()
+                proc = subprocess.Popen(job.argv, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
+                                        stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
                 self.running[proc.pid] = proc
             try:
                 rc = proc.wait(timeout=self.timeout)
@@ -252,24 +278,31 @@ class Runner:
                     self.running.pop(proc.pid, None)
         seconds = time.monotonic() - start
         if self.stopping.is_set() and rc != 0:
-            return Result(job, "FAIL", seconds, log, "interrupted")
+            return Result(job, self.stop_status, seconds, log, self.stop_reason)
         if rc == 0:
             return Result(job, "PASS", seconds, log)
         if rc == SKIP_EXIT:
             return Result(job, "SKIP", seconds, log, skip_reason(log))
         return Result(job, "FAIL", seconds, log, reason or f"exit {rc}")
 
-    def stop(self) -> None:
-        self.stopping.set()
+    def stop(self, status: str = "FAIL", reason: str = "interrupted") -> None:
+        """Stop every running test at once, and start no more."""
         with self.lock:
+            if self.stopping.is_set():
+                return
+            self.stop_status, self.stop_reason = status, reason
+            self.stopping.set()
             procs = list(self.running.values())
-        for proc in procs:
-            stop_group(proc)
+        threads = [threading.Thread(target=stop_group, args=(p,)) for p in procs]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
 
 
 def stop_group(proc: subprocess.Popen) -> None:
     """SIGTERM the test's own process group (its traps clean up), then SIGKILL."""
-    for sig, grace in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+    for sig, grace in ((signal.SIGTERM, STOP_GRACE), (signal.SIGKILL, 5)):
         try:
             os.killpg(proc.pid, sig)
         except ProcessLookupError:
@@ -313,7 +346,7 @@ def load_times(path: Path) -> dict:
 
 def save_times(path: Path, times: dict, results: list) -> None:
     for r in results:
-        if r.status != "SKIP" and r.reason not in ("interrupted", "not started (interrupted)"):
+        if r.status not in ("SKIP", "STOP") and r.reason not in ("interrupted", "not started (interrupted)"):
             times[r.job.test.path] = round(r.seconds, 1)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(times, indent=1, sort_keys=True) + "\n")
@@ -358,9 +391,15 @@ def report(results: list, strict: bool, elapsed: float, tail: int, out) -> int:
         out.write("\nSkipped:\n" + "".join(f"  {r.job.test.path}: {r.reason}\n" for r in skipped))
     if partial:
         out.write("\nRan without their image part:\n" + "".join(f"  {r.job.test.path}\n" for r in partial))
-    passed = len(results) - len(failed) - len(skipped)
+    stopped = [r for r in results if r.status == "STOP"]
+    if stopped:
+        ran = sum(1 for r in stopped if not r.reason.startswith("not started"))
+        out.write(f"\nStopped by --fail-fast: {ran} running, {len(stopped) - ran} not started\n"
+                  + "".join(f"  {r.job.test.path}\n" for r in stopped if not r.reason.startswith("not started")))
+    passed = len(results) - len(failed) - len(skipped) - len(stopped)
     out.write(f"\n{len(results)} tests in {elapsed:.0f}s: {passed} passed, {len(skipped)} skipped, "
-              f"{len(failed)} failed{' (--strict: skips fail)' if strict and skipped else ''}\n")
+              f"{len(failed)} failed{f', {len(stopped)} stopped' if stopped else ''}"
+              f"{' (--strict: skips fail)' if strict and skipped else ''}\n")
     out.flush()
     return 1 if failed or (strict and skipped) else 0
 
@@ -374,6 +413,8 @@ def parse_args(argv: list) -> argparse.Namespace:
     ap.add_argument("-j", "--jobs", type=int, default=max(2, min(8, (os.cpu_count() or 4) // 2)),
                     help="tests to run at once (default: half the CPUs, 2 to 8)")
     ap.add_argument("--host-only", action="store_true", help="never run the image part of image tests")
+    ap.add_argument("--fail-fast", action="store_true",
+                    help="stop at the first failure: stop running tests and start no more")
     ap.add_argument("--strict", action="store_true", help="a skipped test fails the run; image tests need the image")
     ap.add_argument("--timeout", type=float, default=1200, help="seconds before a test is stopped (default 1200)")
     ap.add_argument("--tail", type=int, default=40, help="log lines shown per failure; 0 shows the whole log")
@@ -422,7 +463,7 @@ def main(argv: list | None = None, env: Env | None = None, out=sys.stdout) -> in
               f"{'present' if env.image_present else 'absent'}, macOS with swiftc: {'yes' if env.macos else 'no'}\n")
     out.flush()
 
-    runner = Runner(root, logdir, args.timeout, out)
+    runner = Runner(root, logdir, args.timeout, out, args.fail_fast, args.strict)
     results: list = []
     start = time.monotonic()
     pool = ThreadPoolExecutor(max_workers=max(1, args.jobs))
@@ -432,6 +473,8 @@ def main(argv: list | None = None, env: Env | None = None, out=sys.stdout) -> in
     def finished(f: Future) -> None:
         r = f.result()
         results.append(r)
+        if r.status == "STOP" and r.reason.startswith("not started"):
+            return  # counted in the summary; a line each would bury the failure
         extra = r.reason or r.job.note
         out.write(f"[{len(results):>{width}}/{len(jobs)}] {r.status} {r.seconds:6.1f}s  {r.job.test.path}"
                   f"{'  (' + extra + ')' if extra else ''}\n")

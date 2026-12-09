@@ -39,6 +39,8 @@ REPO = HERE.parent
 PROJECT = f"email-e2e-{secrets.token_hex(4)}"  # one per run; see the docstring
 sys.path.insert(0, str(REPO / "compose" / "mail-drafts-mcp"))
 sys.path.insert(0, str(REPO / "compose" / "mail-mcp"))
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+import testkit  # noqa: E402,F401  SIGTERM raises SystemExit, so the finally in main() removes the compose project
 
 _spec = importlib.util.spec_from_file_location("test_mail_imap", HERE / "test-mail-imap.py")
 tmi = importlib.util.module_from_spec(_spec)

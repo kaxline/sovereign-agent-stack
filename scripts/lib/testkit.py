@@ -13,13 +13,34 @@ has redirected ``sys.stderr`` to capture output, and stdout is flushed first,
 so a log that combines both streams keeps them in order.
 Image drivers run inside the Hermes image without scripts/lib, so they keep
 their own copies.
+
+Importing this module turns SIGTERM into ``SystemExit(143)``, so a test that
+run-tests.py stops (a timeout or --fail-fast) still runs its ``finally`` blocks
+and removes its containers and networks. Python's default SIGTERM action ends
+the process without running them.
 """
 
 from __future__ import annotations
 
 import os
+import signal
 import sys
+import threading
 from typing import Callable, NoReturn
+
+
+def _exit_on_sigterm(signum: int, frame: object) -> NoReturn:
+    raise SystemExit(128 + signum)
+
+
+def exit_on_sigterm() -> None:
+    """Make SIGTERM raise SystemExit, unless the process already handles it."""
+    if threading.current_thread() is threading.main_thread() \
+            and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+        signal.signal(signal.SIGTERM, _exit_on_sigterm)
+
+
+exit_on_sigterm()
 
 
 def _report(line: str) -> None:

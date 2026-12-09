@@ -27,6 +27,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import testkit  # noqa: F401  SIGTERM raises SystemExit, so cleanup() still runs when the runner stops a test
+
 ROOT = Path(__file__).resolve().parents[2]
 BROKER_SRC = ROOT / "compose/bitwarden-broker"
 TEMPLATE = ROOT / "compose/bitwarden-tls/default.conf.template"
