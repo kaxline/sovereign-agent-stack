@@ -57,8 +57,14 @@ TESTS = {
     "scripts/test-image.py": "import os, sys\n# hermes_image." "maybe_run(DRIVER)\n"
                              "open(os.environ['OUT'] + '/image', 'w').write(' '.join(sys.argv[1:]) + '|' "
                              "+ os.environ.get('HERMES_IMAGE_REQUIRED', ''))\n",
-    "imessage/tests/test-slow-a.sh": "#!/bin/sh\nsleep 1\n",
-    "imessage/tests/test-slow-b.sh": "#!/bin/sh\nsleep 1\n",
+    "imessage/tests/test-slow-a.sh": "#!/bin/sh\n. \"$(dirname \"$0\")/peer.sh\"\n",
+    "imessage/tests/test-slow-b.sh": "#!/bin/sh\n. \"$(dirname \"$0\")/peer.sh\"\n",
+    # Not a test: the two slow tests mark that they started, then wait up to
+    # PEER_WAIT seconds for the other and record whether it showed up.
+    "imessage/tests/peer.sh": 'name=$(basename "$0" .sh)\ntouch "$OUT/up-$name"\ni=0\n'
+                              'while [ "$(ls "$OUT" | grep -c "^up-")" -lt 2 ] && [ $i -lt $((${PEER_WAIT:-0} * 10)) ]; do\n'
+                              '  sleep 0.1; i=$((i + 1))\ndone\n'
+                              'if [ "$(ls "$OUT" | grep -c "^up-")" -ge 2 ]; then echo met; else echo alone; fi > "$OUT/$name"\n',
 }
 MANIFEST = HEADER + """\
 scripts/test-pass.sh
@@ -165,7 +171,7 @@ def test_run(tmp: Path) -> None:
     log = (latest / "scripts__test-fail.py.log").read_text()
     checks.expect(log.startswith(f"$ {sys.executable} scripts/test-fail.py\n"), f"the log names the command: {log}")
     times = json.loads((logs / "times.json").read_text())
-    checks.expect(set(times) == set(TESTS) - {"scripts/test-skip.sh"}, f"times for every test that ran: {times}")
+    checks.expect(set(times) == set(TESTS) - {"scripts/test-skip.sh", "imessage/tests/peer.sh"}, f"times for every test that ran: {times}")
 
     reset(root)
     rc, out = run(root, "--log-root", str(logs), "-x", "slow", env=BARE)
@@ -245,10 +251,16 @@ def test_soft_skips(tmp: Path) -> None:
 def test_parallel_and_order(tmp: Path) -> None:
     root = tree(tmp)
     logs = tmp / "logs"
-    start = time.monotonic()
-    rc, out = run(root, "--log-root", str(logs), "-j", "2", "slow")
-    took = time.monotonic() - start
-    checks.expect(rc == 0 and took < 1.9, f"two 1s tests with -j 2 take under 2s: {took:.1f}s")
+    # Each slow test waits for the other to start, so they meet only if they run
+    # at the same time. Wall time would flake on a loaded machine.
+    os.environ["PEER_WAIT"] = "20"
+    try:
+        rc, out = run(root, "--log-root", str(logs), "-j", "2", "slow")
+    finally:
+        del os.environ["PEER_WAIT"]
+    met = [recorded(root, f"test-slow-{x}") for x in "ab"]
+    checks.expect(rc == 0 and met == ["met", "met"], f"two tests with -j 2 run at the same time: {rc} {met}")
+    reset(root)
     (logs / "times.json").write_text(json.dumps({"imessage/tests/test-slow-b.sh": 9, "scripts/test-pass.sh": 1}))
     rc, out = run(root, "--log-root", str(logs), "-j", "1", "slow", "pass")
     order = [line.split()[-1] for line in out.splitlines() if line.startswith("[")]
