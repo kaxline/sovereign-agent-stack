@@ -16,7 +16,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 ALLOWED='
-scripts/lib/sessions_move.py db._read_ctx
 '
 
 # Tracked files only, as they are in the working tree.
