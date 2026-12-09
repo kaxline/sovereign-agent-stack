@@ -41,8 +41,8 @@ grep -qF '0c73b0d727a1d32bb924ab323985fffc9f0944fb' compose/actual-mcp/VENDORED.
 if grep -qF '"file:' compose/actual-mcp/package.json compose/actual-mcp/package-lock.json; then
   fail "compose/actual-mcp has a file: dependency"
 fi
-grep -qF '"@actual-app/api": "26.11.0"' compose/actual-mcp/package.json || fail "@actual-app/api is 26.11.0"
-grep -qF '"@actual-app/core": "26.11.0"' compose/actual-mcp/package.json || fail "@actual-app/core is 26.11.0"
+grep -qF '"@actual-app/api": "26.12.0"' compose/actual-mcp/package.json || fail "@actual-app/api is 26.12.0"
+grep -qF '"@actual-app/core": "26.12.0"' compose/actual-mcp/package.json || fail "@actual-app/core is 26.12.0"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -68,7 +68,7 @@ none = json.load(open(sys.argv[1]))
 cfg = json.load(open(sys.argv[2]))
 errors = []
 ACTUAL = ("actual-server", "actual-mcp-rw", "actual-mcp-ro")
-DIGEST = "sha256:06cf186569cf58d93e12659ff1a517b65b5b0ebee7050a3991d4bd8a1d398da6"
+DIGEST = "sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316"
 
 
 def env_map(service):
@@ -91,7 +91,7 @@ if missing:
 server = services["actual-server"]
 if server.get("profiles") != ["budget-local"]:
     errors.append(f"actual-server profiles are {server.get('profiles')}, want ['budget-local']")
-if server.get("image") != f"actualbudget/actual-server:26.11.0@{DIGEST}":
+if server.get("image") != f"actualbudget/actual-server:26.12.0@{DIGEST}":
     errors.append(f"actual-server image is {server.get('image')}")
 ports = server.get("ports") or []
 if not ports:

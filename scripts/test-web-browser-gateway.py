@@ -125,7 +125,7 @@ TOKENS = {"stack": "a" * 64, "credentials": "c" * 64}
 seen = []
 
 
-async def upstream(ws, path):
+async def upstream(ws, path=""):
     async for raw in ws:
         msg = json.loads(raw)
         seen.append(msg.get("method"))

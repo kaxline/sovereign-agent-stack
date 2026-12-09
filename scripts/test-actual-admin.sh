@@ -7,8 +7,8 @@
 # either image is missing. Removes its containers and network on exit.
 set -eu
 
-SERVER_IMAGE="actualbudget/actual-server:26.11.0"
-MCP_IMAGE="assistant-actual-mcp:local"
+SERVER_IMAGE="actualbudget/actual-server:26.12.0"
+MCP_IMAGE="${MCP_IMAGE:-assistant-actual-mcp:local}"
 
 for img in "$SERVER_IMAGE" "$MCP_IMAGE"; do
   if ! docker image inspect "$img" >/dev/null 2>&1; then

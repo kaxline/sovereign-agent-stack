@@ -397,4 +397,53 @@ out="$(v321)" || fail "v0.3.21 bare: $out"
 case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.21 bare result: $out" ;; esac
 [ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.21 bare up.sh args: $(cat "${stack}/up.args")"
 
+# --- v0.3.22 -------------------------------------------------------------------
+# v0.3.18's docker stub. v0.3.21's pins move, a value of the user's own stays
+# with a notice, and n8n's volume is backed up once.
+new_stack v322
+cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+mkdir -p "${stack}/bin" "${stack}/stub"
+cp "${tmp}/v318/bin/docker" "${stack}/bin/docker"
+echo n8nio/n8n:2.48.7 > "${stack}/stub/n8n.image"
+: > "${stack}/stub/n8n.running"
+: > "${stack}/stub/n8n_storage"
+printf '%s\n' 'COMPOSE_PROFILES=core' 'AUTOMATION_ENABLED=1' 'BITWARDEN_ENABLED=1' 'WEB_BROWSER_ENABLED=1' \
+  'ACTUAL_MCP_ENABLED=1' 'HERMES_BUZZ_ENABLED=1' \
+  'N8N_IMAGE=n8nio/n8n:2.48.7' 'OLLAMA_IMAGE=ollama/ollama:0.40.12' 'VIKUNJA_PROXY_IMAGE=nginx:1.30.7-alpine' \
+  'ACTUAL_SERVER_IMAGE=actualbudget/actual-server:26.11.0@sha256:06cf186569cf58d93e12659ff1a517b65b5b0ebee7050a3991d4bd8a1d398da6' \
+  > "${stack}/.env"
+v322() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --from v0.3.21 --to v0.3.22 --json); }
+
+out="$(v322)" || fail "v0.3.22 hook failed: $out"
+for want in N8N_IMAGE=n8nio/n8n:2.50.8 OLLAMA_IMAGE=ollama/ollama:0.40.12 VIKUNJA_PROXY_IMAGE=nginx:1.30.8-alpine \
+  ACTUAL_SERVER_IMAGE=actualbudget/actual-server:26.12.0@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316; do
+  grep -qx "$want" "${stack}/.env" || fail "v0.3.22 .env lacks ${want}: $(cat "${stack}/.env")"
+done
+grep -Eq 'MCP_SEARXNG_IMAGE|VAULTWARDEN_TLS_IMAGE|BUZZ_CLI_VERSION' "${stack}/.env" && fail "v0.3.22 added an unset pin"
+[ "$(cat "${stack}"/data/backups/n8n-before-2.50.8-*.tar)" = TAR ] || fail "v0.3.22 no n8n backup"
+grep -qx 'stop id-n8n' "${stack}/docker.log" || fail "v0.3.22 n8n not stopped for its backup"
+[ "$(cat "${stack}/up.args")" = "--build bitwarden-broker --build web-browser --build actual-mcp-rw --build actual-mcp-ro" ] \
+  || fail "v0.3.22 up.sh args: $(cat "${stack}/up.args")"
+python3 - "$(printf '%s\n' "$out" | tail -1)" << 'EOF' || fail "v0.3.22 done line: $out"
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["needs_user"] == [], d
+notes = [n["message"] for n in d["notices"]]
+assert len(notes) == 2, d
+assert "OLLAMA_IMAGE=ollama/ollama:0.40.12" in notes[0] and "buzz-cli-install" in notes[1], d
+EOF
+
+# A second run makes no new backup and leaves .env alone.
+cp "${stack}/.env" "${tmp}/env.before"
+rm "${stack}/docker.log"
+out="$(v322)" || fail "v0.3.22 second run failed: $out"
+cmp -s "${stack}/.env" "${tmp}/env.before" || fail "v0.3.22 not idempotent on .env"
+[ "$(find "${stack}/data/backups" -name 'n8n-before-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.22 second n8n backup"
+grep -Eq '^(stop|compose.* run )' "${stack}/docker.log" && fail "v0.3.22 second run touched containers: $(cat "${stack}/docker.log")"
+
+# Nothing enabled: no rebuilds, no backup, no notices.
+: > "${stack}/.env"
+out="$(v322)" || fail "v0.3.22 bare: $out"
+case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.22 bare result: $out" ;; esac
+
 echo "ok upgrade.sh"

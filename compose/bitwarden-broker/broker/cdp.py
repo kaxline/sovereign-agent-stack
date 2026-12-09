@@ -22,7 +22,7 @@ setter ran but the field was empty afterwards (a page handler cleared it, say),
 so the page may hold the value. Nothing from the page, from a
 CDP error, or the value reaches a result, an exception or a log line. The
 websocket code keeps to the asyncio ``websockets.connect`` API that Debian
-bookworm's websockets 10.4 has.
+trixie's websockets 15.0.1 has.
 """
 
 from __future__ import annotations

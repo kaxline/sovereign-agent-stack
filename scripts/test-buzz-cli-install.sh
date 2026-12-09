@@ -84,7 +84,7 @@ EOF
 chmod +x "${bin}"/*
 
 export CURL_LOG="${tmp}/curl.log" GIT_LOG="${tmp}/git.log" CARGO_LOG="${tmp}/cargo.log"
-export STUB_SRC="${tmp}/src" GOOD_REF=desktop-v0.5.20
+export STUB_SRC="${tmp}/src" GOOD_REF=desktop-v0.5.30
 export PATH="${bin}:${PATH}"
 
 # run VAR=VALUE...: runs the install in the stack with the given settings.
