@@ -11,7 +11,7 @@
 # builds it (--target gateway) to run its proxy checks when the full image is
 # not built, and the full image starts from it, so the checks see the same
 # python3, websockets and gateway code.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS gateway
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS gateway
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 python3-websockets \

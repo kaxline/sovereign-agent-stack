@@ -390,7 +390,7 @@ Actual.
 ## Image bumps
 
 The `actual-server` image (`ACTUAL_SERVER_IMAGE`, pinned by digest) and
-`@actual-app/api` in `compose/actual-mcp` are pinned together at 26.11.0. Bump
+`@actual-app/api` in `compose/actual-mcp` are pinned together at 26.12.0. Bump
 them together. A version mismatch, or a renamed tool, breaks the add-on
 without failing any offline test, so re-run a live check after any bump: add a
 transaction from WebUI on a budget with access `write`, ask for the month's

@@ -538,10 +538,10 @@ def check_local(cfg: dict) -> None:
     if "/alive" not in " ".join((vw.get("healthcheck") or {}).get("test") or []):
         checks.fail("vaultwarden healthcheck must GET /alive")
 
-    if tls.get("image") != "nginx:1.30.7-alpine":
+    if tls.get("image") != "nginx:1.30.8-alpine":
         checks.fail(f"vaultwarden-tls image is {tls.get('image')!r}, want the pinned nginx")
-    if "image: ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.7-alpine}" not in (ROOT / "docker-compose.yml").read_text():
-        checks.fail("vaultwarden-tls image must be ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.7-alpine}")
+    if "image: ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.8-alpine}" not in (ROOT / "docker-compose.yml").read_text():
+        checks.fail("vaultwarden-tls image must be ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.8-alpine}")
     want_port = [{"mode": "ingress", "host_ip": "127.0.0.1", "target": 443, "published": "8222", "protocol": "tcp"}]
     if (tls.get("ports") or []) != want_port:
         checks.fail(f"vaultwarden-tls ports are {tls.get('ports')!r}, want only 127.0.0.1:8222:443")

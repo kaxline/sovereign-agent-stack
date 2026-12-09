@@ -7,7 +7,7 @@ include:
     project_directory: .
 
 x-n8n: &service-n8n
-  image: ${N8N_IMAGE:-n8nio/n8n:2.48.7}
+  image: ${N8N_IMAGE:-n8nio/n8n:2.50.8}
   # Allowlist. The root .env stays on the host for Compose interpolation and
   # is not mounted into the container. A mapping, so a service that adds keys
   # merges it with `<<: *n8n-env` instead of replacing it.
@@ -385,7 +385,7 @@ services:
   mcp-searxng:
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}mcp-searxng
-    image: ${MCP_SEARXNG_IMAGE:-isokoliuk/mcp-searxng:2.11.0}
+    image: ${MCP_SEARXNG_IMAGE:-isokoliuk/mcp-searxng:2.13.0}
     restart: unless-stopped
     environment:
       - SEARXNG_URL=${WEB_SEARCH_URL:-http://searxng:8080}
@@ -751,7 +751,7 @@ services:
   vikunja-proxy:
     profiles: ["todo"]
     container_name: ${CONTAINER_PREFIX:-}vikunja-proxy
-    image: ${VIKUNJA_PROXY_IMAGE:-nginx:1.30.7-alpine}
+    image: ${VIKUNJA_PROXY_IMAGE:-nginx:1.30.8-alpine}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${VIKUNJA_PORT:-3456}:8080"
@@ -965,7 +965,7 @@ services:
   actual-server:
     profiles: ["budget-local"]
     container_name: ${CONTAINER_PREFIX:-}actual-server
-    image: ${ACTUAL_SERVER_IMAGE:-actualbudget/actual-server:26.11.0@sha256:06cf186569cf58d93e12659ff1a517b65b5b0ebee7050a3991d4bd8a1d398da6}
+    image: ${ACTUAL_SERVER_IMAGE:-actualbudget/actual-server:26.12.0@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ACTUAL_PORT:-5006}:5006"
@@ -1416,7 +1416,7 @@ services:
   ollama:
     profiles: ["ollama"]
     container_name: ${CONTAINER_PREFIX:-}ollama
-    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.17}
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.21}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${OLLAMA_HOST_PORT:-11434}:11434"
@@ -1433,7 +1433,7 @@ services:
   #   docker compose --profile ollama run --rm ollama-pull
   ollama-pull:
     profiles: ["ollama"]
-    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.17}
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.21}
     container_name: ${CONTAINER_PREFIX:-}ollama-pull
     restart: "no"
     environment:
@@ -2559,7 +2559,7 @@ services:
   vaultwarden-tls:
     profiles: ["vault"]
     container_name: ${CONTAINER_PREFIX:-}vaultwarden-tls
-    image: ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.7-alpine}
+    image: ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.8-alpine}
     restart: unless-stopped
     # The web vault for the user's browser, as https://vaultwarden.localhost:8222.
     ports:

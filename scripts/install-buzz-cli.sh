@@ -18,7 +18,7 @@ log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 
-VERSION="${BUZZ_CLI_VERSION:-$(env_get BUZZ_CLI_VERSION 0.5.20)}"
+VERSION="${BUZZ_CLI_VERSION:-$(env_get BUZZ_CLI_VERSION 0.5.30)}"
 # Git ref for cargo fallback (Desktop tag that ships buzz-cli).
 GIT_REF="${BUZZ_CLI_GIT_REF:-desktop-v${VERSION}}"
 # SHA-256 of each Buzz Desktop .deb, keyed VERSION_ARCH: the digest GitHub
@@ -29,6 +29,7 @@ GIT_REF="${BUZZ_CLI_GIT_REF:-desktop-v${VERSION}}"
 deb_sha256() {
   case "$1" in
     0.5.20_amd64) echo 55c7de42bc196aed69597b01c25b3daf78aa8840f0f33174d7534e87cac71424 ;;
+    0.5.30_amd64) echo 1834e4db989637a800e481d48ea2d0a743d31d62bcb9d0361ca8d253828324d6 ;;
   esac
 }
 

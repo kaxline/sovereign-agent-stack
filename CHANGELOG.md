@@ -29,6 +29,23 @@ the stack under another app.
   docker volume rm assistant_postgres_storage
   ```
 
+### Upgrade steps
+
+- `scripts/upgrade.sh` runs the `upgrades/v0.3.22.sh` hook. `.env` lines
+  override the compose defaults, so the hook moves `N8N_IMAGE`,
+  `OLLAMA_IMAGE`, `MCP_SEARXNG_IMAGE`, `VIKUNJA_PROXY_IMAGE`,
+  `VAULTWARDEN_TLS_IMAGE`, `ACTUAL_SERVER_IMAGE` and `BUZZ_CLI_VERSION` when
+  they still hold v0.3.21's value, and keeps any other value with a notice
+  naming it. n8n migrates its database on first start, forward only: with
+  `AUTOMATION_ENABLED` on and the n8n image about to change, the hook stops
+  `n8n` and writes its `n8n_storage` volume to
+  `data/backups/n8n-before-2.50.8-<date>.tar`, and a failed backup stops the
+  upgrade. It rebuilds `bitwarden-broker` when `BITWARDEN_ENABLED` is on,
+  `web-browser` when `WEB_BROWSER_ENABLED` is on, and `actual-mcp-rw` and
+  `actual-mcp-ro` when `ACTUAL_MCP_ENABLED` is on. With
+  `HERMES_BUZZ_ENABLED` on it prints a notice to run `make buzz-cli-install`;
+  the installed Buzz CLI is not replaced on its own.
+
 ### Changes
 
 - Client-visible, client gateway: `session/prompt` on a read-only cron
@@ -129,6 +146,23 @@ the stack under another app.
   command's, as before. `env.sh set` or `unset` with the wrong number of
   arguments now prints a `bad_input` line (exit 2, as before) instead of only
   the usage text.
+
+- The `web-browser` and `bitwarden-broker` images (and `bitwarden-setup`,
+  which uses the broker's) build on `debian:trixie-slim` instead of
+  `debian:bookworm-slim`, both pinned by digest. The browser's Chromium comes
+  from Debian, and bookworm's had stopped at 150.0.7871.100; trixie's is
+  156.0.8078.129. Python goes from 3.11 to 3.13 and `websockets` from 10.4 to
+  15.0.1 in both images.
+  The browser's CDP gateway now reads the client's path where websockets 15
+  keeps it; with the old lookup it refused every client as `unknown client`.
+- Image pins: n8n 2.48.7 → 2.50.8, Ollama 0.40.17 → 0.40.21, mcp-searxng
+  2.11.0 → 2.13.0, nginx 1.30.7-alpine → 1.30.8-alpine (`vikunja-proxy`,
+  `vaultwarden-tls`), Actual server 26.11.0 → 26.12.0 (by digest) with
+  `@actual-app/api` and `@actual-app/core` 26.12.0 in `actual-mcp`, and
+  `@modelcontextprotocol/sdk` 1.30.0 → 1.32.2 in `actual-mcp`.
+- Bitwarden CLI 2026.11.0 → 2026.11.1 in the broker image. Buzz CLI
+  0.5.20 → 0.5.30 (`BUZZ_CLI_VERSION`), with its `.deb` checksum added to
+  `install-buzz-cli.sh`.
 
 ## v0.3.21 — 2026-12-05
 

@@ -331,7 +331,7 @@ SQL. Vikunja owns its tables, and `agent_rw` cannot write them.
 | `VIKUNJA_MCP_ENABLED` | `0` | `1` registers every stored instance on Hermes (profile `todo-mcp`, which starts nothing). `setup.sh --todo` sets it |
 | `VIKUNJA_MCP_TIMEOUT` / `_CONNECT_TIMEOUT` | `60` / `30` | Hermes MCP timeouts |
 | `VIKUNJA_IMAGE` | `vikunja/vikunja:2.8.0` | MCP needs 2.7.0 or later |
-| `VIKUNJA_PROXY_IMAGE` | `nginx:1.30.7-alpine` | The loopback proxy |
+| `VIKUNJA_PROXY_IMAGE` | `nginx:1.30.8-alpine` | The loopback proxy |
 
 ## Backup
 

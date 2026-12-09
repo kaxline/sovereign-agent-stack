@@ -113,7 +113,9 @@ class Gateway:
     # --- one client --------------------------------------------------------
 
     async def _client(self, ws, path: str = "") -> None:
-        path = urlsplit(getattr(ws, "path", None) or path).path
+        # websockets 14+ keeps the path on ws.request; 10 has ws.path.
+        request = getattr(ws, "request", None)
+        path = urlsplit(getattr(request, "path", None) or getattr(ws, "path", None) or path).path
         name = path[len(PATH_PREFIX):] if path.startswith(PATH_PREFIX) else ""
         role = rules.CLIENTS.get(name)
         if role is None:  # _process_request has already refused; belt and braces

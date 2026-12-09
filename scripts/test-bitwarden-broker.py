@@ -9,7 +9,7 @@ writes for the run's synthetic secrets.
 The CDP fill tests need websockets for the fake DevTools server, so they run
 inside the pinned Hermes image (scripts/lib/hermes_image.py) with scripts/ and
 compose/bitwarden-broker/ mounted read-only, and skip when the image is absent.
-BITWARDEN_TEST_IMAGE runs them in the broker image instead (Python 3.11, websockets 10.4).
+BITWARDEN_TEST_IMAGE runs them in the broker image instead (Python 3.13, websockets 15.0.1).
 The API tests run ``python3 -m broker.server`` as a subprocess; scripts/test-bitwarden-access.py
 reuses their helpers for access requests and release.
 """
@@ -965,7 +965,7 @@ class FakeCdp:
     ran and a page handler emptied the field), write_failed, exception or hang. Before each real reply it sends an event and two decoy replies that
     claim success: one with the right id and another session, and a stale one with an older id.
     Runs in the Hermes image (websockets 15) or, with BITWARDEN_TEST_IMAGE, in the broker image
-    (Debian's websockets 10.4), so it serves HTTP through either process_request signature.
+    (Debian trixie's websockets 15.0.1). It serves HTTP through either process_request signature.
     """
 
     def __init__(self, targets, page="ok"):
