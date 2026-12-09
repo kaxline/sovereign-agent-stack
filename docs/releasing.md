@@ -29,6 +29,13 @@ any that are empty:
 6. **Changes**: short notes. Call out any change to a stable container path
    listed in [extending.md](extending.md#add-or-change-mounts).
 
+Branches add their entries under `## Unreleased` as they land. Git merges
+`CHANGELOG.md` with the union driver (`.gitattributes`), so two branches'
+bullets don't conflict, but a merge can leave one branch's bullets under the
+wrong heading or out of order. `scripts/test-changelog.sh` fails on a bullet
+outside a `###` heading; read the Unreleased section through before tagging
+for the rest.
+
 To find what changed since the last tag:
 
 ```bash
