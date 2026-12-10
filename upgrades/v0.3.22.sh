@@ -102,6 +102,7 @@ notice "Hermes Agent is now v0.23.6 and WebUI 0.52.777. Run the verification blo
 pin N8N_IMAGE n8nio/n8n:2.48.7 n8nio/n8n:2.50.8
 pin OLLAMA_IMAGE ollama/ollama:0.40.17 ollama/ollama:0.40.21
 pin MCP_SEARXNG_IMAGE isokoliuk/mcp-searxng:2.11.0 isokoliuk/mcp-searxng:2.13.0
+pin SEARXNG_IMAGE docker.io/searxng/searxng:2026.10.24-ef0ec03da docker.io/searxng/searxng:2026.12.6-410179429
 pin VIKUNJA_PROXY_IMAGE nginx:1.30.7-alpine nginx:1.30.8-alpine
 pin VAULTWARDEN_TLS_IMAGE nginx:1.30.7-alpine nginx:1.30.8-alpine
 pin ACTUAL_SERVER_IMAGE \

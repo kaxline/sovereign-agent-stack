@@ -46,7 +46,7 @@ the stack under another app.
 
 - `scripts/upgrade.sh` runs the `upgrades/v0.3.22.sh` hook. `.env` lines
   override the compose defaults, so the hook moves `N8N_IMAGE`,
-  `OLLAMA_IMAGE`, `MCP_SEARXNG_IMAGE`, `VIKUNJA_PROXY_IMAGE`,
+  `OLLAMA_IMAGE`, `SEARXNG_IMAGE`, `MCP_SEARXNG_IMAGE`, `VIKUNJA_PROXY_IMAGE`,
   `VAULTWARDEN_TLS_IMAGE`, `ACTUAL_SERVER_IMAGE` and `BUZZ_CLI_VERSION` when
   they still hold v0.3.21's value, and keeps any other value with a notice
   naming it. n8n migrates its database on first start, forward only: with
@@ -78,6 +78,14 @@ the stack under another app.
 
 ### Changes
 
+- A key typed into a skill's secret prompt no longer comes back whole in tool
+  output when the agent's code prints it (Boundary CR 0057, #63). The overlay
+  `patch-skill-key-redaction.py` registers the profile `.env` values of every
+  variable the profile's skills declare for Hermes's exact-value redaction,
+  so this holds right after the prompt and after a restart. Values Hermes
+  judges too short or too common to scrub are left to the shape-based
+  redaction, and a key the code changes before printing it (reversed,
+  encoded) is not caught.
 - Hermes Agent v0.23.6 and WebUI 0.52.777. v0.23.6 moves Feishu/Lark, QQ Bot,
   DingTalk and Weixin from core to plugins and removes the ByteRover and
   RetainDB memory providers. The overlays follow upstream's module moves
@@ -221,6 +229,14 @@ the stack under another app.
   `vaultwarden-tls`), Actual server 26.11.0 → 26.12.0 (by digest) with
   `@actual-app/api` and `@actual-app/core` 26.12.0 in `actual-mcp`, and
   `@modelcontextprotocol/sdk` 1.30.0 → 1.32.2 in `actual-mcp`.
+- SearXNG 2026.10.24 → 2026.12.6. Since 2026.11 its wikipedia, wikidata
+  and openstreetmap engines fail to load without `general.contact_url`
+  (`SEARXNG_CONTACT_URL`), and log errors at every start. `searxng/settings.yml`
+  marks the three `inactive: true`, so SearXNG skips them. They added no
+  regular results here; the loss is the Wikipedia infobox that entity
+  queries got, which mcp-searxng shows to agents. `setup.sh` rewrites
+  `settings.local.yml` from the template; an app that mounts its own
+  settings should set the three inactive too, or set a contact URL.
 - Bitwarden CLI 2026.11.0 → 2026.11.1 in the broker image. Buzz CLI
   0.5.20 → 0.5.30 (`BUZZ_CLI_VERSION`), with its `.deb` checksum added to
   `install-buzz-cli.sh`.
