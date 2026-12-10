@@ -28,7 +28,8 @@ skip): running tests get SIGTERM, queued ones never start, and both are listed
 as stopped rather than failed. `make check`, which `land` runs, uses it.
 
 A stopped or timed-out test gets SIGTERM, then SIGKILL after STOP_GRACE
-seconds. Shell tests clean up in their EXIT trap; Python tests that import
+seconds. Shell tests that source scripts/lib/testkit.sh clean up in their
+EXIT trap, because it turns SIGTERM into `exit 143`; Python tests that import
 scripts/lib/testkit.py run their finally blocks, because it turns SIGTERM
 into SystemExit.
 

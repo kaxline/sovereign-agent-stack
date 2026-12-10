@@ -290,8 +290,10 @@ def test_timeout(tmp: Path) -> None:
 FAIL_FAST_TESTS = {
     "scripts/test-a-fail.sh": "#!/bin/sh\nsleep 0.5\necho broken\nexit 1\n",
     # Both record that their cleanup ran when stopped: the shell one in its EXIT
-    # trap, the Python one in a finally block, through testkit's SIGTERM handler.
-    "scripts/test-b-slow.sh": "#!/bin/sh\ntrap 'echo trap > \"$OUT/slow-sh\"' EXIT\nsleep 30 &\nwait\n",
+    # trap, the Python one in a finally block, each through its testkit's SIGTERM
+    # handler (/bin/sh is dash on Linux, which skips EXIT traps on a signal).
+    "scripts/test-b-slow.sh": f"#!/bin/sh\n. {str(ROOT / 'scripts' / 'lib' / 'testkit.sh')!r}\n"
+                               "trap 'echo trap > \"$OUT/slow-sh\"' EXIT\nsleep 30 &\nwait\n",
     "scripts/test-c-slow.py": f"import os, sys, time\nsys.path.insert(0, {str(ROOT / 'scripts' / 'lib')!r})\n"
                               "import testkit\ntry:\n    time.sleep(30)\nfinally:\n"
                               "    open(os.environ['OUT'] + '/slow-py', 'w').write('finally')\n",
@@ -312,7 +314,7 @@ def test_fail_fast(tmp: Path) -> None:
     checks.expect("--- FAIL scripts/test-a-fail.sh" in out and "--- STOP" not in out and "broken" in out,
                   f"only the real failure prints its log: {out}")
     checks.expect("Stopped by --fail-fast: 2 running, 1 not started" in out, f"the stop is summarised: {out}")
-    checks.expect(recorded(root, "slow-sh") == "trap", "a stopped shell test runs its EXIT trap")
+    checks.expect(recorded(root, "slow-sh") == "trap", "a stopped shell test that sources testkit runs its EXIT trap")
     checks.expect(recorded(root, "slow-py") == "finally", "a stopped Python test that imports testkit runs finally")
     checks.expect(recorded(root, "queued") is None, "a queued test does not start after the failure")
     times = json.loads((logs / "times.json").read_text())
