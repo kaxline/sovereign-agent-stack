@@ -7,14 +7,14 @@
 #   data/hermes.bak-<date>-pre-v0.23.6           Hermes home, hermes stopped
 #   data/backups/n8n-before-2.50.8-<date>.tar    n8n_storage, n8n stopped
 #   <data root>/rag_storage.bak-<date>-pre-v1.5.8  LightRAG storage, lightrag stopped
+#   <TWENTY_DATA_DIR>/backups/twenty-before-v2.71.0-<date>.sql   pg_dump
 # A backup that fails stops the upgrade before anything migrates.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-# shellcheck disable=SC2034  # data-root.sh resolves relative paths against it
 ROOT="$UPGRADE_ROOT"
 # shellcheck source=../scripts/lib/data-root.sh
-source "${UPGRADE_ROOT}/scripts/lib/data-root.sh"
+source "${ROOT}/scripts/lib/data-root.sh"
 cd "$UPGRADE_ROOT"
 
 TODAY="$(date +%F)"
@@ -163,6 +163,40 @@ if enabled AUTOMATION_ENABLED && [[ -n "$PROJECT" ]]; then
     fi
     mv "${out}.partial" "$out"
     echo "backed up n8n's data to ${out}" >&2
+  fi
+fi
+
+# --- Twenty v2.60.3 -> v2.71.0 -------------------------------------------------
+# twenty-server migrates its database on start, forward only. Dump it first,
+# as v0.3.18 did. The read-only role's per-object permissions carry over (the
+# objects v2.66 renamed keep their ids), so no crm-init step.
+pin TWENTY_IMAGE twentycrm/twenty:v2.60.3 twentycrm/twenty:v2.71.0
+
+if enabled TWENTY_LOCAL_ENABLED; then
+  [[ -n "$PROJECT" ]] \
+    || die "the local Twenty instance is on, and backing up its database before v2.71.0 migrates it needs docker compose"
+  tw_new="$(env_get TWENTY_IMAGE twentycrm/twenty:v2.71.0)"
+  tw_dir="$(expand_user_path "$(env_get TWENTY_DATA_DIR ./data/twenty)")"
+  if [[ "$(service_image twenty-server)" == "$tw_new" ]]; then
+    echo "twenty-server already runs ${tw_new}; no dump" >&2
+  elif compgen -G "${tw_dir}/backups/twenty-before-v2.71.0-*.sql" > /dev/null; then
+    echo "a dump from before v2.71.0 is already in ${tw_dir}/backups" >&2
+  else
+    if [[ -z "$(service_ids twenty-db running)" ]]; then
+      echo "starting twenty-db for the dump" >&2
+      compose_with_profile crm up -d --wait twenty-db >&2 \
+        || die "couldn't start twenty-db to dump it before v2.71.0"
+    fi
+    mkdir -p "${tw_dir}/backups"
+    out="${tw_dir}/backups/twenty-before-v2.71.0-${TODAY}.sql"
+    if ! (umask 077 && compose_with_profile crm exec -T twenty-db \
+      pg_dump -U twenty twenty > "${out}.partial") || [[ ! -s "${out}.partial" ]]; then
+      rm -f "${out}.partial"
+      die "pg_dump of twenty-db failed; Twenty would migrate its database with no way back, so the upgrade stops here"
+    fi
+    mv "${out}.partial" "$out"
+    echo "dumped Twenty's database to ${out}" >&2
+    notice "Twenty's database from before v2.71.0 is in ${out}. A restore also needs TWENTY_ENCRYPTION_KEY and TWENTY_DB_PASSWORD from .env; keep them with it."
   fi
 fi
 
