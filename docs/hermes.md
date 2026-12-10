@@ -565,6 +565,14 @@ With the ssh terminal backend (the default) the agent can't reach its own
 profile's `SOUL.md`: asked to show it, the agent quotes the prompt; asked to
 change it, it points you to this file or your client and writes nothing.
 
+It also tells the agent that the session's working directory is the chat's
+project folder, which a client may set to a host path outside `/opt/projects`
+with `session.cwd.set`. The agent checks that folder before searching coding
+roots by name, creates no stand-in folder when it can't find one, and reports
+paths as its tools give them. A folder outside `/opt/projects` is writable
+only when it is also on `HERMES_WRITE_SAFE_ROOT`, for example as a coding root
+in `CODING_EXTRA_ROOTS`.
+
 `/personality` presets are session overlays on top of soul. Fine for a one-off
 mode switch; a poor loop for shaping the baseline, and this lean WebUI (gateway
 mode, no agent source in the UI container) is a weak place to drive them.

@@ -53,6 +53,11 @@ def main() -> int:
           "dev: persona source sentence missing")
     check("write nothing" in hint, "dev: SOUL.md change rule missing")
     check("data/hermes/profiles/<profile>/SOUL.md" in hint, "dev: SOUL.md host path missing")
+    flat = " ".join(hint.split())
+    check("The session's working directory is the chat's project folder" in flat,
+          "dev: working-directory sentence missing (CR 0056 R2)")
+    check("Never create a folder to stand in for a project folder" in flat,
+          "dev: no-stand-in-folder rule missing (CR 0056 R2)")
     mcp = env_of(dev["opencode-mcp"])
     check(not mcp.get("CODING_ROOTS_APP_MANAGED"), "dev: opencode-mcp flag should be empty")
     check(not mcp.get("CODING_PATH_ALIASES"), "dev: opencode-mcp aliases should be empty")

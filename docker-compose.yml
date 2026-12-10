@@ -1812,7 +1812,14 @@ services:
         that no path under /opt/data can reach: /opt/projects (per-project working
         directories, read-write), /opt/voice (writing-voice corpora, read-write),
         /opt/memory (curated long-form notes, read-write), and /opt/skills
-        (repo-shipped skills, read-only). A projects-library slug that is an
+        (repo-shipped skills, read-only). The session's working directory is
+        the chat's project folder: the project folder or this project means
+        that folder. It may be outside /opt/projects, at a host absolute path.
+        Look there first (pwd if the prompt does not name it) before searching
+        coding roots for a project by name. Never create a folder to stand in
+        for a project folder you could not find; say it was not found. When
+        you tell the person a path, give it as the tools report it, without
+        mapping it to /opt/projects. A projects-library slug that is an
         immediate child of /opt/projects maps to /opt/projects/<slug> (for
         example /opt/projects/career). If the name is not an immediate child,
         do not invent /opt/projects/<name> — call coding_list_roots and use
