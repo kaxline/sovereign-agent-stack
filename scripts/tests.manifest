@@ -137,6 +137,7 @@ scripts/test-mcp-parked-retry.sh                image
 scripts/test-mcp-pin-names.sh                   ci
 scripts/test-mcp-trust-details.py               ci image
 scripts/test-skill-key-redaction.py             ci image
+scripts/test-remote-cwd-hint.py                 ci image
 scripts/test-mcp-wake.py                        ci image
 scripts/test-messages-mcp-registration.sh
 scripts/test-messages-webhook-config.py         image

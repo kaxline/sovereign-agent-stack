@@ -1981,6 +1981,8 @@ services:
       - ./compose/hermes/patch-mcp-trust-details.py:/bootstrap/patch-mcp-trust-details.py:ro
       - ./compose/hermes/skill_key_redaction.py:/bootstrap/skill_key_redaction.py:ro
       - ./compose/hermes/patch-skill-key-redaction.py:/bootstrap/patch-skill-key-redaction.py:ro
+      - ./compose/hermes/remote_cwd_hint.py:/bootstrap/remote_cwd_hint.py:ro
+      - ./compose/hermes/patch-remote-cwd-hint.py:/bootstrap/patch-remote-cwd-hint.py:ro
       - ./compose/hermes/05-patch-tool-calling.sh:/etc/cont-init.d/05-patch-tool-calling:ro
       # FS library: immediate /opt/projects children → projects.list / projects.tree.
       - ./compose/hermes/scripts/projects_library.py:/bootstrap/projects_library.py:ro

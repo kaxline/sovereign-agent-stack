@@ -102,6 +102,7 @@ The overlays fall into three classes:
 | `block-native-web-tools` | over | Rewrites hallucinated `web_search` / `web_extract` to the SearXNG MCP tools, or returns a terminal error. | adapter | stays in the adapter | none; `scripts/test-tool-eval-trace.py` logs the rewrite path |
 | `send-message tools` | over | Synthesises a Signal platform config from `SIGNAL_*` with the adapter disabled (`signal_env.py`, shared with cron delivery); registers `send_message` as an agent-callable tool and keeps it in the schema. | adapter | stays in the adapter | `scripts/test-send-message-tool.py` |
 | `cron-scheduler-delivery` | over | (1) Rejects `api_server` cron origins and falls back to home channels. (2) Synthesises Signal config for cron delivery through `signal_env.py`. | adapter | stays in the adapter | `scripts/test-cron-delivery-errors.py` |
+| `remote-cwd-hint` | over | On the ssh terminal backend the prompt's runtime block names the session's folder (`Current working directory: <path>`, the declared session cwd or `TERMINAL_CWD`); a stored prompt is reused only while that line matches, and a warm agent rebuilds its prompt after the session moves to another folder (every backend). Three upstream files (`agent/prompt_builder.py`, `agent/conversation_loop.py`, `agent/turn_context.py`) plus an installed module (Boundary CR 0056 R1). | upstream | [draft](../upstream/remote-cwd-hint.md), not filed | `scripts/test-remote-cwd-hint.py --image` |
 
 ### Search and browser hints
 

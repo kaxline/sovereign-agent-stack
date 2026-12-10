@@ -61,6 +61,13 @@ the stack under another app.
 
 ### Changes
 
+- On the ssh terminal backend the system prompt names the chat's working
+  directory (`Current working directory: <path>`), the folder `session.cwd.set`
+  gave or `terminal.cwd`, instead of telling the model to run `pwd`
+  (Boundary CR 0056 R1, #62). After a chat moves to another folder, its next
+  turn rebuilds the prompt so the line names the new one, on every backend;
+  that turn misses the prompt cache once. Other remote backends (docker,
+  modal) still get no line.
 - A key typed into a skill's secret prompt no longer comes back whole in tool
   output when the agent's code prints it (Boundary CR 0057, #63). The overlay
   `patch-skill-key-redaction.py` registers the profile `.env` values of every
