@@ -5,6 +5,11 @@
 #
 # A failure prints `FAIL <message>` to stderr, as scripts/lib/testkit.py does.
 
+# SIGTERM (run-tests.py stopping a test) becomes `exit 143`, so the test's EXIT
+# trap still cleans up. bash runs EXIT traps on a fatal signal, but dash, which
+# is /bin/sh on Debian and Ubuntu, does not. A test may replace this trap.
+trap 'exit 143' TERM
+
 # fail MESSAGE: report and exit 1.
 fail() {
   printf 'FAIL %s\n' "$1" >&2

@@ -59,6 +59,44 @@ the stack under another app.
   `HERMES_BUZZ_ENABLED` on it prints a notice to run `make buzz-cli-install`;
   the installed Buzz CLI is not replaced on its own.
 
+- LightRAG v1.5.7 -> v1.5.8. Its first start writes
+  `rag_storage/config_storage_anchor.json` and, per workspace,
+  `rag_storage/<workspace>/kv_workspace_config.json` holding the embedding
+  model and dimension the stored vectors were written with. Upstream asks for
+  a backup first, so while `rag_storage` holds files and no anchor, the
+  `upgrades/v0.3.22.sh` hook stops `lightrag-mcp` and `lightrag` and copies
+  `rag_storage` to `rag_storage.bak-<date>-pre-v1.5.8` beside it in the data
+  root; a failed copy stops the upgrade. The Neo4j graph is not copied. The
+  hook moves `LIGHTRAG_IMAGE` when it still holds v1.5.7 and keeps any other
+  value with a notice. Keep the embedding server reachable for that first
+  start: LightRAG embeds a probe to check the stored vectors against the
+  configured model before it records them.
+
+### New `.env` keys
+
+- `LIGHTRAG_WEBUI_PASSWORD` and `LIGHTRAG_TOKEN_SECRET` (profile `rag`).
+  `setup.sh` generates both, so an upgrade through `scripts/install.sh` or
+  `setup.sh` needs no step. Compose passes them to LightRAG as
+  `AUTH_ACCOUNTS=admin:<password>` and `TOKEN_SECRET`. An empty password
+  leaves `AUTH_ACCOUNTS` empty. A password without a token secret stops
+  LightRAG from starting, and `make doctor` reports it.
+- Twenty (`crm` profile) v2.60.3 -> v2.71.0. The `upgrades/v0.3.22.sh` hook
+  moves `TWENTY_IMAGE` when `.env` still holds `twentycrm/twenty:v2.60.3`.
+  `twenty-server` migrates its database on first start and can't go back, so
+  with `TWENTY_LOCAL_ENABLED` on and `twenty-server` not yet on the new image,
+  the hook runs `pg_dump` against `twenty-db` (starting `twenty-db` alone if
+  the stack is stopped) into
+  `<TWENTY_DATA_DIR>/backups/twenty-before-v2.71.0-<date>.sql`, and a failed
+  dump stops the upgrade. A restore also needs `TWENTY_ENCRYPTION_KEY` and
+  `TWENTY_DB_PASSWORD` from the same `.env`. No `crm-init` step: the
+  read-only role's per-object permissions carry over, including on the agent
+  chat objects v2.66 renamed to `inbox*`. Outside `upgrade.sh`, dump the
+  database before setting `TWENTY_IMAGE`, with `twenty-db` running:
+
+  ```bash
+  docker compose --profile crm exec -T twenty-db pg_dump -U twenty twenty > twenty-before-v2.71.0.sql
+  ```
+
 ### Changes
 
 - With `skills.write_approval` on, cron runs, kanban tasks and the api_server
@@ -72,6 +110,18 @@ the stack under another app.
   turn rebuilds the prompt so the line names the new one, on every backend;
   that turn misses the prompt cache once. Other remote backends (docker,
   modal) still get no line.
+- **LightRAG** v1.5.7 -> v1.5.8. The WebUI no longer takes an API key: with
+  `LIGHTRAG_API_KEY` set and no account, it shows only an "Account
+  configuration required" page. It now asks you to sign in as `admin` with
+  `LIGHTRAG_WEBUI_PASSWORD`. The API key still authorizes `X-API-Key` calls,
+  which is how `lightrag-mcp`, n8n, `corpus.sh` and `kb-eval-fixture.sh`
+  reach LightRAG, and `WHITELIST_PATHS=/health,/api/*` keeps the
+  Ollama-compatible `/api/*` routes open as before. Changing the embedding
+  model or dimension of a workspace that already holds vectors now stops
+  LightRAG at startup instead of mixing vector spaces. A failed query answers
+  HTTP 500 instead of a 200 with a failure status. `POST
+  /documents/clear_cache` is gone; nothing in the stack called it. The five
+  read-only `lightrag-mcp` tools work unchanged.
 - A key typed into a skill's secret prompt no longer comes back whole in tool
   output when the agent's code prints it (Boundary CR 0057, #63). The overlay
   `patch-skill-key-redaction.py` registers the profile `.env` values of every
@@ -93,6 +143,13 @@ the stack under another app.
   (`_config_version` 56, `prompt_caching.cache_ttl` left to `auto`, no
   `qqbot` toolset) and the `hermes-mobile-app-connector` plugin, which v0.23.6
   installs and enables by default and which stays idle with no phone paired.
+
+- Twenty v2.71.0. Checked on a throwaway 2.60.3 -> 2.71.0 upgrade and a
+  fresh 2.71.0 install: the read-only role covers all 37 active objects, its
+  tool catalog still lists only the 20 view and navigation-menu writes Twenty
+  refuses, and a record made on 2.60.3 survives. `/mcp?mode=meta` now lists
+  nine tools (new: `get_workspace_schema`, `search_records`) and bare `/mcp`
+  47; the add-on's tool list keeps Hermes on the same seven as before.
 
 - Client-visible, cron: on v0.23.6 a cron fire that a gate skipped ends with
   `end_reason: cron_suppressed` instead of `cron_skipped`. Upstream now titles

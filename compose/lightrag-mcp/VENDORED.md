@@ -13,7 +13,7 @@ files of the installed package in `site-packages` at build time. Upstream `maste
 
 docker-compose.yml builds this directory as the `lightrag-mcp` service (profile `rag`),
 serving streamable HTTP at `http://lightrag-mcp:8000/mcp` and calling LightRAG at
-`lightrag:9621` with `--api-key ${LIGHTRAG_API_KEY}`. LightRAG is `ghcr.io/hkuds/lightrag:v1.5.7`
+`lightrag:9621` with `--api-key ${LIGHTRAG_API_KEY}`. LightRAG is `ghcr.io/hkuds/lightrag:v1.5.8`
 (`docker-compose.yml`). `addons/lightrag/addon.json` registers five of upstream's 17 tools:
 `query_document`, `get_documents`, `get_pipeline_status`, `get_graph_labels`,
 `check_lightrag_health`.

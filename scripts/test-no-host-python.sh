@@ -87,16 +87,18 @@ docker_bin="$(command -v docker)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/root"
+# On merged-/usr systems /bin is /usr/bin, so each name comes up twice. -L as
+# well as -e, since a dangling link (grub-ntldr-img on Ubuntu runners) fails -e.
 for dir in /bin /usr/bin; do
   for tool in "$dir"/*; do
     name="${tool##*/}"
     case "$name" in python|python3|python3.*|node|make) continue ;; esac
-    [[ -e "$tmp/bin/$name" ]] || ln -s "$tool" "$tmp/bin/$name"
+    [[ -e "$tmp/bin/$name" || -L "$tmp/bin/$name" ]] || ln -s "$tool" "$tmp/bin/$name"
   done
 done
 # docker and its credential helpers, wherever they live.
 for tool in "$(dirname "$docker_bin")"/docker* "$(dirname "$docker_bin")"/podman*; do
-  [[ -e "$tool" && ! -e "$tmp/bin/${tool##*/}" ]] && ln -s "$tool" "$tmp/bin/${tool##*/}"
+  [[ -e "$tool" && ! -e "$tmp/bin/${tool##*/}" && ! -L "$tmp/bin/${tool##*/}" ]] && ln -s "$tool" "$tmp/bin/${tool##*/}"
 done
 # Make sure the trimmed PATH really lacks them.
 for name in python3 node make; do
