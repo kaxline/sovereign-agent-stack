@@ -399,10 +399,12 @@ case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.21 bare result
 
 # --- v0.3.22 -------------------------------------------------------------------
 # v0.3.18's docker stub. v0.3.21's pins move, a value of the user's own stays
-# with a notice, and the Hermes home and n8n's volume are backed up once.
+# with a notice, and the Hermes home, n8n's volume and the local Twenty
+# database are backed up once.
 new_stack v322
 cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
 mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes"
+echo twentycrm/twenty:v2.60.3 > "${stack}/stub/twenty-server.image"
 cp "${tmp}/v318/bin/docker" "${stack}/bin/docker"
 echo state > "${stack}/data/hermes/state.txt"
 echo nousresearch/hermes-agent:v0.23.2 > "${stack}/stub/hermes.image"
@@ -411,8 +413,8 @@ echo n8nio/n8n:2.48.7 > "${stack}/stub/n8n.image"
 : > "${stack}/stub/n8n.running"
 : > "${stack}/stub/n8n_storage"
 printf '%s\n' 'COMPOSE_PROFILES=core,client-gateway' 'AUTOMATION_ENABLED=1' 'BITWARDEN_ENABLED=1' \
-  'WEB_BROWSER_ENABLED=1' 'ACTUAL_MCP_ENABLED=1' 'HERMES_BUZZ_ENABLED=1' \
-  'HERMES_AGENT_IMAGE_TAG=v0.23.2' 'HERMES_WEBUI_IMAGE_TAG=0.52.702' \
+  'WEB_BROWSER_ENABLED=1' 'ACTUAL_MCP_ENABLED=1' 'HERMES_BUZZ_ENABLED=1' 'TWENTY_LOCAL_ENABLED=1' \
+  'TWENTY_IMAGE=twentycrm/twenty:v2.60.3' 'HERMES_AGENT_IMAGE_TAG=v0.23.2' 'HERMES_WEBUI_IMAGE_TAG=0.52.702' \
   'N8N_IMAGE=n8nio/n8n:2.48.7' 'OLLAMA_IMAGE=ollama/ollama:0.40.12' 'VIKUNJA_PROXY_IMAGE=nginx:1.30.7-alpine' \
   'ACTUAL_SERVER_IMAGE=actualbudget/actual-server:26.11.0@sha256:06cf186569cf58d93e12659ff1a517b65b5b0ebee7050a3991d4bd8a1d398da6' \
   > "${stack}/.env"
@@ -421,6 +423,7 @@ v322() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --f
 out="$(v322)" || fail "v0.3.22 hook failed: $out"
 for want in HERMES_AGENT_IMAGE_TAG=v0.23.6 HERMES_WEBUI_IMAGE_TAG=0.52.777 \
   N8N_IMAGE=n8nio/n8n:2.50.8 OLLAMA_IMAGE=ollama/ollama:0.40.12 VIKUNJA_PROXY_IMAGE=nginx:1.30.8-alpine \
+  TWENTY_IMAGE=twentycrm/twenty:v2.71.0 \
   ACTUAL_SERVER_IMAGE=actualbudget/actual-server:26.12.0@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316; do
   grep -qx "$want" "${stack}/.env" || fail "v0.3.22 .env lacks ${want}: $(cat "${stack}/.env")"
 done
@@ -429,6 +432,8 @@ grep -Eq 'MCP_SEARXNG_IMAGE|VAULTWARDEN_TLS_IMAGE|BUZZ_CLI_VERSION' "${stack}/.e
 grep -qx 'stop id-n8n' "${stack}/docker.log" || fail "v0.3.22 n8n not stopped for its backup"
 [ "$(cat "${stack}"/data/hermes.bak-*-pre-v0.23.6/state.txt)" = state ] || fail "v0.3.22 no Hermes backup"
 grep -qx 'stop id-hermes' "${stack}/docker.log" || fail "v0.3.22 hermes not stopped for its backup"
+[ "$(cat "${stack}"/data/twenty/backups/twenty-before-v2.71.0-*.sql)" = "-- DUMP" ] || fail "v0.3.22 no Twenty dump"
+grep -q 'up -d --wait twenty-db$' "${stack}/docker.log" || fail "v0.3.22 twenty-db not started for the dump"
 [ "$(cat "${stack}/up.args")" = "--build bitwarden-signin --build client-gateway --build bitwarden-broker --build web-browser --build actual-mcp-rw --build actual-mcp-ro --reload-hermes" ] \
   || fail "v0.3.22 up.sh args: $(cat "${stack}/up.args")"
 python3 - "$(printf '%s\n' "$out" | tail -1)" << 'EOF' || fail "v0.3.22 done line: $out"
@@ -436,9 +441,10 @@ import json, sys
 d = json.loads(sys.argv[1])
 assert d["needs_user"] == [], d
 notes = [n["message"] for n in d["notices"]]
-assert len(notes) == 3, d
+assert len(notes) == 4, d
 assert "v0.23.6" in notes[0] and "OLLAMA_IMAGE=ollama/ollama:0.40.12" in notes[1], d
-assert "buzz-cli-install" in notes[2], d
+assert "twenty-before-v2.71.0-" in notes[2] and "TWENTY_ENCRYPTION_KEY" in notes[2], d
+assert "buzz-cli-install" in notes[3], d
 EOF
 
 # A second run makes no new backup and leaves .env alone.
@@ -449,7 +455,23 @@ out="$(v322)" || fail "v0.3.22 second run failed: $out"
 cmp -s "${stack}/.env" "${tmp}/env.before" || fail "v0.3.22 not idempotent on .env"
 [ "$(find "${stack}/data/backups" -name 'n8n-before-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.22 second n8n backup"
 [ "$(find "${stack}/data" -maxdepth 1 -name 'hermes.bak-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.22 second Hermes backup"
-grep -Eq '^(stop|compose.* run )' "${stack}/docker.log" && fail "v0.3.22 second run touched containers: $(cat "${stack}/docker.log")"
+grep -Eq '^(stop|compose.* (run|exec|up) )' "${stack}/docker.log" && fail "v0.3.22 second run touched containers: $(cat "${stack}/docker.log")"
+
+# A failed dump stops the upgrade before the start and leaves no dump behind.
+rm -f "${stack}"/data/twenty/backups/*.sql "${stack}/up.args"
+set +e
+out="$( (cd "$stack" && PATH="${stack}/bin:${PATH}" DUMP_FAIL=1 bash scripts/upgrade.sh --from v0.3.21 --to v0.3.22 --json 2> /dev/null))"
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "v0.3.22 failed dump exit ${rc}: $out"
+case "$out" in *'pg_dump of twenty-db failed'*) ;; *) fail "v0.3.22 failed dump message: $out" ;; esac
+[ -z "$(find "${stack}/data/twenty/backups" -name 'twenty-*')" ] || fail "v0.3.22 failed dump left a file"
+[ ! -e "${stack}/up.args" ] || fail "v0.3.22 started after a failed dump"
+
+# twenty-server already on the new image: nothing to dump.
+echo twentycrm/twenty:v2.71.0 > "${stack}/stub/twenty-server.image"
+out="$(cd "$stack" && PATH="${stack}/bin:${PATH}" DUMP_FAIL=1 bash scripts/upgrade.sh --from v0.3.21 --to v0.3.22 --json)" \
+  || fail "v0.3.22 on a migrated Twenty: $out"
 
 # Nothing enabled: no rebuilds and no new backup; Hermes reloads and its
 # notice stays, as on every install.

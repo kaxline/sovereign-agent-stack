@@ -59,6 +59,23 @@ the stack under another app.
   `HERMES_BUZZ_ENABLED` on it prints a notice to run `make buzz-cli-install`;
   the installed Buzz CLI is not replaced on its own.
 
+- Twenty (`crm` profile) v2.60.3 -> v2.71.0. The `upgrades/v0.3.22.sh` hook
+  moves `TWENTY_IMAGE` when `.env` still holds `twentycrm/twenty:v2.60.3`.
+  `twenty-server` migrates its database on first start and can't go back, so
+  with `TWENTY_LOCAL_ENABLED` on and `twenty-server` not yet on the new image,
+  the hook runs `pg_dump` against `twenty-db` (starting `twenty-db` alone if
+  the stack is stopped) into
+  `<TWENTY_DATA_DIR>/backups/twenty-before-v2.71.0-<date>.sql`, and a failed
+  dump stops the upgrade. A restore also needs `TWENTY_ENCRYPTION_KEY` and
+  `TWENTY_DB_PASSWORD` from the same `.env`. No `crm-init` step: the
+  read-only role's per-object permissions carry over, including on the agent
+  chat objects v2.66 renamed to `inbox*`. Outside `upgrade.sh`, dump the
+  database before setting `TWENTY_IMAGE`, with `twenty-db` running:
+
+  ```bash
+  docker compose --profile crm exec -T twenty-db pg_dump -U twenty twenty > twenty-before-v2.71.0.sql
+  ```
+
 ### Changes
 
 - Hermes Agent v0.23.6 and WebUI 0.52.777. v0.23.6 moves Feishu/Lark, QQ Bot,
@@ -74,6 +91,13 @@ the stack under another app.
   (`_config_version` 56, `prompt_caching.cache_ttl` left to `auto`, no
   `qqbot` toolset) and the `hermes-mobile-app-connector` plugin, which v0.23.6
   installs and enables by default and which stays idle with no phone paired.
+
+- Twenty v2.71.0. Checked on a throwaway 2.60.3 -> 2.71.0 upgrade and a
+  fresh 2.71.0 install: the read-only role covers all 37 active objects, its
+  tool catalog still lists only the 20 view and navigation-menu writes Twenty
+  refuses, and a record made on 2.60.3 survives. `/mcp?mode=meta` now lists
+  nine tools (new: `get_workspace_schema`, `search_records`) and bare `/mcp`
+  47; the add-on's tool list keeps Hermes on the same seven as before.
 
 - Client-visible, cron: on v0.23.6 a cron fire that a gate skipped ends with
   `end_reason: cron_suppressed` instead of `cron_skipped`. Upstream now titles
