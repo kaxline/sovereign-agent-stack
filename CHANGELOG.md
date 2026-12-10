@@ -61,6 +61,14 @@ the stack under another app.
 
 ### Changes
 
+- A key typed into a skill's secret prompt no longer comes back whole in tool
+  output when the agent's code prints it (Boundary CR 0057, #63). The overlay
+  `patch-skill-key-redaction.py` registers the profile `.env` values of every
+  variable the profile's skills declare for Hermes's exact-value redaction,
+  so this holds right after the prompt and after a restart. Values Hermes
+  judges too short or too common to scrub are left to the shape-based
+  redaction, and a key the code changes before printing it (reversed,
+  encoded) is not caught.
 - Hermes Agent v0.23.6 and WebUI 0.52.777. v0.23.6 moves Feishu/Lark, QQ Bot,
   DingTalk and Weixin from core to plugins and removes the ByteRover and
   RetainDB memory providers. The overlays follow upstream's module moves
