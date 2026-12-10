@@ -417,6 +417,8 @@ upsert_env .env WEBUI_TITLE "'${WEBUI_TITLE}'"
 set_env_if_placeholder .env NEO4J_PASSWORD "$(rand_secret)"
 set_env_if_placeholder .env OPENCODE_SERVER_PASSWORD "$(rand_secret)"
 set_env_if_placeholder .env LIGHTRAG_API_KEY "lr_$(rand_hex 16)"
+set_env_if_placeholder .env LIGHTRAG_WEBUI_PASSWORD "$(rand_hex 16)"
+set_env_if_placeholder .env LIGHTRAG_TOKEN_SECRET "$(rand_hex 32)"
 set_env_if_placeholder .env N8N_ENCRYPTION_KEY "$(rand_hex 16)"
 set_env_if_placeholder .env N8N_USER_MANAGEMENT_JWT_SECRET "$(rand_hex 16)"
 # Hermes dashboard basic auth, mandatory since agent 0.20.0. The dashboard binds

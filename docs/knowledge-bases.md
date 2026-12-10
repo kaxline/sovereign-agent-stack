@@ -72,12 +72,12 @@ There is no cross-corpus query. n8n’s LightRAG scan/query workflows always hit
 
 ## Chat
 
-- **LightRAG WebUI** (`http://localhost:9621/webui/`): queries only the hot corpus.
+- **LightRAG WebUI** (`http://localhost:9621/webui/`): queries only the hot corpus. Sign in as `admin` with `LIGHTRAG_WEBUI_PASSWORD` from `.env`.
 - **Hermes**: with `LIGHTRAG_MCP_ENABLED=1`, ask it to use LightRAG (e.g. “Use LightRAG to summarize my knowledge base” for catalog, or “what does the KB say about X?” for content). Prefer LightRAG before web search (`query_document` for content, `get_documents` for catalog / empty); if the KB is empty, say so rather than inventing. For a quick external fact use one MCP `searxng_web_search` (not parallel variants); for deep research use `gptr`, not a spray of SearXNG calls — see [Hermes routing](hermes.md#optional-internal-integrations) and [SearXNG](searxng.md#agent-routing-hermes--webui).
 
 ## Embedding dimension
 
-`EMBEDDING_DIM` in `.env` must match the embedding model **and** the dim recorded for that corpus in the registry. Changing dim against an existing store silently corrupts vectors. `corpus use` and `make doctor` refuse or warn on mismatch.
+`EMBEDDING_DIM` in `.env` must match the embedding model **and** the dim recorded for that corpus in the registry. `corpus use` and `make doctor` refuse or warn on mismatch. LightRAG also records each workspace's embedding model and dimension in `rag_storage/<slug>/kv_workspace_config.json` on its first start with that workspace, and refuses to start when they change against stored vectors. To start a corpus over with another model, create a new corpus rather than editing `.env`.
 
 ## Destroy
 

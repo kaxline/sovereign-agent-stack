@@ -59,8 +59,42 @@ the stack under another app.
   `HERMES_BUZZ_ENABLED` on it prints a notice to run `make buzz-cli-install`;
   the installed Buzz CLI is not replaced on its own.
 
+- LightRAG v1.5.7 -> v1.5.8. Its first start writes
+  `rag_storage/config_storage_anchor.json` and, per workspace,
+  `rag_storage/<workspace>/kv_workspace_config.json` holding the embedding
+  model and dimension the stored vectors were written with. Upstream asks for
+  a backup first, so while `rag_storage` holds files and no anchor, the
+  `upgrades/v0.3.22.sh` hook stops `lightrag-mcp` and `lightrag` and copies
+  `rag_storage` to `rag_storage.bak-<date>-pre-v1.5.8` beside it in the data
+  root; a failed copy stops the upgrade. The Neo4j graph is not copied. The
+  hook moves `LIGHTRAG_IMAGE` when it still holds v1.5.7 and keeps any other
+  value with a notice. Keep the embedding server reachable for that first
+  start: LightRAG embeds a probe to check the stored vectors against the
+  configured model before it records them.
+
+### New `.env` keys
+
+- `LIGHTRAG_WEBUI_PASSWORD` and `LIGHTRAG_TOKEN_SECRET` (profile `rag`).
+  `setup.sh` generates both, so an upgrade through `scripts/install.sh` or
+  `setup.sh` needs no step. Compose passes them to LightRAG as
+  `AUTH_ACCOUNTS=admin:<password>` and `TOKEN_SECRET`. An empty password
+  leaves `AUTH_ACCOUNTS` empty. A password without a token secret stops
+  LightRAG from starting, and `make doctor` reports it.
+
 ### Changes
 
+- **LightRAG** v1.5.7 -> v1.5.8. The WebUI no longer takes an API key: with
+  `LIGHTRAG_API_KEY` set and no account, it shows only an "Account
+  configuration required" page. It now asks you to sign in as `admin` with
+  `LIGHTRAG_WEBUI_PASSWORD`. The API key still authorizes `X-API-Key` calls,
+  which is how `lightrag-mcp`, n8n, `corpus.sh` and `kb-eval-fixture.sh`
+  reach LightRAG, and `WHITELIST_PATHS=/health,/api/*` keeps the
+  Ollama-compatible `/api/*` routes open as before. Changing the embedding
+  model or dimension of a workspace that already holds vectors now stops
+  LightRAG at startup instead of mixing vector spaces. A failed query answers
+  HTTP 500 instead of a 200 with a failure status. `POST
+  /documents/clear_cache` is gone; nothing in the stack called it. The five
+  read-only `lightrag-mcp` tools work unchanged.
 - Hermes Agent v0.23.6 and WebUI 0.52.777. v0.23.6 moves Feishu/Lark, QQ Bot,
   DingTalk and Weixin from core to plugins and removes the ByteRover and
   RetainDB memory providers. The overlays follow upstream's module moves

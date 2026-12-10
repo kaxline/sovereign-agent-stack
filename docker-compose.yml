@@ -165,7 +165,7 @@ services:
     container_name: ${CONTAINER_PREFIX:-}lightrag
     # Published image, unpatched. LIGHTRAG_BASE_IMAGE is the old name, kept so
     # an existing .env still pins the same tag.
-    image: ${LIGHTRAG_IMAGE:-${LIGHTRAG_BASE_IMAGE:-ghcr.io/hkuds/lightrag:v1.5.7}}
+    image: ${LIGHTRAG_IMAGE:-${LIGHTRAG_BASE_IMAGE:-ghcr.io/hkuds/lightrag:v1.5.8}}
     ports:
       - "127.0.0.1:${PORT:-9621}:9621"
     # Allowlist of what LightRAG reads. Optional storage backends stay unset
@@ -201,6 +201,10 @@ services:
       - NEO4J_PASSWORD=${NEO4J_PASSWORD:-}
       - LIGHTRAG_API_KEY=${LIGHTRAG_API_KEY:-}
       - "WHITELIST_PATHS=${WHITELIST_PATHS:-/health,/api/*}"
+      # WebUI sign-in. Since v1.5.8 the WebUI takes no API key and shows only a
+      # setup page until an account exists. Empty password: no account.
+      - "AUTH_ACCOUNTS=${LIGHTRAG_WEBUI_PASSWORD:+admin:${LIGHTRAG_WEBUI_PASSWORD}}"
+      - TOKEN_SECRET=${LIGHTRAG_TOKEN_SECRET:-}
     volumes:
       - ${ASSISTANT_DATA_ROOT:-./data}/rag_storage:/app/data/rag_storage   # graph/vector/kv persistence
       - ${ASSISTANT_DATA_ROOT:-./data}/inputs:/app/data/inputs             # drop files here to bulk-ingest

@@ -6,10 +6,15 @@
 # Backups this hook makes, each skipped when it already exists:
 #   data/hermes.bak-<date>-pre-v0.23.6           Hermes home, hermes stopped
 #   data/backups/n8n-before-2.50.8-<date>.tar    n8n_storage, n8n stopped
+#   <data root>/rag_storage.bak-<date>-pre-v1.5.8  LightRAG storage, lightrag stopped
 # A backup that fails stops the upgrade before anything migrates.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck disable=SC2034  # data-root.sh resolves relative paths against it
+ROOT="$UPGRADE_ROOT"
+# shellcheck source=../scripts/lib/data-root.sh
+source "${UPGRADE_ROOT}/scripts/lib/data-root.sh"
 cd "$UPGRADE_ROOT"
 
 TODAY="$(date +%F)"
@@ -93,6 +98,33 @@ if has_compose_profile client-gateway; then
   rebuild client-gateway
 fi
 notice "Hermes Agent is now v0.23.6 and WebUI 0.52.777. Run the verification block in docs/hermes-webui.md: the tool filters and skills.external_dirs are what silently regress."
+
+# --- LightRAG v1.5.8 --------------------------------------------------------------
+# The first v1.5.8 start writes rag_storage/config_storage_anchor.json and each
+# workspace's embedding baselines, and upstream asks for a backup first. No
+# anchor means v1.5.8 hasn't run on this storage yet.
+rag="$(resolve_data_root_path)/rag_storage"
+if [[ -d "$rag" && ! -e "${rag}/config_storage_anchor.json" ]] \
+  && [[ -n "$(find "$rag" -mindepth 2 -type f -print -quit 2> /dev/null)" ]] \
+  && ! compgen -G "${rag}.bak-*-pre-v1.5.8" > /dev/null; then
+  if [[ -n "$PROJECT" ]]; then
+    for s in lightrag-mcp lightrag; do stop_service "$s"; done
+  fi
+  bak="${rag}.bak-${TODAY}-pre-v1.5.8"
+  rm -rf "${bak}.partial"
+  if ! cp -Rp "$rag" "${bak}.partial"; then
+    rm -rf "${bak}.partial"
+    die "couldn't copy ${rag} to ${bak}. Make that copy yourself, then run the upgrade again."
+  fi
+  mv "${bak}.partial" "$bak"
+  echo "backed up ${rag} to ${bak}" >&2
+fi
+pin LIGHTRAG_IMAGE ghcr.io/hkuds/lightrag:v1.5.7 ghcr.io/hkuds/lightrag:v1.5.8
+# v1.5.8 shows its WebUI only to accounts once LIGHTRAG_API_KEY is set.
+# setup.sh, which runs before this hook, generated LIGHTRAG_WEBUI_PASSWORD.
+if has_compose_profile rag; then
+  notice "LightRAG is now v1.5.8. Its WebUI asks you to sign in: user admin, password LIGHTRAG_WEBUI_PASSWORD from .env."
+fi
 
 # --- image pins ------------------------------------------------------------------
 pin N8N_IMAGE n8nio/n8n:2.48.7 n8nio/n8n:2.50.8

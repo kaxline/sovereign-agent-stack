@@ -54,6 +54,12 @@ SECRET_KEYS = {
     "N8N_USER_MANAGEMENT_JWT_SECRET": {"n8n", "n8n-import"},
     "NEO4J_PASSWORD": {"lightrag", "n8n-import"},
     "LIGHTRAG_API_KEY": {"lightrag", "n8n-import"},
+    # LightRAG WebUI sign-in: compose passes them as AUTH_ACCOUNTS and
+    # TOKEN_SECRET.
+    "LIGHTRAG_WEBUI_PASSWORD": set(),
+    "LIGHTRAG_TOKEN_SECRET": set(),
+    "AUTH_ACCOUNTS": {"lightrag"},
+    "TOKEN_SECRET": {"lightrag"},
     "OPENCODE_SERVER_PASSWORD": {"opencode", "opencode-mcp"},
     "HERMES_DASHBOARD_PASSWORD": set(),
     "HERMES_DASHBOARD_AUTH_SECRET": set(),
@@ -119,7 +125,7 @@ ACTUAL_BOOTSTRAPS = {"hermes-api-bootstrap", "hermes-browser-bootstrap"}
 
 # Keys that must still be present after the allowlist, so a drop is caught.
 REQUIRED = {
-    "lightrag": {"NEO4J_PASSWORD", "LIGHTRAG_API_KEY"},
+    "lightrag": {"NEO4J_PASSWORD", "LIGHTRAG_API_KEY", "AUTH_ACCOUNTS", "TOKEN_SECRET"},
     "n8n": {"N8N_ENCRYPTION_KEY", "N8N_USER_MANAGEMENT_JWT_SECRET"},
     "n8n-import": {
         "N8N_ENCRYPTION_KEY",

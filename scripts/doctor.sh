@@ -458,6 +458,21 @@ if has_profile rag || has_profile neo4j; then
       ok "${key} is set"
     fi
   done
+  # LightRAG v1.5.8+ shows its WebUI only to accounts, and refuses to start
+  # with an account but no token secret.
+  if has_profile rag; then
+    _webui_pw="$(env_get LIGHTRAG_WEBUI_PASSWORD)"
+    _token="$(env_get LIGHTRAG_TOKEN_SECRET)"
+    if [[ -z "$_webui_pw" ]]; then
+      warn "LIGHTRAG_WEBUI_PASSWORD is empty, so the LightRAG WebUI shows only a setup page — run ./scripts/setup.sh"
+    elif [[ -z "$_token" ]]; then
+      bad "LIGHTRAG_WEBUI_PASSWORD is set without LIGHTRAG_TOKEN_SECRET, and LightRAG won't start — run ./scripts/setup.sh"
+    elif env_placeholder "$_webui_pw" || env_placeholder "$_token"; then
+      warn "LIGHTRAG_WEBUI_PASSWORD or LIGHTRAG_TOKEN_SECRET is still the .env.example placeholder — run ./scripts/setup.sh"
+    else
+      ok "LightRAG WebUI sign-in is set (user admin)"
+    fi
+  fi
   # Silent unless neo4j is running and unhealthy. An auth failure means the
   # volume kept the password it was created with.
   if docker info >/dev/null 2>&1; then
