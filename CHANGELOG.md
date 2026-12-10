@@ -61,6 +61,10 @@ the stack under another app.
 
 ### Changes
 
+- With `skills.write_approval` on, cron runs, kanban tasks and the api_server
+  and webhook platforms no longer get `skill_manage`, since nobody there can
+  approve a staged skill write (Boundary CR 0055 R3). `skills_list` and
+  `skill_view` stay; interactive chats keep `skill_manage`.
 - On the ssh terminal backend the system prompt names the chat's working
   directory (`Current working directory: <path>`), the folder `session.cwd.set`
   gave or `terminal.cwd`, instead of telling the model to run `pwd`

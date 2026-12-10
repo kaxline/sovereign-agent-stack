@@ -45,6 +45,7 @@
 05 patch-mcp-trust-details.py           # MCP trust-gate approvals carry redacted arguments and the tool call id
 05 patch-skill-key-redaction.py         # scrub a skill's keys from tool output by exact value (Boundary CR 0057)
 05 patch-remote-cwd-hint.py             # ssh backend prompt names the session's folder; rebuild on a move (Boundary CR 0056 R1)
+05 patch-skill-write-surface.py         # no skill_manage where nobody can review a staged write (Boundary CR 0055 R3)
 07 patch-projects-library.py            # /opt/projects children are discoverable Projects
 10 patch-mcp-wake.py                    # wake parked MCP servers on request; per-server parked probe interval
 12 patch-kanban-guards.py               # refuse unbuildable kanban workspaces at filing; give up on final errors
