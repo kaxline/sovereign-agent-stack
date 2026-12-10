@@ -414,6 +414,7 @@ printf '%s\n' 'COMPOSE_PROFILES=core,client-gateway' 'AUTOMATION_ENABLED=1' 'BIT
   'WEB_BROWSER_ENABLED=1' 'ACTUAL_MCP_ENABLED=1' 'HERMES_BUZZ_ENABLED=1' \
   'HERMES_AGENT_IMAGE_TAG=v0.23.2' 'HERMES_WEBUI_IMAGE_TAG=0.52.702' \
   'N8N_IMAGE=n8nio/n8n:2.48.7' 'OLLAMA_IMAGE=ollama/ollama:0.40.12' 'VIKUNJA_PROXY_IMAGE=nginx:1.30.7-alpine' \
+  'SEARXNG_IMAGE=docker.io/searxng/searxng:2026.10.24-ef0ec03da' \
   'ACTUAL_SERVER_IMAGE=actualbudget/actual-server:26.11.0@sha256:06cf186569cf58d93e12659ff1a517b65b5b0ebee7050a3991d4bd8a1d398da6' \
   > "${stack}/.env"
 v322() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --from v0.3.21 --to v0.3.22 --json); }
@@ -421,6 +422,7 @@ v322() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --f
 out="$(v322)" || fail "v0.3.22 hook failed: $out"
 for want in HERMES_AGENT_IMAGE_TAG=v0.23.6 HERMES_WEBUI_IMAGE_TAG=0.52.777 \
   N8N_IMAGE=n8nio/n8n:2.50.8 OLLAMA_IMAGE=ollama/ollama:0.40.12 VIKUNJA_PROXY_IMAGE=nginx:1.30.8-alpine \
+  SEARXNG_IMAGE=docker.io/searxng/searxng:2026.12.6-410179429 \
   ACTUAL_SERVER_IMAGE=actualbudget/actual-server:26.12.0@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316; do
   grep -qx "$want" "${stack}/.env" || fail "v0.3.22 .env lacks ${want}: $(cat "${stack}/.env")"
 done
