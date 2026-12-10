@@ -1904,6 +1904,24 @@ refused("share.listen with an unknown level", ac_share(listen={"ro": "ro-share",
 refused("share.listen naming a service that is not there", ac_share(listen={"ro": "ro-share", "rw": "nope"}),
         "share.listen.rw must be a key of services")
 check("share.listen is optional", am.validate(ac_share(listen=None)) == [])
+check("actual: listen_setting is host_ports", am.listen_setting(ACTUAL_M) == "host_ports",
+      str(am.listen_setting(ACTUAL_M)))
+check("listen_setting is None without share.listen", am.listen_setting(ac_share(listen=None)) is None)
+ungated = copy.deepcopy(ACTUAL_M)
+ungated["services"]["rw-share"].pop("when")
+refused("share.listen with an ungated service", ungated, "share.listen services must all be gated on one flag")
+split = copy.deepcopy(ACTUAL_M)
+split["services"]["rw-share"]["when"] = {"gate": "ACTUAL_OTHER_ENABLED"}
+refused("share.listen services on two gate flags", split, "share.listen services must all be gated on one flag")
+nosetting = copy.deepcopy(ACTUAL_M)
+nosetting["settings"].pop("host_ports")
+refused("share.listen gate flag no setting owns", nosetting,
+        "share.listen services' gate flag must be the flag of a bool setting")
+notbool = copy.deepcopy(ACTUAL_M)
+notbool["settings"]["host_ports"]["type"] = "string"
+notbool["settings"]["host_ports"].pop("default", None)
+refused("share.listen gate flag owned by a setting that isn't bool", notbool,
+        "share.listen services' gate flag must be the flag of a bool setting")
 
 # --- mcp.instances.headers ------------------------------------------------------
 HDR_SETTINGS ={"url": {"type": "url"}, "username": {"type": "string"},

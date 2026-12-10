@@ -1909,6 +1909,11 @@ sys.exit(0 if (hp == {"ro": {"port": 5007, "tokenFile": store + "/share/ro.token
                       "rw": {"port": 5008, "tokenFile": store + "/share/rw.token"}}
                and "hostPorts" not in a["twenty"] and "hostPorts" not in a["gptr"]) else 1)' "$out" "$AC_STORE" || r=1
 check "list --json gives Actual's hostPorts and none for add-ons without share.listen" "$r"
+r=0; python3 -c 'import json,sys
+a = {x["shortId"]: x for x in json.load(open(sys.argv[1]))}
+sys.exit(0 if a["actual"]["share"]["listenSetting"] == "host_ports"
+         and "listenSetting" not in a["twenty"]["share"] else 1)' "$out" || r=1
+check "list --json names Actual's listenSetting (CR 0053)" "$r"
 if grep -q synthetic- "$out" "$err"; then bad "list --json never prints a token"; else ok "list --json never prints a token"; fi
 set_actual_env 0
 addon_json list --json

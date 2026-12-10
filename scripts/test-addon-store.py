@@ -738,7 +738,8 @@ ACTUAL = json.loads((ROOT / "addons" / "actual" / "addon.json").read_text())
 HP_FIG = {"services": {"actual-mcp-ro-share": {"ports": {3000: ("127.0.0.1", 5107)}},
                        "actual-mcp-rw-share": {"ports": {}}}}
 with tempfile.TemporaryDirectory() as tmp:
-    on = st.listing(ACTUAL, Path(tmp), {"ACTUAL_HOST_PORTS_ENABLED": "1"}, HP_FIG)["hostPorts"]
+    on_listing = st.listing(ACTUAL, Path(tmp), {"ACTUAL_HOST_PORTS_ENABLED": "1"}, HP_FIG)
+    on = on_listing["hostPorts"]
     actual_dir = Path(tmp).resolve() / "addons" / "actual"
     check("hostPorts gives each level's published port and absolute token path",
           on["ro"] == {"port": 5107, "tokenFile": str(actual_dir / "share" / "ro.token")}, str(on))
@@ -751,6 +752,12 @@ with tempfile.TemporaryDirectory() as tmp:
     nofig = st.listing(ACTUAL, Path(tmp), {"ACTUAL_HOST_PORTS_ENABLED": "1"})["hostPorts"]
     check("hostPorts ports are null without compose figures", nofig["ro"]["port"] is None and nofig["rw"]["port"] is None)
     check("hostPorts reads no token file", not (actual_dir / "share").exists())
+    check("listing's share gives listenSetting for an add-on with share.listen",
+          on_listing["share"]["listenSetting"] == "host_ports", str(on_listing["share"]))
+    check("listing's share is the manifest's block plus listenSetting",
+          {k: v for k, v in on_listing["share"].items() if k != "listenSetting"} == ACTUAL["share"])
+    check("listing's share has no listenSetting without share.listen",
+          "listenSetting" not in st.listing(TWENTY, Path(tmp), {}).get("share", {}))
     check("hostPorts key is absent for an add-on without share.listen", "hostPorts" not in st.listing(TWENTY, Path(tmp), {})
           and "hostPorts" not in st.listing(FIXTURE, Path(tmp), {}))
 

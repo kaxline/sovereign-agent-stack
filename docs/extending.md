@@ -923,7 +923,9 @@ Dependencies aren't built, so `hermes` is never rebuilt this way.
 from the manifest) when the manifest has a non-empty one. `hostPorts` is
 `{"ro": {"port", "tokenFile"}, "rw": {...}}`, each level's published port
 (`null` when unpublished) and the absolute path of its token file, or `null`
-while a listen service's gate flag is off. `web` is null
+while a listen service's gate flag is off. For such an add-on `share` also carries
+`listenSetting`, the bool setting that turns the listeners on (`host_ports` for
+Actual): `configure` it to `true` and `enable` the add-on before the first share. `web` is null
 without a `web` field in the manifest, else `{"service", "path", "url"}`.
 `url` is `http://localhost:<port><path>`, with the host port compose
 publishes for that service (from `docker compose config`, so `.env` port

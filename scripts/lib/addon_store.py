@@ -786,6 +786,7 @@ def listing(manifest: dict, data_root: Path, environ, figures=None) -> dict:
     if share is not None:
         out["share"] = share
         if isinstance(share.get("listen"), dict):
+            out["share"] = {**share, "listenSetting": am.listen_setting(manifest)}
             out["hostPorts"] = host_ports_view(manifest, data_root, environ, figures)
     for slug in slugs(d):
         vals = instance_values(d, slug)

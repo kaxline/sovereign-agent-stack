@@ -570,7 +570,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
     if "share" in manifest:
         errors.extend(_validate_share(manifest["share"],
                                       mcp_entries(manifest) if isinstance(mcp, (dict, list)) else [],
-                                      repo, manifest.get("services")))
+                                      repo, manifest.get("services"), manifest.get("settings")))
 
     return errors
 
@@ -589,7 +589,7 @@ def share_auth_secrets(entries: list) -> dict | None:
     return None
 
 
-def _validate_share(share, entries: list, repo, services=None) -> list[str]:
+def _validate_share(share, entries: list, repo, services=None, settings=None) -> list[str]:
     """`share` (CR 0044 R1): whether and how a provider's gateway may share one
     instance with a Circle. {levels, forward, memberKeys?, handout?}.
 
@@ -606,7 +606,9 @@ def _validate_share(share, entries: list, repo, services=None) -> list[str]:
     {header, scheme, tokens: {LEVEL: path}}, one token file per level under
     the add-on's data folder, keyed by the values of share.levels. share.listen
     ({LEVEL: key of services}) names the service whose published host port
-    serves each level."""
+    serves each level. Every listen service is gated on one flag that a bool
+    setting owns (CR 0053): that setting turns the listeners on, and
+    listen_setting() names it."""
     if not isinstance(share, dict):
         return ["share must be an object {levels, forward, memberKeys, handout}"]
     errors: list[str] = []
@@ -622,7 +624,7 @@ def _validate_share(share, entries: list, repo, services=None) -> list[str]:
     elif secrets is None:
         err("share needs an mcp entry with instances.auth or a share.auth: each level names its credential")
     if "listen" in share:
-        errors.extend(_validate_share_listen(share["listen"], services))
+        errors.extend(_validate_share_listen(share["listen"], services, settings))
     levels = share.get("levels")
     if not (isinstance(levels, dict) and levels):
         err("share.levels must map read (and optionally write) to an mcp.instances.auth.secret key")
@@ -686,7 +688,7 @@ def _validate_share_auth(auth, levels) -> list[str]:
     return errors
 
 
-def _validate_share_listen(listen, services) -> list[str]:
+def _validate_share_listen(listen, services, settings) -> list[str]:
     if not (isinstance(listen, dict) and listen):
         return ["share.listen must map ro and rw to a key of services"]
     errors: list[str] = []
@@ -695,7 +697,41 @@ def _validate_share_listen(listen, services) -> list[str]:
     for level, key in sorted(listen.items()):
         if not (isinstance(key, str) and isinstance(services, dict) and key in services):
             errors.append(f"share.listen.{level} must be a key of services")
+    if errors:
+        return errors
+    gates = {_service_gate(services[key]) for key in listen.values()}
+    if None in gates or len(gates) != 1:
+        return ["share.listen services must all be gated on one flag (when.gate), "
+                "so one setting turns the listeners on"]
+    if _listen_setting(settings, gates.pop()) is None:
+        errors.append("share.listen services' gate flag must be the flag of a bool setting, "
+                      "the setting that turns the listeners on")
     return errors
+
+
+def _service_gate(spec):
+    when = spec.get("when") if isinstance(spec, dict) else None
+    gate = when.get("gate") if isinstance(when, dict) else None
+    return gate if isinstance(gate, str) else None
+
+
+def _listen_setting(settings, flag) -> str | None:
+    """The bool setting whose flag is FLAG, or None."""
+    for name, spec in sorted((settings or {}).items() if isinstance(settings, dict) else []):
+        if isinstance(spec, dict) and spec.get("type") == "bool" and spec.get("flag") == flag:
+            return name
+    return None
+
+
+def listen_setting(manifest: dict) -> str | None:
+    """The add-on setting that turns its share listeners on (CR 0053): the
+    bool setting owning the flag every share.listen service is gated on.
+    None when the share block is invalid or has no listen."""
+    share = share_block(manifest)
+    listen = share.get("listen") if share else None
+    if not listen:
+        return None
+    return _listen_setting(manifest.get("settings"), _service_gate(manifest["services"][next(iter(listen.values()))]))
 
 
 def _validate_share_forward(forward) -> list[str]:
@@ -741,7 +777,7 @@ def share_block(manifest: dict) -> dict | None:
     if not isinstance(share, dict):
         return None
     if _validate_share(share, mcp_entries(manifest) if isinstance(manifest.get("mcp"), (dict, list)) else [],
-                       None, manifest.get("services")):
+                       None, manifest.get("services"), manifest.get("settings")):
         return None
     return share
 
@@ -2292,8 +2328,7 @@ def _listener_on(manifest, listen, level, environ) -> bool:
     key = (listen or {}).get(level)
     if key is None:
         return True
-    when = manifest["services"][key].get("when")
-    gate = when.get("gate") if isinstance(when, dict) else None
+    gate = _service_gate(manifest["services"][key])
     return not gate or truthy(environ.get(gate))
 
 
