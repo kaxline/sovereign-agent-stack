@@ -183,9 +183,12 @@ curl -sf http://localhost:8787/api/health/agent | grep -o '"gateway_chat".*' | h
 # The browser profile exists, with the looser turn cap and its own gateway
 docker compose exec hermes hermes -p browser config get agent.max_turns   # 60
 
-# Must list exactly: searxng "2 selected", lightrag "5 selected".
-# An extra unfiltered `lightrag-mcp` row showing "all" means the inherited
-# duplicate survived and the read-only allowlist no longer bounds anything.
+# Must include searxng "2 selected" and lightrag "5 selected". Enabled
+# add-ons add their own rows (mail, gptr, budget-*, todos-* and others).
+# "all" is expected only for todos-* (Vikunja's token scopes bound it) and
+# for a `boundary` row, which Boundary registers. An extra `lightrag-mcp` row
+# showing "all" means the inherited duplicate survived and the read-only
+# allowlist no longer bounds anything.
 docker compose exec hermes hermes -p browser mcp list
 
 # The browser gateway is listening in-network — and is NOT published to the host
