@@ -32,6 +32,9 @@ search:
 #   bing on full-sentence queries)
 # Off by default and left off: fireball (Cloudflare JS challenge) and yahoo
 # (drops TLS handshakes from Python clients).
+# Inactive (not loaded at all): wikipedia, wikidata, openstreetmap. Since
+# 2026.11 they need general.contact_url (SEARXNG_CONTACT_URL) and fail to load
+# without it; `disabled` alone still loads them and logs errors at start.
 engines:
   - name: duckduckgo
     disabled: true
@@ -47,6 +50,12 @@ engines:
     disabled: false
   - name: naver
     disabled: false
+  - name: wikipedia
+    inactive: true
+  - name: wikidata
+    inactive: true
+  - name: openstreetmap
+    inactive: true
 
 # When running with: docker compose --profile searxng-prod up -d
 # server:

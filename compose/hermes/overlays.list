@@ -43,6 +43,7 @@
 05 patch-control-socket-tmp.py          # gateway control socket on /tmp, not virtiofs data/hermes
 05 patch-mirror-exclude.py              # profiles.create mirror_exclude: keys a mirrored .env leaves out
 05 patch-mcp-trust-details.py           # MCP trust-gate approvals carry redacted arguments and the tool call id
+05 patch-skill-key-redaction.py         # scrub a skill's keys from tool output by exact value (Boundary CR 0057)
 07 patch-projects-library.py            # /opt/projects children are discoverable Projects
 10 patch-mcp-wake.py                    # wake parked MCP servers on request; per-server parked probe interval
 12 patch-kanban-guards.py               # refuse unbuildable kanban workspaces at filing; give up on final errors
