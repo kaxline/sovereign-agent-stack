@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# v0.3.23: OpenCode 2.5.1. CHANGELOG.md "v0.3.23" has the detail.
+# v0.3.23: OpenCode 2.5.1, Hermes Agent v1.0.0 / WebUI 0.52.786. CHANGELOG.md
+# "v0.3.23" has the detail.
 #
 # Backups this hook makes, each skipped when it already exists:
 #   data/backups/opencode-before-2.5.1-<date>.tar   opencode_data, opencode stopped
+#   data/hermes.bak-<date>-pre-v1.0.0               Hermes home, hermes stopped
 # A backup that fails stops the upgrade before anything migrates.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -42,6 +44,55 @@ stop_service() {
   docker stop $ids > /dev/null || die "couldn't stop $1 for its backup"
   echo "stopped $1 for its backup" >&2
 }
+
+# pin KEY OLD NEW: a .env line still holding v0.3.22's value moves to NEW. A
+# value of the user's own stays, with a notice.
+pin() {
+  local cur
+  cur="$(env_get "$1")"
+  if [[ "$cur" == "$2" ]]; then
+    upsert_env .env "$1" "$3"
+    echo "${1}: ${2} -> ${3} in .env" >&2
+  elif [[ -n "$cur" && "$cur" != "$3" ]]; then
+    notice "${1}=${cur} in .env is kept; this release ships ${3}."
+  fi
+}
+
+# --- Hermes Agent v1.0.0, WebUI 0.52.786 ------------------------------------------
+# Upstream documents no rollback from v1.0.0 to v0.23.6, so the copy of the
+# Hermes home is the rollback. An unset tag meant v0.23.6 before this release
+# and means v1.0.0 now.
+agent="$(env_get HERMES_AGENT_IMAGE_TAG)"
+if [[ -z "$agent" || "$agent" == v0.23.6 ]]; then
+  if [[ -d data/hermes ]] && ! compgen -G "data/hermes.bak-*-pre-v1.0.0" > /dev/null; then
+    if [[ -n "$PROJECT" ]]; then
+      for s in hermes-webui hermes; do stop_service "$s"; done
+    fi
+    bak="data/hermes.bak-${TODAY}-pre-v1.0.0"
+    rm -rf "${bak}.partial"
+    if ! cp -Rp data/hermes "${bak}.partial"; then
+      rm -rf "${bak}.partial"
+      die "couldn't copy data/hermes to ${bak}. Make that copy yourself (sudo cp -Rp data/hermes ${bak} when some files belong to root), then run the upgrade again."
+    fi
+    mv "${bak}.partial" "$bak"
+    echo "backed up data/hermes to ${bak}" >&2
+  fi
+fi
+pin HERMES_AGENT_IMAGE_TAG v0.23.6 v1.0.0
+pin HERMES_WEBUI_IMAGE_TAG 0.52.777 0.52.786
+
+# The bootstraps write the new dashboard.sessions and delegation.max_iterations
+# pins, so both run again whatever the tag. bitwarden-signin and client-gateway
+# are built FROM the agent image; client-gateway only where COMPOSE_PROFILES
+# lists it.
+reload_hermes
+if enabled BITWARDEN_ENABLED; then
+  rebuild bitwarden-signin
+fi
+if has_compose_profile client-gateway; then
+  rebuild client-gateway
+fi
+notice "Hermes Agent is now v1.0.0 and WebUI 0.52.786. Hermes now asks before every tool on a trust: untrusted MCP server, reads included, and refuses gh pr merge, gh api writes, gh release and pushes to main from cron jobs and Kanban workers. Run the verification block in docs/hermes-webui.md."
 
 # --- OpenCode 1.19.6 -> 2.5.1 ----------------------------------------------------
 # On its first start 2.x clears the event table in opencode.db and rewrites

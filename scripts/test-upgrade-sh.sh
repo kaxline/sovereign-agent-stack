@@ -609,5 +609,46 @@ out="$(v323)" || fail "v0.3.23 bare: $out"
 case "$(cat "${stack}/up.args")" in *opencode* | *gptr*) fail "v0.3.23 bare up.sh args: $(cat "${stack}/up.args")" ;; esac
 case "$out" in *OpenCode*) fail "v0.3.23 bare notices: $out" ;; esac
 compgen -G "${stack}/data/backups/opencode-before-*" > /dev/null && fail "v0.3.23 bare made a backup"
+case "$(cat "${stack}/up.args")" in *--reload-hermes) ;; *) fail "v0.3.23 bare: no Hermes reload: $(cat "${stack}/up.args")" ;; esac
+
+# Hermes v1.0.0: the home is backed up once with hermes stopped while the pin
+# is v0.23.6 or unset, v0.3.22's pins move, a pin of the user's own stays with
+# a notice, and bitwarden-signin and client-gateway are rebuilt.
+v323_docker="${stack}/bin/docker"
+new_stack v323h
+cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes"
+cp "$v323_docker" "${stack}/bin/docker"
+echo state > "${stack}/data/hermes/state.txt"
+echo nousresearch/hermes-agent:v0.23.6 > "${stack}/stub/hermes.image"
+: > "${stack}/stub/hermes.running"
+echo ghcr.io/nesquena/hermes-webui:0.52.777 > "${stack}/stub/hermes-webui.image"
+: > "${stack}/stub/hermes-webui.running"
+printf '%s\n' 'COMPOSE_PROFILES=core,client-gateway' 'BITWARDEN_ENABLED=1' \
+  'HERMES_AGENT_IMAGE_TAG=v0.23.6' 'HERMES_WEBUI_IMAGE_TAG=0.52.777' > "${stack}/.env"
+out="$(v323)" || fail "v0.3.23 Hermes: $out"
+grep -qx HERMES_AGENT_IMAGE_TAG=v1.0.0 "${stack}/.env" || fail "v0.3.23 agent pin: $(cat "${stack}/.env")"
+grep -qx HERMES_WEBUI_IMAGE_TAG=0.52.786 "${stack}/.env" || fail "v0.3.23 WebUI pin: $(cat "${stack}/.env")"
+[ "$(cat "${stack}"/data/hermes.bak-*-pre-v1.0.0/state.txt)" = state ] || fail "v0.3.23 no Hermes backup"
+grep -qx 'stop id-hermes' "${stack}/docker.log" || fail "v0.3.23 hermes not stopped for its backup"
+grep -qx 'stop id-hermes-webui' "${stack}/docker.log" || fail "v0.3.23 hermes-webui not stopped for its backup"
+[ "$(cat "${stack}/up.args")" = "--build bitwarden-signin --build client-gateway --reload-hermes" ] \
+  || fail "v0.3.23 Hermes up.sh args: $(cat "${stack}/up.args")"
+case "$out" in *'v1.0.0'*'trust: untrusted'*) ;; *) fail "v0.3.23 Hermes notice: $out" ;; esac
+
+# A second run (pin now v1.0.0) makes no new backup and stops nothing.
+rm -f "${stack}/docker.log"
+: > "${stack}/stub/hermes.running"
+out="$(v323)" || fail "v0.3.23 Hermes second run: $out"
+[ "$(find "${stack}/data" -maxdepth 1 -name 'hermes.bak-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.23 second Hermes backup"
+grep -q '^stop' "${stack}/docker.log" && fail "v0.3.23 second run stopped: $(cat "${stack}/docker.log")"
+
+# A tag of the user's own is kept, with a notice, and gets no backup.
+rm -rf "${stack}"/data/hermes.bak-*
+printf '%s\n' 'HERMES_AGENT_IMAGE_TAG=v0.23.5' > "${stack}/.env"
+out="$(v323)" || fail "v0.3.23 own Hermes tag: $out"
+grep -qx HERMES_AGENT_IMAGE_TAG=v0.23.5 "${stack}/.env" || fail "v0.3.23 changed an own tag"
+case "$out" in *'HERMES_AGENT_IMAGE_TAG=v0.23.5 in .env is kept'*) ;; *) fail "v0.3.23 own tag notice: $out" ;; esac
+compgen -G "${stack}/data/hermes.bak-*" > /dev/null && fail "v0.3.23 backed up under an own tag"
 
 echo "ok upgrade.sh"
