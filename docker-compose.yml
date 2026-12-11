@@ -2044,10 +2044,6 @@ services:
       - ./compose/hermes/gateway-compat-proxy.py:/bootstrap/gateway-compat-proxy.py:ro
       - ./compose/hermes/s6/gateway-compat-proxy:/etc/s6-overlay/s6-rc.d/gateway-compat-proxy:ro
       - ./compose/hermes/s6/user-contents/gateway-compat-proxy:/etc/s6-overlay/s6-rc.d/user/contents.d/gateway-compat-proxy:ro
-      # UID/GID remap without usermod's home-tree chown, which fails on the
-      # virtiofs bind and aborts the image's 01-hermes-setup on a fresh
-      # container. See the script header.
-      - ./compose/hermes/005-remap-hermes-uid.sh:/etc/cont-init.d/005-remap-hermes-uid:ro
       - ./compose/hermes/007-profile-ownership.sh:/etc/cont-init.d/007-profile-ownership:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -48,7 +48,7 @@ The overlays fall into three classes:
   stack. The overlay stays as the Hermes implementation until a neutral client API replaces it.
 - **adapter**: Hermes-specific behaviour or plumbing that stays in `compose/hermes/`.
 
-`block-native-web-tools`, `005-remap-hermes-uid` and `11-warmup-uv-cache` have no re-test command.
+`block-native-web-tools` and `11-warmup-uv-cache` have no re-test command.
 
 ### Client-facing APIs
 
@@ -123,7 +123,6 @@ The overlays fall into three classes:
 | `control-socket-tmp` | over | Binds each gateway's control socket under `/tmp` (`HERMES_CONTROL_SOCKET_IN_TMP=1`) with a pointer file in `$HERMES_HOME`. | upstream | not drafted | `scripts/test-hermes-topology.py` |
 | `gateway-compat-proxy` | over | Keeps ports 8643/8644 answering under the multiplexed gateway by forwarding to `/p/<profile>/`; bridges SSE and WebSocket. | adapter | stays in the adapter | `scripts/test-gateway-multiplex.py` |
 | `019-pin-profile-gateways` | over | Chooses standalone or multiplex topology; writes `gateway.standalone: true` and `sessions.auto_prune: false` where unset. | adapter | stays in the adapter | `scripts/test-hermes-topology.py`, `scripts/test-gateway-multiplex.py` |
-| `005-remap-hermes-uid` | over | Remaps the `hermes` user to `HERMES_UID`/`HERMES_GID` before the image's `01-hermes-setup`, so `usermod` does not chown `/opt/data`. | adapter | stays in the adapter | none (`docker compose up` on a fresh container; failure shows as exit 12 in 01-hermes-setup) |
 | `007-profile-ownership` | over | Removes orphaned sockets under `profiles/` and chowns the few files not owned by hermes, so the image's `chown -R` walk is skipped. | adapter | stays in the adapter | `scripts/test-profile-ownership.sh` |
 | `09-install-worker-key` | under | Installs the SSH key for the `hermes-worker` terminal backend and seeds `known_hosts`. | adapter | stays in the adapter | `scripts/test-terminal-backend-compose.py` |
 | `11-warmup-uv-cache` | under | Makes the shared `UV_CACHE_DIR` volume writable by the hermes user. | adapter | stays in the adapter | none |

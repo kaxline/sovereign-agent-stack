@@ -6,6 +6,18 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
+## Unreleased
+
+### Breaking
+
+- `compose/hermes/005-remap-hermes-uid.sh` is gone, along with its
+  cont-init mount on `hermes`. It remapped the `hermes` user before the
+  image's `01-hermes-setup` because `usermod -u` chowned the `/opt/data`
+  bind, which fails on Docker Desktop's virtiofs (exit 12) on a freshly
+  created container. Hermes v1.0.0's setup no longer chowns `/opt/data`
+  there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
+  boot on a new `hermes` container again; move to v1.0.0.
+
 ## v0.3.23 — 2026-12-11
 
 ### Breaking

@@ -4,7 +4,7 @@
 # hermes user owns. That path is not under /opt/data.
 #
 # The owner comes from the hermes user, not HERMES_UID: the image's stage2
-# hook and cont-init 005 have already remapped hermes to HERMES_UID, and a
+# hook has already remapped hermes to HERMES_UID, and a
 # script without with-contenv sees no environment at all (CR 0021).
 set -eu
 
