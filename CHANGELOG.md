@@ -6,7 +6,7 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
-## Unreleased
+## v0.3.23 — 2026-12-11
 
 ### Breaking
 
@@ -42,7 +42,43 @@ the stack under another app.
   pushes still run. Nothing in the stack runs these; a cron job of your own
   that does now ends with a refusal.
 
-### Changed
+### Upgrade steps
+
+- A `mail-triage` or `messages-triage` job made before this release still
+  uses `monitor_url` and keeps failing. The `upgrades/v0.3.23.sh` hook finds
+  such a job in the default profile's `data/hermes/cron/jobs.json` (reading
+  only its name, `monitor_url` and `monitor_script`) and reports it as
+  `needs_user` (`mail-triage-monitor-script` or
+  `messages-triage-monitor-script`). Run `make mail-triage-cron` or
+  `make messages-triage-cron` again with your `SCHEDULE` and `DELIVER` to
+  replace it; `make mail-triage-cron-show` shows `monitor_script` once it is
+  current.
+- `scripts/upgrade.sh` runs the `upgrades/v0.3.23.sh` hook. On its first
+  start OpenCode 2 clears the event table in `opencode.db` and rewrites every
+  session as a 2.x row, in the background and forward only. With OpenCode
+  on (`OPENCODE_MCP_ENABLED`, or `coding` in `COMPOSE_PROFILES`), an
+  `opencode_data` volume present and the `opencode` container made from a
+  1.x image, the hook stops `opencode-mcp` and `opencode` and writes the
+  volume to `data/backups/opencode-before-2.5.1-<date>.tar`; a failed backup,
+  or a `docker compose config` that fails, stops the upgrade. It then
+  rebuilds `opencode`, `opencode-mcp` when `OPENCODE_MCP_ENABLED` is on, and
+  `gptr-mcp` when `GPTR_MCP_ENABLED` is on. A custom
+  `OPENCODE_SERVER_USERNAME` gets a notice when the hook removes it. `GET /api/experimental/migration/v1` on the
+  OpenCode port shows the conversion's progress. Outside `upgrade.sh`, stop
+  `opencode`, make the same backup, run `scripts/setup.sh` for the `gptr`
+  entry, then `docker compose build opencode opencode-mcp gptr-mcp` and
+  `make up`.
+- The same hook moves `HERMES_AGENT_IMAGE_TAG` from v0.23.6 (or unset) to
+  v1.0.0 and `HERMES_WEBUI_IMAGE_TAG` from 0.52.777 to 0.52.786; a tag of
+  your own stays, with a notice. Before that, with the tag at v0.23.6 or
+  unset, it stops `hermes-webui` and `hermes` and copies `data/hermes` to
+  `data/hermes.bak-<date>-pre-v1.0.0`. Upstream documents no way back from
+  v1.0.0, so that copy is the rollback. It then reloads Hermes and rebuilds
+  `bitwarden-signin` (with `BITWARDEN_ENABLED`) and `client-gateway` (with
+  `client-gateway` in `COMPOSE_PROFILES`). By hand: stop hermes, make the
+  copy, then `make hermes-upgrade AGENT=v1.0.0 WEBUI=0.52.786`.
+
+### Changes
 
 - The `mail-triage` and `messages-triage` cron jobs check their watermark
   with a script, `<name>-watermark.py` in the default profile's `scripts/`,
@@ -84,42 +120,6 @@ the stack under another app.
   `.env.example` drops its four lines. Entries an app writes itself, such as
   Boundary's `boundary` and `calendar-*`, keep theirs until the app stops
   writing it.
-
-### Upgrade steps
-
-- A `mail-triage` or `messages-triage` job made before this release still
-  uses `monitor_url` and keeps failing. The `upgrades/v0.3.23.sh` hook finds
-  such a job in the default profile's `data/hermes/cron/jobs.json` (reading
-  only its name, `monitor_url` and `monitor_script`) and reports it as
-  `needs_user` (`mail-triage-monitor-script` or
-  `messages-triage-monitor-script`). Run `make mail-triage-cron` or
-  `make messages-triage-cron` again with your `SCHEDULE` and `DELIVER` to
-  replace it; `make mail-triage-cron-show` shows `monitor_script` once it is
-  current.
-- `scripts/upgrade.sh` runs the `upgrades/v0.3.23.sh` hook. On its first
-  start OpenCode 2 clears the event table in `opencode.db` and rewrites every
-  session as a 2.x row, in the background and forward only. With OpenCode
-  on (`OPENCODE_MCP_ENABLED`, or `coding` in `COMPOSE_PROFILES`), an
-  `opencode_data` volume present and the `opencode` container made from a
-  1.x image, the hook stops `opencode-mcp` and `opencode` and writes the
-  volume to `data/backups/opencode-before-2.5.1-<date>.tar`; a failed backup,
-  or a `docker compose config` that fails, stops the upgrade. It then
-  rebuilds `opencode`, `opencode-mcp` when `OPENCODE_MCP_ENABLED` is on, and
-  `gptr-mcp` when `GPTR_MCP_ENABLED` is on. A custom
-  `OPENCODE_SERVER_USERNAME` gets a notice when the hook removes it. `GET /api/experimental/migration/v1` on the
-  OpenCode port shows the conversion's progress. Outside `upgrade.sh`, stop
-  `opencode`, make the same backup, run `scripts/setup.sh` for the `gptr`
-  entry, then `docker compose build opencode opencode-mcp gptr-mcp` and
-  `make up`.
-- The same hook moves `HERMES_AGENT_IMAGE_TAG` from v0.23.6 (or unset) to
-  v1.0.0 and `HERMES_WEBUI_IMAGE_TAG` from 0.52.777 to 0.52.786; a tag of
-  your own stays, with a notice. Before that, with the tag at v0.23.6 or
-  unset, it stops `hermes-webui` and `hermes` and copies `data/hermes` to
-  `data/hermes.bak-<date>-pre-v1.0.0`. Upstream documents no way back from
-  v1.0.0, so that copy is the rollback. It then reloads Hermes and rebuilds
-  `bitwarden-signin` (with `BITWARDEN_ENABLED`) and `client-gateway` (with
-  `client-gateway` in `COMPOSE_PROFILES`). By hand: stop hermes, make the
-  copy, then `make hermes-upgrade AGENT=v1.0.0 WEBUI=0.52.786`.
 
 ## v0.3.22 — 2026-12-11
 
