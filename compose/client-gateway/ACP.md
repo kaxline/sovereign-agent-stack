@@ -8,7 +8,7 @@ The gateway serves ACP v1. What it is built and tested against:
 | Transport | Streamable HTTP & WebSocket RFD, revision 2026-10-30, WebSocket profile only | 2026-11-12 |
 | TypeScript SDK (Boundary) | `@agentclientprotocol/sdk` 2.6.0, `experimental/ws-client` with the `ws` package | 2026-11-12 |
 | Python SDK | `agent-client-protocol` 1.0.0 (schema v1.23.0); not used by the gateway | 2026-11-12 |
-| Hermes | `nousresearch/hermes-agent:v0.23.1`, legacy protocol on the dashboard's `/api/ws` | 2026-11-12 |
+| Hermes | `nousresearch/hermes-agent:v1.0.0`, legacy protocol on the dashboard's `/api/ws` (`dashboard.sessions: legacy`) | 2026-12-11 |
 
 The schema files are copied unchanged from the ACP repository's release assets. To move the pin,
 replace both files, update this table, and run `scripts/test-client-gateway-*.py`.
