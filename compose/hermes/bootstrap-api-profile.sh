@@ -1509,7 +1509,8 @@ register_addon_instance_servers() {
         "$_rai_timeout" "$_rai_connect" "$_rai_header" "$_rai_scheme"
     fi
     # An untrusted instance (another member's shared one) makes Hermes ask
-    # before each call that is not read-only; a trusted one carries no key.
+    # before each call (v1.0.0 ignores readOnlyHint there); a trusted one
+    # carries no key.
     set_mcp_trust "$_rai_profile" "$_rai_name" "$_rai_trust"
     write_mcp_search_keywords "$_rai_profile" "$_rai_name" \
       "$(python3 "$ADDON_MANIFEST_PY" mcp-keywords "$ADDONS_DIR" "$_rai_name" 2>/dev/null || true)"

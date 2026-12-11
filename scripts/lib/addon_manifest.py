@@ -2018,8 +2018,8 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
 
     trust is `untrusted` when the instance's stored trust is untrusted and
     empty otherwise (trusted, unset, and the add-on's own line), so the
-    adapter asks before each call that is not read-only only on an untrusted
-    instance.
+    adapter asks before each call only on an untrusted instance (Hermes
+    v1.0.0 ignores readOnlyHint there).
 
     An invalid manifest still gives its add-on line, off, when its
     mcp.instances.name is readable, so the bootstrap drops its entries."""

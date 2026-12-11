@@ -584,8 +584,9 @@ param and result field stay stable across pin moves.
 
 ## MCP approvals for untrusted servers
 
-Hermes asks before a tool on a `trust: untrusted` MCP server runs, unless the
-server annotates the tool `readOnlyHint: true`. The `approval` request for that
+Hermes asks before a tool on a `trust: untrusted` MCP server runs. Up to
+v0.23.6 a tool the server annotated `readOnlyHint: true` was exempt; from
+v1.0.0 the annotation is ignored on untrusted servers and every tool asks. The `approval` request for that
 prompt, and its replay in `approval.pending`, carry the call:
 
 ```json

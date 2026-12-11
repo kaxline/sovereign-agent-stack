@@ -7,7 +7,8 @@ pinned Hermes image present (or --image), the patch is applied twice
 approval queue: the notify payload, the approval.pending replay and the
 client-facing request all carry the redacted arguments and the tool call id
 without displacing upstream's keys or choices, two different calls are not
-coalesced, a session answer is remembered, and reads still never ask.
+coalesced, a session answer is remembered, and reads never ask up to v0.23.6
+(v1.0.0 asks before every tool on an untrusted server).
 """
 
 from __future__ import annotations
@@ -188,9 +189,18 @@ assert gate("caldav_update_event", {"uid": "evt-2"}, "call-4") is None
 assert len(seen) == 1 and seen[0]["mcp"]["tool"] == "caldav_update_event", seen
 assert gate("caldav_update_event", {"uid": "evt-3"}, "call-5") is None and len(seen) == 1, seen
 
-# Reads never ask.
+# Up to v0.23.6 reads never ask. v1.0.0 ignores readOnlyHint on an untrusted
+# server and asks before every tool, naming the ignored hint.
 seen.clear()
-assert gate("caldav_list_calendars", {}, "call-3") is None and not seen
+if hasattr(h, "_core"):
+    assert gate("caldav_list_calendars", {}, "call-3") is None and not seen
+else:
+    answers.append("deny")
+    err = gate("caldav_list_calendars", {}, "call-3")
+    assert err and "did not approve" in err, err
+    assert len(seen) == 1 and "readOnlyHint=true is ignored" in seen[0]["command"], seen
+    assert seen[0]["mcp"]["tool"] == "caldav_list_calendars", seen
+    settle()
 
 # The handler hands its arguments to the gate.
 got = []
