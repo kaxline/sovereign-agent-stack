@@ -49,6 +49,10 @@
 # the default profile keeps dashboard chats in the dashboard process as on
 # v0.23. v0.23 ignores the key.
 #
+# delegation.max_iterations caps each subagent's turns. v1.0.0 changed the
+# default from 250 to no cap; a local model that loops inside a subagent would
+# then run until the parent gives up. 250 in every profile keeps the v0.23 cap.
+#
 # All pins are written only where the key is unset, so a value set by hand
 # wins. HERMES_PIN_SESSIONS_KEEP=0 skips the sessions pin.
 set -u
@@ -183,6 +187,7 @@ for name, path in [("default", home)] + named:
                   "./scripts/gateway-topology.sh multiplex clears it")
     if enabled("HERMES_PIN_SESSIONS_KEEP"):
         pin(name, cfg_path, "sessions.auto_prune", False)
+    pin(name, cfg_path, "delegation.max_iterations", 250)
     if name == "default":
         pin(name, cfg_path, "dashboard.ws_ping_timeout", 120)
         pin(name, cfg_path, "dashboard.sessions", "legacy")

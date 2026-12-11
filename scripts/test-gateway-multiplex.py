@@ -192,6 +192,7 @@ from hermes_yaml import safe_load
 for name in ("api-server", "browser", "orchestrator"):
     c = safe_load((home / "profiles" / name / "config.yaml").read_text())
     assert "gateway" not in c and c["sessions"]["auto_prune"] is False, (name, c)
+    assert c["delegation"]["max_iterations"] == 250, (name, c)
 
 c = safe_load((home / "config.yaml").read_text())
 assert c["dashboard"]["ws_ping_timeout"] == 120, c
