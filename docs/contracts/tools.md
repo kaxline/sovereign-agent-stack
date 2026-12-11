@@ -130,6 +130,10 @@ fixed `mcp` entry:
 name|title|enabled|access|url|timeout|connect_timeout|transport|tools|pins|all_urls
 ```
 
+The Hermes adapter (`compose/hermes/bootstrap-api-profile.sh`) reads
+`connect_timeout` and doesn't write it: Hermes v1.0.0 deprecated the key and
+connects within its built-in 60 s.
+
 `enabled` is `1` or `0` from the entry's `when.gate` flag, else
 `builtin.flag`. `access` is `rw`, `ro`, or empty when the identity gets no
 entry. `tools`, `pins` and `all_urls` are space-separated, and at `ro` `tools`

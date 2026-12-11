@@ -133,6 +133,7 @@ scripts/test-mail-mcp-registration.sh
 scripts/test-mail-mcp.py
 scripts/test-mail-script.py
 scripts/test-mail-triage-cron.sh                ci
+scripts/test-mcp-connect-timeout.py             ci image
 scripts/test-mcp-parked-retry.sh                image
 scripts/test-mcp-pin-names.sh                   ci
 scripts/test-mcp-trust-details.py               ci image

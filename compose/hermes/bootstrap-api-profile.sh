@@ -29,7 +29,6 @@ INTERACTIVE_MEMORY_NUDGE="${HERMES_INTERACTIVE_MEMORY_NUDGE_INTERVAL:-3}"
 PROFILE_MEMORY_NUDGE="${HERMES_MEMORY_NUDGE_INTERVAL:-10}"
 SEARXNG_MCP_URL="${SEARXNG_MCP_URL:-http://mcp-searxng:3000/mcp}"
 SEARXNG_MCP_TIMEOUT="${SEARXNG_MCP_TIMEOUT:-60}"
-SEARXNG_MCP_CONNECT_TIMEOUT="${SEARXNG_MCP_CONNECT_TIMEOUT:-30}"
 # The mail and drafts servers register from addons/email-local/addon.json,
 # which reads MAIL_MCP_ENABLED, MAIL_DRAFTS_ENABLED and the MAIL_*_URL and
 # timeout overrides from the environment. The URLs stay here for
@@ -312,24 +311,34 @@ PY
 # sh has no local variables, so every helper here prefixes its own to avoid
 # clobbering a caller's: this one runs inside register_mcp_server's loop.
 CONFIG_QUEUE="$(mktemp)"
-trap 'rm -f "$CONFIG_QUEUE"' EXIT
+CONFIG_UNSET_QUEUE="$(mktemp)"
+trap 'rm -f "$CONFIG_QUEUE" "$CONFIG_UNSET_QUEUE"' EXIT
 hermes_config_set() {
   printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$CONFIG_QUEUE"
+}
+
+# Remove a dotted key from one profile's config.yaml, if present. Queued like
+# hermes_config_set; config_flush applies removals after the queued sets.
+hermes_config_unset() {
+  printf '%s\t%s\n' "$1" "$2" >> "$CONFIG_UNSET_QUEUE"
 }
 
 # Apply queued keys. The queue is kept on failure, so the next flush retries
 # it and the final flush at the end of the script exits non-zero.
 config_flush() {
-  [ -s "$CONFIG_QUEUE" ] || return 0
-  command python3 - "$HERMES_HOME" "$CONFIG_QUEUE" <<'PY' || return 1
+  [ -s "$CONFIG_QUEUE" ] || [ -s "$CONFIG_UNSET_QUEUE" ] || return 0
+  command python3 - "$HERMES_HOME" "$CONFIG_QUEUE" "$CONFIG_UNSET_QUEUE" \
+    "$(dirname "$PROFILE_CONFIG_PY")" <<'PY' || return 1
 import contextlib
 import io
 import sys
 from pathlib import Path
 
 sys.path.insert(0, "/opt/hermes")
+sys.path.insert(0, sys.argv[4])
 from hermes_cli.config import set_config_value
 from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+from profile_config import load, save, walk
 
 root = Path(sys.argv[1])
 counts = {}
@@ -347,6 +356,26 @@ for line in Path(sys.argv[2]).read_text().splitlines():
         failed = True
     finally:
         reset_hermes_home_override(token)
+unsets = {}
+for line in Path(sys.argv[3]).read_text().splitlines():
+    profile, key = line.split("\t", 1)
+    unsets.setdefault(profile, []).append(key)
+for profile, keys in unsets.items():
+    cfg = (root / "profiles" / profile if profile else root) / "config.yaml"
+    try:
+        data = load(cfg)
+    except FileNotFoundError:
+        continue
+    removed = 0
+    for key in keys:
+        parent, leaf = walk(data, key, create=False)
+        if isinstance(parent, dict) and leaf in parent:
+            del parent[leaf]
+            removed += 1
+    if removed:
+        save(cfg, data)
+        print(f"[hermes-api-bootstrap] Removed {removed} config key(s) on '{profile or 'default'}'",
+              file=sys.stderr)
 # stderr: a flush can run inside a helper whose stdout the caller captures.
 for profile, count in counts.items():
     print(f"[hermes-api-bootstrap] Set {count} config key(s) on '{profile or 'default'}'",
@@ -354,6 +383,7 @@ for profile, count in counts.items():
 raise SystemExit(1 if failed else 0)
 PY
   : > "$CONFIG_QUEUE"
+  : > "$CONFIG_UNSET_QUEUE"
 }
 
 python3() {
@@ -771,6 +801,11 @@ reconcile_stack_eager_tools() {
 # verbatim and cannot produce a YAML list (see the comment above it). The
 # allowlist is written exactly (--exact), so a hand-edited list is replaced.
 #
+# <connect_timeout> comes from the add-on plan and is not written: Hermes
+# v1.0.0 deprecated mcp_servers.<key>.connect_timeout (a warning per server on
+# every start) and its built-in 60 s is what the parked-server retry needs
+# (docs/extending.md). An existing key is removed.
+#
 # Usage: register_mcp_server <profile> <key> <display> <url> <timeout> <connect_timeout> [tool...]
 register_mcp_server() {
   _rms_profile="$1"
@@ -778,12 +813,11 @@ register_mcp_server() {
   _rms_display="$3"
   _rms_url="$4"
   _rms_timeout="$5"
-  _rms_connect_timeout="$6"
   shift 6
   log "Registering ${_rms_display} MCP server for profile '${_rms_profile:-default}' at ${_rms_url}"
   hermes_config_set "$_rms_profile" "mcp_servers.${_rms_key}.url" "$_rms_url"
   hermes_config_set "$_rms_profile" "mcp_servers.${_rms_key}.timeout" "$_rms_timeout"
-  hermes_config_set "$_rms_profile" "mcp_servers.${_rms_key}.connect_timeout" "$_rms_connect_timeout"
+  hermes_config_unset "$_rms_profile" "mcp_servers.${_rms_key}.connect_timeout"
   if [ "$#" -gt 0 ]; then
     set_yaml_list --exact "$(config_path_for "$_rms_profile")" "mcp_servers.${_rms_key}.tools.include" "$@"
   fi
@@ -797,7 +831,7 @@ register_mcp_server() {
 register_web_mcp_servers() {
   _rwms_profile="$1"
   register_mcp_server "$_rwms_profile" searxng SearXNG \
-    "$SEARXNG_MCP_URL" "$SEARXNG_MCP_TIMEOUT" "$SEARXNG_MCP_CONNECT_TIMEOUT" \
+    "$SEARXNG_MCP_URL" "$SEARXNG_MCP_TIMEOUT" "" \
     web_url_read searxng_web_search
   pin_mcp_tools "$_rwms_profile" searxng web_url_read searxng_web_search
 }
@@ -1124,6 +1158,7 @@ addon_instance_pin_args() {
 
 # Write mcp_servers.<key> with a header that references the profile's env key,
 # "<scheme> ${<env-key>}". hermes config set cannot write a header map.
+# <connect-timeout> is not written, as in register_mcp_server.
 #
 # Usage: write_bearer_mcp_entry <profile> <key> <url> <env-key> <timeout> <connect-timeout> [header] [scheme]
 write_bearer_mcp_entry() {
@@ -1133,7 +1168,7 @@ import sys
 sys.path.insert(0, "/bootstrap")
 from profile_config import load, save
 
-cfg_path, key, url, env_key, timeout, connect_timeout, header, scheme = sys.argv[1:9]
+cfg_path, key, url, env_key, timeout, _connect_timeout, header, scheme = sys.argv[1:9]
 try:
     config = load(cfg_path)
 except FileNotFoundError:
@@ -1149,7 +1184,7 @@ if not isinstance(entry, dict):
     entry = {}
 entry["url"] = url
 entry["timeout"] = int(timeout) if str(timeout).isdigit() else timeout
-entry["connect_timeout"] = int(connect_timeout) if str(connect_timeout).isdigit() else connect_timeout
+entry.pop("connect_timeout", None)
 headers = entry.get("headers")
 if not isinstance(headers, dict):
     headers = {}
@@ -1166,7 +1201,8 @@ PY
 # Write mcp_servers.<key> with the headers an mcp.instances.headers block
 # filled in (a JSON object; a secret is already a ${<env-key>} reference),
 # replacing any headers the entry had, and the tool allowlist. hermes config
-# set cannot write a header map.
+# set cannot write a header map. <connect-timeout> is not written, as in
+# register_mcp_server.
 #
 # Usage: write_headers_mcp_entry <profile> <key> <url> <timeout> <connect-timeout> <headers-json> [tool...]
 write_headers_mcp_entry() {
@@ -1184,7 +1220,7 @@ import sys
 sys.path.insert(0, "/bootstrap")
 from profile_config import load, save
 
-cfg_path, key, url, timeout, connect_timeout, headers = sys.argv[1:7]
+cfg_path, key, url, timeout, _connect_timeout, headers = sys.argv[1:7]
 tools = sys.argv[7:]
 try:
     config = load(cfg_path)
@@ -1201,7 +1237,7 @@ if not isinstance(entry, dict):
     entry = {}
 entry["url"] = url
 entry["timeout"] = int(timeout) if str(timeout).isdigit() else timeout
-entry["connect_timeout"] = int(connect_timeout) if str(connect_timeout).isdigit() else connect_timeout
+entry.pop("connect_timeout", None)
 entry["headers"] = json.loads(headers)
 if tools:
     tools_block = entry.get("tools")

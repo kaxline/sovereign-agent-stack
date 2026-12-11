@@ -69,9 +69,14 @@ the stack under another app.
   which key to set. See docs/hermes.md#dashboard-sessions-mode.
 - v1.0.0 removed the per-subagent turn cap (`delegation.max_iterations` was
   250). The same script writes 250 into every profile where it is unset.
-- `connect_timeout` on an MCP server entry now logs a deprecation warning
-  from Hermes on every connect; the entries the bootstrap writes still set
-  it.
+- v1.0.0 deprecated `connect_timeout` on an MCP server entry and logs a
+  warning for each server that has one. The bootstraps no longer write it
+  and remove it from the entries they write, so those servers get Hermes'
+  built-in 60 s instead of the 30 s most of them had. The `*_MCP_CONNECT_TIMEOUT`
+  variables and the manifests' `connectTimeout` no longer reach Hermes;
+  `.env.example` drops its four lines. Entries an app writes itself, such as
+  Boundary's `boundary` and `calendar-*`, keep theirs until the app stops
+  writing it.
 
 ### Upgrade steps
 

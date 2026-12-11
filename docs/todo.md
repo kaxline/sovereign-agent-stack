@@ -329,7 +329,7 @@ SQL. Vikunja owns its tables, and `agent_rw` cannot write them.
 | `VIKUNJA_FILES_DIR` | `./data/vikunja/files` | Attachments. Not moved by `ASSISTANT_DATA_ROOT` |
 | `VIKUNJA_LOCAL_ENABLED` | `0` | `1` runs the bundled Vikunja and `vikunja-proxy` (profile `todo`). While `0`, Hermes gets no entry for a local instance. The add-on's `local` setting (default true) owns it once stored: change it with `scripts/addon.sh configure vikunja` and `enable vikunja`. `setup.sh --todo` sets it |
 | `VIKUNJA_MCP_ENABLED` | `0` | `1` registers every stored instance on Hermes (profile `todo-mcp`, which starts nothing). `setup.sh --todo` sets it |
-| `VIKUNJA_MCP_TIMEOUT` / `_CONNECT_TIMEOUT` | `60` / `30` | Hermes MCP timeouts |
+| `VIKUNJA_MCP_TIMEOUT` | `60` | Seconds Hermes waits for a call |
 | `VIKUNJA_IMAGE` | `vikunja/vikunja:2.8.0` | MCP needs 2.7.0 or later |
 | `VIKUNJA_PROXY_IMAGE` | `nginx:1.30.8-alpine` | The loopback proxy |
 

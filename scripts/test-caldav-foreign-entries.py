@@ -6,7 +6,8 @@ with the real addons/ manifests and a synthetic store under
 <data>/caldav/{instances,secrets}, on the default profile and on api-server,
 with CALDAV_MCP_ENABLED on and off. Checks:
 
-- caldav-<slug> gets the shared caldav-mcp URL, X-Caldav-* headers with the
+- caldav-<slug> gets the shared caldav-mcp URL and timeout, loses a
+  connect_timeout an older bootstrap wrote, X-Caldav-* headers with the
   password as ${CALDAV_<SLUG>_PASSWORD}, all 14 tools and the key in .env;
 - api-server gets no account (calendar is personal data);
 - a stale caldav-* entry and its key are dropped;
@@ -88,6 +89,8 @@ def seed(profile):
     cfg.write_text(yaml.safe_dump({"mcp_servers": {
         "calendar-test": FOREIGN,
         "caldav-old": {"url": URL, "headers": {"X-Caldav-Password": "${CALDAV_OLD_PASSWORD}"}},
+        # Written by bootstraps before Hermes v1.0.0 deprecated the key.
+        "caldav-personal": {"url": URL, "timeout": 60, "connect_timeout": 30},
     }}))
     env.write_text("BOUNDARY_CALENDAR_TEST_PASSWORD=synthetic-boundary\nCALDAV_OLD_PASSWORD=synthetic-old\n")
 
@@ -118,8 +121,8 @@ servers, env = run("", 1)
 expect(servers.get("calendar-test") == FOREIGN, f"enabled: calendar-test changed or removed ({servers.get('calendar-test')!r})")
 expect(env.get("BOUNDARY_CALENDAR_TEST_PASSWORD") == "synthetic-boundary", "enabled: BOUNDARY_CALENDAR_TEST_PASSWORD removed")
 p = servers.get("caldav-personal") or {}
-expect(p.get("url") == URL and p.get("timeout") == 60 and p.get("connect_timeout") == 30,
-       f"enabled: caldav-personal url and timeouts ({p!r})")
+expect(p.get("url") == URL and p.get("timeout") == 60 and "connect_timeout" not in p,
+       f"enabled: caldav-personal url, timeout and no connect_timeout ({p!r})")
 expect(p.get("headers") == {"X-Caldav-Url": "https://caldav.example.com/",
                             "X-Caldav-Username": "personal@example.com",
                             "X-Caldav-Password": "${CALDAV_PERSONAL_PASSWORD}"},

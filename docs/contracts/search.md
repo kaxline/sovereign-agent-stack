@@ -37,7 +37,7 @@ directly and ignore both settings.
 | Setting | Default |
 |---|---|
 | `SEARXNG_MCP_URL` | `http://mcp-searxng:3000/mcp` |
-| `SEARXNG_MCP_TIMEOUT`, `SEARXNG_MCP_CONNECT_TIMEOUT` | 60s, 30s (Hermes' MCP client) |
+| `SEARXNG_MCP_TIMEOUT` | 60s (Hermes' MCP client) |
 
 The Hermes bootstrap (`compose/hermes/bootstrap-api-profile.sh`, `register_web_mcp_servers`)
 registers the server as `searxng` on the default profile and on the profile each bootstrap run

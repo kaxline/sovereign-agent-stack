@@ -70,6 +70,7 @@ set -eu
 trap 'chown -R "$HOST_IDS" /w' EXIT
 log() { :; }
 hermes_config_set() { :; }
+hermes_config_unset() { :; }
 pin_mcp_tools() { :; }
 set_mcp_trust() { :; }
 profile_env_file() { echo /h/.env; }

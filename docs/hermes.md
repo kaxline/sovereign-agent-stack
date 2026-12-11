@@ -425,10 +425,11 @@ mcp_servers:
     url: "http://gptr-mcp:8000/sse"
     transport: sse
     timeout: 300
-    connect_timeout: 30
     tools:
       include: [deep_research, quick_search, write_report, get_research_sources]
 ```
+
+Leave out `connect_timeout`: Hermes v1.0.0 deprecated it, logs a warning for each server that sets it, and connects within its built-in 60 s. The bootstrap removes it from the entries it writes.
 
 A server that goes away for minutes at a time, such as one inside a desktop app, needs a shorter parked retry and a way to wake it. See [MCP servers your app hosts](extending.md#mcp-servers-your-app-hosts).
 

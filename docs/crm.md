@@ -340,7 +340,7 @@ If a container is killed for memory under heavier use, raise its limit in
 |---|---|---|
 | `TWENTY_LOCAL_ENABLED` | `0` | Starts the local instance (profile `crm`). While `0`, Hermes gets no entry for local workspaces. The add-on's `local` setting owns it once stored: change it with `scripts/addon.sh configure twenty` and `enable twenty` (see [Turning it off](#turning-it-off)), not by hand |
 | `TWENTY_MCP_ENABLED` | `0` | Registers every stored workspace in Hermes (profile `crm-mcp`, which selects no service). `crm-init` and `crm-add` set it to `1` |
-| `TWENTY_MCP_TIMEOUT`, `TWENTY_MCP_CONNECT_TIMEOUT` | manifest: 60 and 30 | Seconds Hermes waits for a call and for the first connection, on every `crm-*` server |
+| `TWENTY_MCP_TIMEOUT` | manifest: 60 | Seconds Hermes waits for a call, on every `crm-*` server |
 | `TWENTY_MULTIWORKSPACE` | `0` | Local instance: one workspace (`0`) or several on subdomains (`1`). Change it with `make crm-mode` |
 | `TWENTY_PORT` | `3000` | Host port on `127.0.0.1` |
 | `TWENTY_IMAGE` | `twentycrm/twenty:v2.71.0` | Pinned. The server migrates its database on start, so a bump can't be undone by changing it back: back up first |

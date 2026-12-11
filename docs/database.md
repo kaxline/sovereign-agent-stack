@@ -208,7 +208,7 @@ A `DB_DATA_DIR` outside the repo stays; delete it yourself to start over.
 | `DB_IMAGE` / `SQL_MCP_IMAGE` | `postgres:18-alpine` / `crystaldba/postgres-mcp:0.3.0` | Image pins |
 | `SQL_MCP_ENABLED` | `0` (setup `--db` sets `1`) | Hermes registers `mcp_servers.sql` |
 | `SQL_MCP_RO_URL` / `SQL_MCP_RW_URL` | `http://sql-mcp-{ro,rw}:8000/sse` | Endpoints the bootstrap registers |
-| `SQL_MCP_TIMEOUT` / `SQL_MCP_CONNECT_TIMEOUT` | `60` / `30` | Hermes MCP timeouts (seconds) |
+| `SQL_MCP_TIMEOUT` | `60` | Seconds Hermes waits for a call |
 
 Rotate a password by editing `.env`, then run `docker compose up -d` (the
 provisioner applies it and the sidecars restart with the new URI). The admin

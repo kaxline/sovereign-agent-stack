@@ -37,8 +37,7 @@ next bootstrap drops the `gptr` entries. With `automation` on and the flag at
 
 The flag, profile, tools, pins and profile list come from
 [`addons/gptr/addon.json`](../addons/README.md), which both `sync-profiles.sh`
-and the bootstraps read. `GPTR_MCP_URL`, `GPTR_MCP_TIMEOUT` and
-`GPTR_MCP_CONNECT_TIMEOUT` still override the manifest's values.
+and the bootstraps read. `GPTR_MCP_URL` and `GPTR_MCP_TIMEOUT` still override the manifest's values.
 
 ## Configuration
 

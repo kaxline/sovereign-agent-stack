@@ -631,7 +631,7 @@ Set these on the server in every profile that lists it
 |---|---|---|
 | `keepalive_interval` | `15` | Hermes setting (default 180, floor 5). A session counts as healthy after one interval. Until then a single drop parks the server again. Also notices the app closing sooner |
 | `parked_retry_interval` | `15` | Stack overlay (default 300, floor 10). How often a parked server is tried again |
-| `connect_timeout` | leave at 60 | Must outlast Hermes' first 3 attempts (several seconds against a closed port). A shorter value abandons a server that is down when Hermes starts, instead of parking it, and a wake cannot reach it |
+| `connect_timeout` | leave unset | Deprecated in Hermes v1.0.0, which logs a warning for each server that sets it. The built-in 60 s outlasts Hermes' first 3 attempts (several seconds against a closed port); a shorter value abandons a server that is down when Hermes starts, instead of parking it, and a wake cannot reach it |
 
 To bring the tools back at once, call this after your server is listening:
 
