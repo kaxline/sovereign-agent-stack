@@ -688,7 +688,7 @@ gateway-preflight:
 
 # Upgrade Hermes and its WebUI together; pass both tags. See
 # scripts/hermes-upgrade.sh for what it changes.
-#   make hermes-upgrade AGENT=v0.23.6 WEBUI=0.52.777
+#   make hermes-upgrade AGENT=v1.0.0 WEBUI=0.52.786
 hermes-upgrade:
 	@MAKE="$(MAKE)" ./scripts/hermes-upgrade.sh "$(AGENT)" "$(WEBUI)"
 
