@@ -104,6 +104,16 @@ SCRUB_ANCHOR_V0236 = (
 )
 SCRUB_V0236 = SCRUB_ANCHOR_V0236[: -len("    return text\n")] + SCRUB[SCRUB.index("    with _VAULT_REDACTION_LOCK:"):]
 
+# v1.0.0 returns early when no exact value is registered, which would skip the digest pass for a
+# profile whose only entries came from the broker. The guard also lets digest tables through.
+GUARD_DOC = "    \"\"\"Exact-substring scrub of every vault secret value registered for the current profile.\"\"\"\n"
+GUARD_ANCHOR_V1 = GUARD_DOC + "    if not _VAULT_REDACTION_VALUES or not isinstance(text, str) or not text:\n"
+GUARD_V1 = GUARD_DOC + (
+    "    # assistant-stack: digest tables count too (patch-digest-redaction.py)\n"
+    "    if not (_VAULT_REDACTION_VALUES or _VAULT_REDACTION_TABLES) or not isinstance(text, str) or not text:\n"
+)
+GUARD_ANCHOR_V0236 = GUARD_DOC + "    if not isinstance(text, str) or not text:\n"
+
 # Names the inserted code reads from the module that holds the registry.
 NEEDED = (
     "def redact_registered_vault_values(text: str) -> str:\n",
@@ -141,6 +151,7 @@ def main() -> None:
     files = [FileEdit(target,
                       [(CLEAR_ANCHOR.replace("@SCOPE@", scope), _scoped(CLEAR, scope)),
                        one_of((SCRUB_ANCHOR, _scoped(SCRUB, scope)), (SCRUB_ANCHOR_V0236, _scoped(SCRUB_V0236, scope))),
+                       one_of((GUARD_ANCHOR_V1, GUARD_V1), (GUARD_ANCHOR_V0236, GUARD_ANCHOR_V0236)),
                        (REGISTRY_ANCHOR, _scoped(REGISTRY, scope) + REGISTRY_ANCHOR)],
                       requires=tuple(_scoped(n, scope) for n in NEEDED))]
     if split:

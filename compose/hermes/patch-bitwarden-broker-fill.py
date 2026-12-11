@@ -60,13 +60,17 @@ def _fill(origin: str) -> str:
     )
 
 
-META_NONE_ANCHOR = (
-    "    if meta is None:\n"
+# v1.0.0 folds the backend check into the same test: "if backend is None or meta is None:".
+_META_NONE_REST = (
     "        return json.dumps(\n"
     "            {\n"
     "                \"success\": False,\n"
     "                \"error\": (\n"
     "                    f\"No vault item with handle {handle!r}. Use browser_vault action=list. \"\n"
+)
+META_NONE_ANCHORS = (
+    "    if meta is None:\n" + _META_NONE_REST,
+    "    if backend is None or meta is None:\n" + _META_NONE_REST,
 )
 META_NONE = (
     f"    {MARKER} (broker down)\n"
@@ -423,7 +427,7 @@ def main() -> None:
     edit_files([
         FileEdit(TOOLS / "browser_vault_tool.py", [
             one_of(*((anchor, _fill(origin) + anchor) for anchor, origin in FILL_ANCHORS)),
-            (META_NONE_ANCHOR, META_NONE + META_NONE_ANCHOR),
+            one_of(*((anchor, META_NONE + anchor) for anchor in META_NONE_ANCHORS)),
             (CODE_ANCHOR, CODE + CODE_ANCHOR),
             (LIST_ANCHOR, LIST),
             (HELPERS_ANCHOR, HELPERS + HELPERS_ANCHOR),
