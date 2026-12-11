@@ -156,3 +156,43 @@ fi
 if enabled GPTR_MCP_ENABLED; then
   rebuild gptr-mcp
 fi
+
+# --- Triage cron jobs: monitor_url -> monitor_script ------------------------------
+# Hermes v0.23.6 and later refuse a monitor_url on a private address, so a
+# mail-triage or messages-triage job made before this release fails on every
+# tick. Re-creating it keeps the user's schedule and delivery target, which
+# only they know, so the hook reports it. Reads only each job's name,
+# monitor_url and monitor_script; prompts and outputs stay unread.
+jobs_json="data/hermes/cron/jobs.json"
+if [[ -f "$jobs_json" ]]; then
+  # python.sh reads ROOT for the Hermes image's tag and mounts.
+  # shellcheck disable=SC2034
+  ROOT="$UPGRADE_ROOT"
+  # shellcheck source=../scripts/lib/python.sh
+  source scripts/lib/python.sh
+  if ! stale="$(fast_python - "$jobs_json" << 'PY'
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        data = json.load(f)
+except (OSError, ValueError) as e:
+    sys.exit(f"couldn't read {sys.argv[1]}: {e}")
+jobs = data.get("jobs", []) if isinstance(data, dict) else data
+seen = []
+for job in jobs if isinstance(jobs, list) else []:
+    if not isinstance(job, dict):
+        continue
+    name = job.get("name")
+    if name in ("mail-triage", "messages-triage") and job.get("monitor_url") \
+            and not job.get("monitor_script") and name not in seen:
+        seen.append(name)
+print("\n".join(seen))
+PY
+  )"; then
+    notice "Couldn't check ${jobs_json} for mail-triage or messages-triage jobs that still use monitor_url. If you have one, run make mail-triage-cron or make messages-triage-cron again with your SCHEDULE and DELIVER."
+    stale=""
+  fi
+  for name in $stale; do
+    needs_user "${name}-monitor-script" "The ${name} cron job still checks its watermark with monitor_url, which Hermes v1.0.0 refuses, so it fails on every tick. Replace it with make ${name}-cron SCHEDULE=\"...\" DELIVER=\"...\", giving the schedule and delivery target it had (make ${name}-cron-show lists them; leave either out for the default)."
+  done
+fi

@@ -88,8 +88,12 @@ the stack under another app.
 ### Upgrade steps
 
 - A `mail-triage` or `messages-triage` job made before this release still
-  uses `monitor_url` and keeps failing. Run `make mail-triage-cron` or
-  `make messages-triage-cron` again (with your `SCHEDULE` and `DELIVER`) to
+  uses `monitor_url` and keeps failing. The `upgrades/v0.3.23.sh` hook finds
+  such a job in the default profile's `data/hermes/cron/jobs.json` (reading
+  only its name, `monitor_url` and `monitor_script`) and reports it as
+  `needs_user` (`mail-triage-monitor-script` or
+  `messages-triage-monitor-script`). Run `make mail-triage-cron` or
+  `make messages-triage-cron` again with your `SCHEDULE` and `DELIVER` to
   replace it; `make mail-triage-cron-show` shows `monitor_script` once it is
   current.
 - `scripts/upgrade.sh` runs the `upgrades/v0.3.23.sh` hook. On its first

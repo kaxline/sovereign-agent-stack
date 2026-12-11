@@ -16,7 +16,7 @@ new_stack() {
   mkdir -p "${stack}/scripts/lib" "${stack}/upgrades"
   cp "${ROOT}/scripts/upgrade.sh" "${stack}/scripts/"
   cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/json-lines.sh" "${ROOT}/scripts/lib/data-root.sh" \
-    "${stack}/scripts/lib/"
+    "${ROOT}/scripts/lib/python.sh" "${stack}/scripts/lib/"
   cp "${ROOT}/upgrades/lib.sh" "${stack}/upgrades/"
   # shellcheck disable=SC2016  # expanded by the stub
   printf '#!/bin/sh\necho "$*" > "$(dirname "$0")/../up.args"\n' > "${stack}/scripts/up.sh"
@@ -650,5 +650,49 @@ out="$(v323)" || fail "v0.3.23 own Hermes tag: $out"
 grep -qx HERMES_AGENT_IMAGE_TAG=v0.23.5 "${stack}/.env" || fail "v0.3.23 changed an own tag"
 case "$out" in *'HERMES_AGENT_IMAGE_TAG=v0.23.5 in .env is kept'*) ;; *) fail "v0.3.23 own tag notice: $out" ;; esac
 compgen -G "${stack}/data/hermes.bak-*" > /dev/null && fail "v0.3.23 backed up under an own tag"
+
+
+# Triage jobs: a mail-triage or messages-triage job that still has monitor_url
+# and no monitor_script is reported once per job; a current job, another job
+# with monitor_url, or no jobs file reports nothing.
+printf 'COMPOSE_PROFILES=core\n' > "${stack}/.env"
+mkdir -p "${stack}/data/hermes/cron"
+cat > "${stack}/data/hermes/cron/jobs.json" << 'EOF'
+{"jobs": [
+  {"name": "mail-triage", "monitor_url": "http://mail-mcp:8000/watermark", "schedule": "every 15m"},
+  {"name": "messages-triage", "monitor_url": "http://messages-mcp:8000/watermark", "monitor_script": null},
+  {"name": "news", "monitor_url": "https://example.com/feed"}
+]}
+EOF
+out="$(v323)" || fail "v0.3.23 old triage jobs: $out"
+python3 - "$(printf '%s\n' "$out" | tail -1)" << 'EOF' || fail "v0.3.23 old triage jobs done line: $out"
+import json, sys
+d = json.loads(sys.argv[1])
+assert [n["id"] for n in d["needs_user"]] == ["mail-triage-monitor-script", "messages-triage-monitor-script"], d
+assert "make mail-triage-cron SCHEDULE=" in d["needs_user"][0]["message"], d
+assert "make messages-triage-cron SCHEDULE=" in d["needs_user"][1]["message"], d
+EOF
+# A second run reports the same, under the same ids.
+out="$(v323)" || fail "v0.3.23 old triage jobs second run: $out"
+case "$out" in *'"needs_user":[{"id":"mail-triage-monitor-script"'*) ;; *) fail "v0.3.23 triage second run: $out" ;; esac
+
+cat > "${stack}/data/hermes/cron/jobs.json" << 'EOF'
+{"jobs": [
+  {"name": "mail-triage", "monitor_script": "mail-triage-watermark.py"},
+  {"name": "messages-triage", "monitor_url": "http://messages-mcp:8000/watermark", "monitor_script": "messages-triage-watermark.py"}
+]}
+EOF
+out="$(v323)" || fail "v0.3.23 current triage jobs: $out"
+case "$out" in *'"needs_user":[]'*) ;; *) fail "v0.3.23 current triage jobs needs_user: $out" ;; esac
+case "$out" in *triage*) fail "v0.3.23 current triage jobs: $out" ;; esac
+
+echo 'not json' > "${stack}/data/hermes/cron/jobs.json"
+out="$(v323 2> /dev/null)" || fail "v0.3.23 unreadable jobs file: $out"
+case "$out" in *'"needs_user":[]'*"Couldn't check data/hermes/cron/jobs.json"*) ;; *) fail "v0.3.23 unreadable jobs file: $out" ;; esac
+
+rm -rf "${stack}/data/hermes/cron"
+out="$(v323)" || fail "v0.3.23 no jobs file: $out"
+case "$out" in *'"needs_user":[]'*) ;; *) fail "v0.3.23 no jobs file needs_user: $out" ;; esac
+case "$out" in *triage* | *jobs.json*) fail "v0.3.23 no jobs file: $out" ;; esac
 
 echo "ok upgrade.sh"
