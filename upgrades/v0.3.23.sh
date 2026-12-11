@@ -46,16 +46,25 @@ stop_service() {
 # --- OpenCode 1.19.6 -> 2.5.1 ----------------------------------------------------
 # On its first start 2.x clears the event table in opencode.db and rewrites
 # every session as a 2.x row, in the background and forward only. Back up the
-# data volume while the container still holds a 1.x image. The 1.x and 2.x
-# images share the local tag, so the version comes from the binary.
-if enabled OPENCODE_MCP_ENABLED && [[ -n "$PROJECT" ]]; then
+# data volume while the container still runs a 1.x image. opencode runs
+# whenever COMPOSE_PROFILES lists coding (OPENCODE_MCP_ENABLED adds it). The
+# 1.x and 2.x images share the local tag, so the version comes from the image
+# the container was made from, by id.
+opencode_on=0
+if enabled OPENCODE_MCP_ENABLED || has_compose_profile coding; then opencode_on=1; fi
+if [[ "$opencode_on" == 1 ]] && command -v docker > /dev/null 2>&1; then
+  [[ -n "$PROJECT" ]] \
+    || die "OpenCode is on, and backing up its data before 2.5.1 converts it needs docker compose config to work"
   oc_vol="$(docker volume ls -q --filter "label=com.docker.compose.project=${PROJECT}" \
     --filter "label=com.docker.compose.volume=opencode_data" 2> /dev/null | head -1 || true)"
   if [[ -n "$oc_vol" ]] && ! compgen -G "data/backups/opencode-before-2.5.1-*.tar" > /dev/null; then
-    oc_img="$(service_image opencode)"
     oc_ver=""
-    if [[ -n "$oc_img" ]]; then
-      oc_ver="$(docker run --rm --entrypoint opencode "$oc_img" --version 2> /dev/null || true)"
+    oc_id="$(service_ids opencode | head -1)"
+    if [[ -n "$oc_id" ]]; then
+      oc_img="$(docker inspect --format '{{.Image}}' "$oc_id" 2> /dev/null || true)"
+      if [[ -n "$oc_img" ]]; then
+        oc_ver="$(docker run --rm --entrypoint opencode "$oc_img" --version 2> /dev/null || true)"
+      fi
     fi
     case "$oc_ver" in
       v2.* | 2.* | *" v2."*) echo "opencode already runs ${oc_ver}; no backup" >&2 ;;
@@ -64,9 +73,9 @@ if enabled OPENCODE_MCP_ENABLED && [[ -n "$PROJECT" ]]; then
         mkdir -p data/backups
         out="data/backups/opencode-before-2.5.1-${TODAY}.tar"
         # tar in place of OpenCode's entrypoint: OpenCode itself doesn't
-        # start, so nothing migrates.
+        # start, so nothing migrates. The volume's mount point always exists.
         if ! compose_with_profile coding run --rm --no-deps -T --entrypoint tar opencode \
-          -C /home/opencode/.local/share -cf - opencode > "${out}.partial"; then
+          -C /home/opencode/.local/share/opencode -cf - . > "${out}.partial"; then
           rm -f "${out}.partial"
           die "couldn't back up OpenCode's data (volume ${oc_vol}) to ${out}"
         fi
@@ -77,15 +86,19 @@ if enabled OPENCODE_MCP_ENABLED && [[ -n "$PROJECT" ]]; then
     esac
   fi
 fi
-if enabled OPENCODE_MCP_ENABLED; then
+if [[ "$opencode_on" == 1 ]]; then
   rebuild opencode
-  rebuild opencode-mcp
+  if enabled OPENCODE_MCP_ENABLED; then rebuild opencode-mcp; fi
   notice "OpenCode is now 2.5.1, with a new web UI on OPENCODE_PORT (sign in as opencode with OPENCODE_SERVER_PASSWORD). A coding task that starts subagents now counts as running until they have finished and OpenCode has answered their results."
 fi
 # 2.x always uses the username opencode.
-if [[ -n "$(env_get OPENCODE_SERVER_USERNAME)" ]]; then
+oc_user="$(env_get OPENCODE_SERVER_USERNAME)"
+if [[ -n "$oc_user" ]]; then
   remove_env .env OPENCODE_SERVER_USERNAME
   echo "removed OPENCODE_SERVER_USERNAME from .env" >&2
+  if [[ "$oc_user" != opencode ]]; then
+    notice "OPENCODE_SERVER_USERNAME=${oc_user} is gone from .env: OpenCode 2 always uses the username opencode. Change any client that signs in as ${oc_user}."
+  fi
 fi
 # gptr-mcp gains a streamable HTTP endpoint (/mcp) for OpenCode, which has no
 # SSE client; setup.sh moved opencode.local.json's gptr entry to it.

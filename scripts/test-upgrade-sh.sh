@@ -511,13 +511,13 @@ d="$(dirname "$0")/../stub"
 echo "$*" >> "$d/../docker.log"
 svc="$(printf '%s\n' "$@" | sed -n 's/^label=com.docker.compose.service=//p')"
 case "$*" in
-  "compose config") echo "name: proj" ;;
+  "compose config") [ -z "${CONFIG_FAIL:-}" ] || exit 1; echo "name: proj" ;;
   "volume ls"*volume=opencode_data*) [ -e "$d/opencode_data" ] && echo proj_opencode_data ;;
   "volume ls"*) ;;
   ps*status=running*) [ -e "$d/${svc}.running" ] && echo "id-${svc}" ;;
   ps*) [ -e "$d/${svc}.image" ] && echo "id-${svc}" ;;
-  inspect*) cat "$d/${4#id-}.image" ;;
-  "run --rm --entrypoint opencode "*" --version") cat "$d/opencode.version" ;;
+  "inspect --format {{.Image}} "*) echo "sha256:${4#id-}" ;;
+  "run --rm --entrypoint opencode sha256:opencode --version") cat "$d/opencode.version" ;;
   "stop "*) rm -f "$d/${2#id-}.running" ;;
   compose*" run "*" tar opencode "*) [ -z "${TAR_FAIL:-}" ] || exit 1; echo TAR ;;
 esac
@@ -538,7 +538,7 @@ out="$(v323)" || fail "v0.3.23 hook failed: $out"
 [ "$(cat "${stack}"/data/backups/opencode-before-2.5.1-*.tar)" = TAR ] || fail "v0.3.23 no OpenCode backup"
 grep -qx 'stop id-opencode-mcp' "${stack}/docker.log" || fail "v0.3.23 opencode-mcp not stopped for the backup"
 grep -qx 'stop id-opencode' "${stack}/docker.log" || fail "v0.3.23 opencode not stopped for the backup"
-grep -q 'run --rm --no-deps -T --entrypoint tar opencode -C /home/opencode/.local/share -cf - opencode$' \
+grep -q 'run --rm --no-deps -T --entrypoint tar opencode -C /home/opencode/.local/share/opencode -cf - \.$' \
   "${stack}/docker.log" || fail "v0.3.23 tar call: $(cat "${stack}/docker.log")"
 grep -q OPENCODE_SERVER_USERNAME "${stack}/.env" && fail "v0.3.23 left OPENCODE_SERVER_USERNAME in .env"
 grep -qx 'OPENCODE_SERVER_PASSWORD=pw' "${stack}/.env" || fail "v0.3.23 lost OPENCODE_SERVER_PASSWORD"
@@ -550,6 +550,7 @@ d = json.loads(sys.argv[1])
 assert d["needs_user"] == [], d
 notes = [n["message"] for n in d["notices"] if "OpenCode" in n["message"]]
 assert len(notes) == 2, d
+assert not any("OPENCODE_SERVER_USERNAME" in n["message"] for n in d["notices"]), d
 assert "opencode-before-2.5.1-" in notes[0] and "migration/v1" in notes[0], d
 assert "2.5.1" in notes[1] and "subagents" in notes[1], d
 EOF
@@ -579,6 +580,27 @@ set -e
 case "$out" in *"couldn't back up OpenCode's data"*) ;; *) fail "v0.3.23 failed backup message: $out" ;; esac
 [ -z "$(find "${stack}/data/backups" -name 'opencode-*')" ] || fail "v0.3.23 failed backup left a file"
 [ ! -e "${stack}/up.args" ] || fail "v0.3.23 started after a failed backup"
+
+# The coding profile without OPENCODE_MCP_ENABLED still runs opencode: backed
+# up and rebuilt, opencode-mcp not. A custom username gets a notice.
+rm -f "${stack}"/data/backups/opencode-before-*.tar "${stack}/up.args"
+printf '%s\n' 'COMPOSE_PROFILES=core,coding' 'OPENCODE_SERVER_USERNAME=me' > "${stack}/.env"
+out="$(v323)" || fail "v0.3.23 coding profile only: $out"
+[ "$(cat "${stack}"/data/backups/opencode-before-2.5.1-*.tar)" = TAR ] || fail "v0.3.23 coding profile only: no backup"
+up_args="$(cat "${stack}/up.args")"
+case "$up_args " in *"--build opencode "*) ;; *) fail "v0.3.23 coding profile only up.sh args: $up_args" ;; esac
+case "$up_args" in *opencode-mcp*) fail "v0.3.23 rebuilt opencode-mcp with it off: $up_args" ;; esac
+case "$out" in *"OPENCODE_SERVER_USERNAME=me is gone"*) ;; *) fail "v0.3.23 no notice for a custom username: $out" ;; esac
+
+# compose config failing with OpenCode on stops the upgrade before the start.
+rm -f "${stack}"/data/backups/opencode-before-*.tar "${stack}/up.args"
+set +e
+out="$( (cd "$stack" && PATH="${stack}/bin:${PATH}" CONFIG_FAIL=1 bash scripts/upgrade.sh --from v0.3.22 --to v0.3.23 --json 2> /dev/null))"
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "v0.3.23 without compose config exit ${rc}: $out"
+case "$out" in *"needs docker compose config"*) ;; *) fail "v0.3.23 without compose config: $out" ;; esac
+[ ! -e "${stack}/up.args" ] || fail "v0.3.23 started without a backup"
 
 # OpenCode and gptr off: no OpenCode backup, rebuild or notice.
 printf 'COMPOSE_PROFILES=core\n' > "${stack}/.env"

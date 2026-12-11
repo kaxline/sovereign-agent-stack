@@ -45,8 +45,13 @@ TASK_DEFAULT_TIMEOUT = int(os.environ.get("TASK_DEFAULT_TIMEOUT_SEC", "600"))
 POLL_INTERVAL_SEC = float(os.environ.get("TASK_POLL_INTERVAL_SEC", "2.0"))
 # Newest messages read per poll; the 2.x API allows up to 200.
 MESSAGE_PAGE = 50
-# Levels of subagents below the task's session that are checked.
+# Levels of subagents below the task's session that are checked and whose
+# diffs are merged.
 SUBAGENT_DEPTH = 3
+# How long an idle session must stay idle, with no subagent running, before
+# its task counts as done: a finished subagent's result can take a moment to
+# wake the parent.
+IDLE_SETTLE_SEC = float(os.environ.get("TASK_IDLE_SETTLE_SEC", "5"))
 
 mcp = FastMCP(name="OpenCode Coding")
 
@@ -192,15 +197,24 @@ def _extract_text(message: Any) -> str:
     return "\n".join(chunks).strip()
 
 
-def _list_messages(client: httpx.Client, session_id: str) -> List[Dict[str, Any]]:
-    """The latest messages of a session, newest first."""
+def _list_messages(client: httpx.Client, session_id: str, strict: bool = False) -> List[Dict[str, Any]]:
+    """The latest messages of a session, newest first.
+
+    A failed read gives [] unless strict, which raises instead: before the
+    prompt, an empty list would make the previous turn's idle look new.
+    """
     try:
-        data = _data(client.get(
+        resp = client.get(
             f"/api/session/{session_id}/message",
             params={"order": "desc", "limit": MESSAGE_PAGE},
-        ))
+        )
+        data = _data(resp)
+        if strict and not isinstance(data, list):
+            raise RuntimeError(f"OpenCode message list answered HTTP {resp.status_code}")
         return [m for m in data if isinstance(m, dict)] if isinstance(data, list) else []
     except Exception as exc:  # noqa: BLE001
+        if strict:
+            raise
         logger.warning("message list failed: %s", exc)
         return []
 
@@ -225,24 +239,32 @@ def _children(client: httpx.Client, session_id: str) -> Optional[List[Dict[str, 
         return None
 
 
-def _session_running(info: Dict[str, Any], active: set) -> bool:
+def _session_running(info: Dict[str, Any], active: set, since: float) -> bool:
+    """Whether a child session runs. One created before since (the prompt, in
+    OpenCode's milliseconds) counts only while active: an older child that was
+    cut off may never get time.idle, and would hold every later task open."""
     if info.get("id") in active:
         return True
     times = info.get("time") if isinstance(info.get("time"), dict) else {}
+    if (times.get("created") or 0) < since:
+        return False
     busy, idle = times.get("busy"), times.get("idle")
     return bool(busy) and (not idle or idle < busy)
 
 
-def _subagents_running(client: httpx.Client, session_id: str, active: set, depth: int = 0) -> Optional[bool]:
-    """True while a subagent (or one it started) still runs, None when unknown."""
+def _subagents_running(
+    client: httpx.Client, session_id: str, active: set, since: float, depth: int = 1
+) -> Optional[bool]:
+    """True while a subagent (or one it started, SUBAGENT_DEPTH levels down)
+    still runs, None when unknown."""
     kids = _children(client, session_id)
     if kids is None:
         return None
     for kid in kids:
-        if _session_running(kid, active):
+        if _session_running(kid, active, since):
             return True
         if depth < SUBAGENT_DEPTH and kid.get("id"):
-            nested = _subagents_running(client, kid["id"], active, depth + 1)
+            nested = _subagents_running(client, kid["id"], active, since, depth + 1)
             if nested is not False:
                 return nested
     return False
@@ -273,6 +295,7 @@ def _finished_idle(
     session_id: str,
     before_id: Optional[str],
     messages: List[Dict[str, Any]],
+    since: float = 0,
 ) -> Optional[Dict[str, Any]]:
     """The idle message that ends the task, or None while work goes on.
 
@@ -287,7 +310,7 @@ def _finished_idle(
     active = _active_sessions(client)
     if active is None or session_id in active:
         return None
-    if _subagents_running(client, session_id, active) is not False:
+    if _subagents_running(client, session_id, active, since) is not False:
         return None
     return newest
 
@@ -300,17 +323,21 @@ def _run_prompt(
 ) -> Dict[str, Any]:
     """Send the prompt and poll until the session is done (see _finished_idle).
 
-    The same idle message has to be seen on two polls in a row, which covers a
-    subagent that has just ended but whose result has not woken the parent yet.
+    The same idle message has to be seen on two polls in a row and for at
+    least IDLE_SETTLE_SEC, which covers a subagent that has just ended but
+    whose result has not woken the parent yet.
     """
-    previous = _list_messages(client, session_id)
+    previous = _list_messages(client, session_id, strict=True)
     before_id = previous[0].get("id") if previous else None
+    created = (previous[0].get("time") or {}).get("created") if previous else None
+    since = float(created) if isinstance(created, (int, float)) else 0.0
 
     resp = client.post(f"/api/session/{session_id}/prompt", json={"text": prompt})
     resp.raise_for_status()
 
     deadline = time.time() + TASK_DEFAULT_TIMEOUT
     candidate: Optional[str] = None
+    candidate_at = 0.0
     while time.time() < deadline:
         messages = _since(_list_messages(client, session_id), before_id)
         text = _reply_text(messages)
@@ -318,17 +345,18 @@ def _run_prompt(
             if task_id in _tasks:
                 _tasks[task_id]["progress"] = (text or "OpenCode session busy…")[:500]
 
-        idle = _finished_idle(client, session_id, before_id, messages)
+        idle = _finished_idle(client, session_id, before_id, messages, since)
         if idle is None:
             candidate = None
-        elif idle.get("id") == candidate:
+        elif idle.get("id") == candidate and time.time() - candidate_at >= IDLE_SETTLE_SEC:
             out: Dict[str, Any] = {"text": text, "outcome": idle.get("outcome") or "succeeded"}
             error = idle.get("error")
             if isinstance(error, dict) and error.get("message"):
                 out["error"] = str(error["message"])
             return out
-        else:
+        elif idle.get("id") != candidate:
             candidate = idle.get("id")
+            candidate_at = time.time()
         time.sleep(POLL_INTERVAL_SEC)
 
     text = _reply_text(_since(_list_messages(client, session_id), before_id))
@@ -637,6 +665,15 @@ def coding_continue_task(task_id: str, prompt: str) -> Dict[str, Any]:
             return {
                 "ok": False,
                 "error": "parent task has no session_id yet; wait for it to start",
+            }
+        busy = [
+            tid for tid, t in _tasks.items()
+            if t.get("session_id") == session_id and t["status"] in ("pending", "running")
+        ]
+        if busy:
+            return {
+                "ok": False,
+                "error": f"task {busy[0]} is still running on this session; wait for it first",
             }
 
     new_id = _new_task(directory, prompt, session_id=session_id, parent_task_id=task_id)

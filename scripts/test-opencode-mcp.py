@@ -143,6 +143,15 @@ def check_tasks(mod) -> None:
         return
     mod._tasks_lock.release()
 
+    # A follow-up waits until nothing runs on the session.
+    with mod._tasks_lock:
+        mod._tasks[first]["status"] = "running"
+    out = mod.coding_continue_task.fn(first, "too soon")
+    checks.expect(out.get("ok") is False and "still running" in out.get("error", ""),
+                  f"continue while running: {out}")
+    with mod._tasks_lock:
+        mod._tasks[first]["status"] = "completed"
+
     out = mod.coding_continue_task.fn(first, "and the docs")
     child = out.get("task_id")
     checks.expect(out.get("parent_task_id") == first, f"continue: {out}")
@@ -253,6 +262,8 @@ class FakeOpenCode:
         if path.endswith("/message"):
             self.current = self.frames[min(self.listed, len(self.frames) - 1)]
             self.listed += 1
+            if isinstance(self.current["messages"], (Exception, FakeResponse)):
+                return self._answer(self.current["messages"], list)
             return FakeResponse(200, {"data": self.current["messages"], "cursor": {}})
         if path.endswith("/diff"):
             sid = path.split("/")[3]
@@ -278,7 +289,7 @@ class FakeOpenCode:
 
 
 def user(mid="u1", text="do it"):
-    return {"id": mid, "type": "user", "text": text, "time": {"created": 1}}
+    return {"id": mid, "type": "user", "text": text, "time": {"created": 100}}
 
 
 def assistant(mid, text="", finish=None, tools=()):
@@ -293,17 +304,17 @@ def assistant(mid, text="", finish=None, tools=()):
     return out
 
 
-def idle(mid, outcome="succeeded", error=None):
-    out = {"id": mid, "type": "idle", "outcome": outcome, "time": {"created": 1}}
+def idle(mid, outcome="succeeded", error=None, created=100):
+    out = {"id": mid, "type": "idle", "outcome": outcome, "time": {"created": created}}
     if error:
         out["error"] = {"type": "ProviderError", "message": error}
     return out
 
 
-def child(cid, running):
-    times = {"created": 1, "updated": 2, "busy": 2}
+def child(cid, running, created=200):
+    times = {"created": created, "updated": created, "busy": created + 1}
     if not running:
-        times["idle"] = 3
+        times["idle"] = created + 2
     return {"id": cid, "parentID": "ses", "time": times, "location": {"directory": "/x"}}
 
 
@@ -319,8 +330,9 @@ def run_prompt(mod, fake, task_id="t1"):
 
 def check_completion(mod) -> None:
     mod.POLL_INTERVAL_SEC = 0
+    mod.IDLE_SETTLE_SEC = 0
     mod.TASK_DEFAULT_TIMEOUT = 5
-    old = [idle("i0"), assistant("a0", "old reply", "stop"), user("u0")]
+    old = [idle("i0", created=150), assistant("a0", "old reply", "stop"), user("u0")]
 
     # _extract_text: text items and completed tool output; no reasoning.
     tools = [
@@ -401,6 +413,50 @@ def check_completion(mod) -> None:
         checks.expect(out["text"] == "done" and fake.listed == 5,
                       f"unknown state {sorted(broken)}: {out}, {fake.listed}")
 
+    # A subagent started before this prompt that never got time.idle (cut off
+    # by a restart) does not hold the task open; one that is active does.
+    stuck = {"ses": [child("ses_old", True, created=10)]}
+    fake = FakeOpenCode([frame(old, children=stuck), frame(done, children=stuck)])
+    out = run_prompt(mod, fake)
+    checks.expect(out["text"] == "done" and fake.listed == 3, f"stuck old child: {out}, {fake.listed}")
+    fake = FakeOpenCode([frame(old), frame(done, active={"ses_old"}, children=stuck),
+                         frame(done, children=stuck)])
+    out = run_prompt(mod, fake)
+    checks.expect(fake.listed == 4, f"active old child should hold the task: {fake.listed}")
+
+    # Subagents are followed SUBAGENT_DEPTH levels down and no further.
+    chain = {"ses": [child("k1", False)], "k1": [child("k2", False)], "k2": [child("k3", False)],
+             "k3": [child("k4", True)]}
+    fake = FakeOpenCode([frame(old), frame(done, children=chain)])
+    out = run_prompt(mod, fake)
+    asked = [c[2]["parentID"] for c in fake.calls if c[1] == "/api/session"]
+    checks.expect(out["text"] == "done" and "k3" not in asked, f"depth: {out}, asked {asked}")
+    chain["k2"] = [child("k3", True)]
+    fake = FakeOpenCode([frame(old), frame(done, children=chain), frame(done, children={"ses": []})])
+    out = run_prompt(mod, fake)
+    checks.expect(fake.listed == 4, f"a running third-level subagent should hold the task: {fake.listed}")
+
+    # The idle must also hold for IDLE_SETTLE_SEC, not just two polls.
+    mod.IDLE_SETTLE_SEC = 0.2
+    fake = FakeOpenCode([frame(old), frame(done)])
+    started = time.time()
+    run_prompt(mod, fake)
+    checks.expect(time.time() - started >= 0.2 and fake.listed > 3,
+                  f"settle window: {time.time() - started:.2f}s, {fake.listed} listings")
+    mod.IDLE_SETTLE_SEC = 0
+
+    # A failed read before the prompt fails the task instead of letting the
+    # previous turn's idle pass for the answer.
+    for broken in (FakeResponse(500), RuntimeError("down")):
+        fake = FakeOpenCode([frame(broken), frame(old)])
+        try:
+            out = run_prompt(mod, fake)
+            checks.fail(f"failed first listing ({broken!r}) returned {out}")
+        except Exception:  # noqa: BLE001
+            pass
+        checks.expect(not [c for c in fake.calls if c[0] == "POST"],
+                      f"prompt sent after a failed first listing: {fake.calls}")
+
     # A failed turn: completed, with the outcome and OpenCode's error.
     failed = [idle("i1", "failed", "model unavailable"), user()] + old
     out = run_prompt(mod, FakeOpenCode([frame(old), frame(failed)]))
@@ -418,11 +474,11 @@ def check_completion(mod) -> None:
     seen: list[str] = []
     orig_list = mod._list_messages
 
-    def spy(client, session_id):
+    def spy(client, session_id, strict=False):
         with mod._tasks_lock:
             if "t1" in mod._tasks:
                 seen.append(mod._tasks["t1"]["progress"])
-        return orig_list(client, session_id)
+        return orig_list(client, session_id, strict)
     mod._list_messages = spy
     try:
         run_prompt(mod, FakeOpenCode([frame(old), frame([user()] + old, active={"ses"}),
@@ -447,6 +503,7 @@ def check_completion(mod) -> None:
 def check_worker(mod) -> None:
     """_worker creates a 2.x session in the task's directory and records the outcome and diff."""
     mod.POLL_INTERVAL_SEC = 0
+    mod.IDLE_SETTLE_SEC = 0
     mod._start_worker = lambda task_id: None
     fake = FakeOpenCode([frame([]), frame([idle("i1"), assistant("a1", "fixed", "stop"), user()])])
     mod._client = lambda: fake

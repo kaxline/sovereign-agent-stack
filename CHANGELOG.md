@@ -35,7 +35,8 @@ the stack under another app.
 - `opencode-mcp` speaks the 2.x API. A coding task that starts subagents,
   which run in the background since OpenCode 2.3, counts as running until
   the session's newest message is `idle`, it is not in
-  `/api/session/active`, and no child session runs; without that check a
+  `/api/session/active`, and no child session runs, for five seconds;
+  without that check a
   task would end on the "launched a subagent" reply, with an empty diff.
   `coding_get_task_status` and `coding_get_task_result` add `outcome`
   (`succeeded`, `failed`, `interrupted`, or `timed_out` past
@@ -43,19 +44,22 @@ the stack under another app.
   The result's `diff` is a list of 2.x file diffs (`file`, `patch`,
   `additions`, `deletions`, `status`), followed by each subagent's entries
   with `subagent_session_id`. The 1.x synchronous `/message` fallback is
-  gone. See docs/opencode.md#when-a-task-is-done.
+  gone, and `coding_continue_task` refuses while another task still runs on
+  the same session. See docs/opencode.md#when-a-task-is-done.
 
 ### Upgrade steps
 
 - `scripts/upgrade.sh` runs the `upgrades/v0.3.23.sh` hook. On its first
   start OpenCode 2 clears the event table in `opencode.db` and rewrites every
-  session as a 2.x row, in the background and forward only. With
-  `OPENCODE_MCP_ENABLED` on, an `opencode_data` volume present and a 1.x
-  image in the `opencode` container, the hook stops `opencode-mcp` and
-  `opencode` and writes the volume to
-  `data/backups/opencode-before-2.5.1-<date>.tar`; a failed backup stops the
-  upgrade. It then rebuilds `opencode` and `opencode-mcp`, and `gptr-mcp`
-  when `GPTR_MCP_ENABLED` is on. `GET /api/experimental/migration/v1` on the
+  session as a 2.x row, in the background and forward only. With OpenCode
+  on (`OPENCODE_MCP_ENABLED`, or `coding` in `COMPOSE_PROFILES`), an
+  `opencode_data` volume present and the `opencode` container made from a
+  1.x image, the hook stops `opencode-mcp` and `opencode` and writes the
+  volume to `data/backups/opencode-before-2.5.1-<date>.tar`; a failed backup,
+  or a `docker compose config` that fails, stops the upgrade. It then
+  rebuilds `opencode`, `opencode-mcp` when `OPENCODE_MCP_ENABLED` is on, and
+  `gptr-mcp` when `GPTR_MCP_ENABLED` is on. A custom
+  `OPENCODE_SERVER_USERNAME` gets a notice when the hook removes it. `GET /api/experimental/migration/v1` on the
   OpenCode port shows the conversion's progress. Outside `upgrade.sh`, stop
   `opencode`, make the same backup, run `scripts/setup.sh` for the `gptr`
   entry, then `docker compose build opencode opencode-mcp gptr-mcp` and
