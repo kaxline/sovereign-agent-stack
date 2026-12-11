@@ -497,4 +497,95 @@ out="$(v322)" || fail "v0.3.22 bare: $out"
 case "$out" in *'"needs_user":[],"notices":[{'*'v0.23.6'*'}]'*) ;; *) fail "v0.3.22 bare result: $out" ;; esac
 [ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.22 bare up.sh args: $(cat "${stack}/up.args")"
 
+# --- v0.3.23 -------------------------------------------------------------------
+# OpenCode 2.5.1: opencode_data is backed up once while the container still has
+# a 1.x image, opencode, opencode-mcp and gptr-mcp are rebuilt, and
+# OPENCODE_SERVER_USERNAME leaves .env. The stub's opencode.version is what the
+# image's opencode --version prints; TAR_FAIL=1 makes the tar fail.
+new_stack v323
+cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+mkdir -p "${stack}/bin" "${stack}/stub"
+cat > "${stack}/bin/docker" << 'EOF'
+#!/bin/sh
+d="$(dirname "$0")/../stub"
+echo "$*" >> "$d/../docker.log"
+svc="$(printf '%s\n' "$@" | sed -n 's/^label=com.docker.compose.service=//p')"
+case "$*" in
+  "compose config") echo "name: proj" ;;
+  "volume ls"*volume=opencode_data*) [ -e "$d/opencode_data" ] && echo proj_opencode_data ;;
+  "volume ls"*) ;;
+  ps*status=running*) [ -e "$d/${svc}.running" ] && echo "id-${svc}" ;;
+  ps*) [ -e "$d/${svc}.image" ] && echo "id-${svc}" ;;
+  inspect*) cat "$d/${4#id-}.image" ;;
+  "run --rm --entrypoint opencode "*" --version") cat "$d/opencode.version" ;;
+  "stop "*) rm -f "$d/${2#id-}.running" ;;
+  compose*" run "*" tar opencode "*) [ -z "${TAR_FAIL:-}" ] || exit 1; echo TAR ;;
+esac
+exit 0
+EOF
+chmod +x "${stack}/bin/docker"
+echo assistant-opencode:local > "${stack}/stub/opencode.image"
+echo 1.19.6 > "${stack}/stub/opencode.version"
+: > "${stack}/stub/opencode.running"
+echo assistant-opencode-mcp:local > "${stack}/stub/opencode-mcp.image"
+: > "${stack}/stub/opencode-mcp.running"
+: > "${stack}/stub/opencode_data"
+printf '%s\n' 'COMPOSE_PROFILES=core,coding,research' 'OPENCODE_MCP_ENABLED=1' 'GPTR_MCP_ENABLED=1' \
+  'OPENCODE_SERVER_USERNAME=opencode' 'OPENCODE_SERVER_PASSWORD=pw' > "${stack}/.env"
+v323() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --from v0.3.22 --to v0.3.23 --json); }
+
+out="$(v323)" || fail "v0.3.23 hook failed: $out"
+[ "$(cat "${stack}"/data/backups/opencode-before-2.5.1-*.tar)" = TAR ] || fail "v0.3.23 no OpenCode backup"
+grep -qx 'stop id-opencode-mcp' "${stack}/docker.log" || fail "v0.3.23 opencode-mcp not stopped for the backup"
+grep -qx 'stop id-opencode' "${stack}/docker.log" || fail "v0.3.23 opencode not stopped for the backup"
+grep -q 'run --rm --no-deps -T --entrypoint tar opencode -C /home/opencode/.local/share -cf - opencode$' \
+  "${stack}/docker.log" || fail "v0.3.23 tar call: $(cat "${stack}/docker.log")"
+grep -q OPENCODE_SERVER_USERNAME "${stack}/.env" && fail "v0.3.23 left OPENCODE_SERVER_USERNAME in .env"
+grep -qx 'OPENCODE_SERVER_PASSWORD=pw' "${stack}/.env" || fail "v0.3.23 lost OPENCODE_SERVER_PASSWORD"
+up_args="$(cat "${stack}/up.args")"
+case "$up_args" in *"--build opencode --build opencode-mcp --build gptr-mcp"*) ;; *) fail "v0.3.23 up.sh args: $up_args" ;; esac
+python3 - "$(printf '%s\n' "$out" | tail -1)" << 'EOF' || fail "v0.3.23 done line: $out"
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["needs_user"] == [], d
+notes = [n["message"] for n in d["notices"] if "OpenCode" in n["message"]]
+assert len(notes) == 2, d
+assert "opencode-before-2.5.1-" in notes[0] and "migration/v1" in notes[0], d
+assert "2.5.1" in notes[1] and "subagents" in notes[1], d
+EOF
+
+# A second run makes no new backup and stops nothing.
+rm "${stack}/docker.log"
+: > "${stack}/stub/opencode.running"
+out="$(v323)" || fail "v0.3.23 second run failed: $out"
+[ "$(find "${stack}/data/backups" -name 'opencode-before-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.23 second backup"
+grep -Eq '^(stop|compose.* run )' "${stack}/docker.log" && fail "v0.3.23 second run touched containers: $(cat "${stack}/docker.log")"
+
+# A container already on 2.x is not backed up: its data has been converted.
+rm -f "${stack}"/data/backups/opencode-before-*.tar "${stack}/docker.log"
+echo 'opencode v2.5.1' > "${stack}/stub/opencode.version"
+out="$(v323)" || fail "v0.3.23 on 2.x failed: $out"
+compgen -G "${stack}/data/backups/opencode-before-*" > /dev/null && fail "v0.3.23 backed up data 2.x already converted"
+grep -q '^stop' "${stack}/docker.log" && fail "v0.3.23 stopped a 2.x opencode"
+
+# A failed tar stops the upgrade before the start and leaves nothing behind.
+echo 1.19.6 > "${stack}/stub/opencode.version"
+rm -f "${stack}/up.args"
+set +e
+out="$(TAR_FAIL=1 v323 2> /dev/null)"
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "v0.3.23 failed backup exit ${rc}: $out"
+case "$out" in *"couldn't back up OpenCode's data"*) ;; *) fail "v0.3.23 failed backup message: $out" ;; esac
+[ -z "$(find "${stack}/data/backups" -name 'opencode-*')" ] || fail "v0.3.23 failed backup left a file"
+[ ! -e "${stack}/up.args" ] || fail "v0.3.23 started after a failed backup"
+
+# OpenCode and gptr off: no OpenCode backup, rebuild or notice.
+printf 'COMPOSE_PROFILES=core\n' > "${stack}/.env"
+rm -f "${stack}/docker.log" "${stack}/up.args"
+out="$(v323)" || fail "v0.3.23 bare: $out"
+case "$(cat "${stack}/up.args")" in *opencode* | *gptr*) fail "v0.3.23 bare up.sh args: $(cat "${stack}/up.args")" ;; esac
+case "$out" in *OpenCode*) fail "v0.3.23 bare notices: $out" ;; esac
+compgen -G "${stack}/data/backups/opencode-before-*" > /dev/null && fail "v0.3.23 bare made a backup"
+
 echo "ok upgrade.sh"

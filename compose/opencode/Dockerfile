@@ -1,5 +1,5 @@
-# OpenCode image + git. Upstream ships no git binary, so `git rev-parse`
-# worktree detection fails and every directory resolves to the `global` project.
+# OpenCode image + git. Upstream ships no git binary, so OpenCode finds no
+# repository roots and its session diffs (git snapshots) come back empty.
 # Pinned: latest moves under a rebuild. Override with --build-arg.
 ARG OPENCODE_VERSION=2.5.1
 FROM ghcr.io/anomalyco/opencode:${OPENCODE_VERSION}

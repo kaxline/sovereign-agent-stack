@@ -12,7 +12,7 @@ It calls `llm-proxy` (`http://llm-proxy:4000/v1`) with the placeholder `local-ll
 
 1. In `.env`, set `OPENCODE_SERVER_PASSWORD` (defaults are in `.env.example`).
 2. Start the stack: `docker compose up -d` (or just `docker compose up -d opencode`).
-3. Open `http://localhost:4096` and sign in with `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD`.
+3. Open `http://localhost:4096` and sign in as `opencode` with `OPENCODE_SERVER_PASSWORD`. OpenCode 2 has no username setting.
 4. Confirm the default model in `opencode/opencode.local.json` matches what your server is serving (same id as `LLM_MODEL` in `.env` is a good convention).
 
 ### Example: LM Studio
@@ -43,7 +43,7 @@ After changing `.env`, recreate the container:
 docker compose up -d opencode
 ```
 
-In the web UI, click **Open project** and enter the absolute path of a repo (Tab completes). The picker starts at the server's home directory (`/root`), not your code, so type the full path the first time; after that it shows up under recent projects. Changes made by OpenCode appear on your host immediately.
+In the web UI, open a project by the absolute path of a repo. Changes made by OpenCode appear on your host immediately.
 
 Config, sessions, and credentials persist in `opencode_config` and `opencode_data` volumes across restarts. If you previously used the old `opencode_workspace` named volume, you can remove it with:
 
@@ -53,16 +53,15 @@ docker volume rm assistant_opencode_workspace 2>/dev/null || true
 
 ### Why the image is built locally
 
-The upstream OpenCode image ships without a `git` binary, and OpenCode shells out to `git rev-parse` to find a directory's worktree root. Without it, every directory resolves to the single built-in `global` project, which costs you the per-repo project list, the per-repo session history, and any useful VCS diffs. [compose/opencode/Dockerfile](../compose/opencode/Dockerfile) is a thin layer over the upstream image that adds `git` and `openssh-client`, and marks bind-mounted repos as safe directories so git does not reject them for dubious ownership.
+The upstream OpenCode image ships without a `git` binary. OpenCode shells out to git to find a directory's repository root and to take the snapshots its session diffs come from. Without git each directory is a project of its own and every session diff is empty, so `coding_get_task_result` would return no diff. [compose/opencode/Dockerfile](../compose/opencode/Dockerfile) is a thin layer over the upstream image that adds `git` and `openssh-client`, and marks bind-mounted repos as safe directories so git does not reject them for dubious ownership.
 
 Confirm project detection is working:
 
 ```bash
-curl -s -u "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD" \
-  "http://localhost:4096/project?directory=$OPENCODE_WORKSPACE_HOST/my-project"
+curl -s -u "opencode:$OPENCODE_SERVER_PASSWORD" http://localhost:4096/api/project
 ```
 
-A project whose `worktree` is the repo path means git resolution succeeded. An `id` of `global` with a `worktree` of `/` means it failed.
+Each project's `canonical` path should be a repository root. A subfolder of a repo listed as a project of its own means git resolution failed.
 
 ### Hiding secrets from the agent
 
@@ -101,7 +100,12 @@ OpenCode is pre-configured with two MCP sidecars in `opencode/opencode.local.jso
 - **searxng** (`mcp-searxng`) — fast web search: `searxng_web_search`, `web_url_read`
 - **gptr** (`gptr-mcp`) — deep research: `deep_research`, `quick_search`, `write_report`, etc.
 
-MCP tools load when the agent invokes them during a session.
+MCP tools load when the agent invokes them during a session. OpenCode 2 reaches remote MCP servers over streamable HTTP only: it has no SSE client and skips an entry with `"type": "sse"` without an error. `gptr-mcp` serves streamable HTTP at `/mcp` for it (Hermes stays on `/sse`), and setup moves an older `opencode.local.json`'s gptr entry there. It warns about any other SSE entry it finds. Check which servers connected with:
+
+```bash
+curl -s -u "opencode:$OPENCODE_SERVER_PASSWORD" \
+  "http://localhost:4096/api/mcp?directory=$OPENCODE_WORKSPACE_HOST"
+```
 
 ## API access
 
@@ -109,15 +113,17 @@ The same port exposes the OpenAPI server for programmatic use (e.g. future n8n w
 
 | Endpoint | Description |
 |---|---|
-| `GET /global/health` | Health check |
-| `GET /doc` | OpenAPI 3.1 spec |
-| `POST /session` | Create a new session |
-| `POST /session/{id}/message` | Send a prompt |
+| `GET /api/info` | Version and server info (the compose healthcheck) |
+| `GET /openapi.json` | OpenAPI spec; `GET /doc` renders it |
+| `POST /api/session` | Create a session; `location.directory` in the body picks the folder |
+| `POST /api/session/{id}/prompt` | Send a prompt; returns at once |
+| `GET /api/session/{id}/message` | Messages, newest first with `order=desc` |
+| `GET /api/session/active` | Sessions running now |
 
-Inside the compose network, use `http://opencode:4096` with HTTP basic auth.
+Replies wrap their payload in `{"data": ...}`. Inside the compose network, use `http://opencode:4096` with HTTP basic auth, user `opencode`.
 
 ```bash
-curl -u opencode:$OPENCODE_SERVER_PASSWORD http://localhost:4096/global/health
+curl -u "opencode:$OPENCODE_SERVER_PASSWORD" http://localhost:4096/api/info
 ```
 
 ## Hermes delegation
@@ -129,6 +135,12 @@ With the `coding` profile, Hermes can run coding jobs through OpenCode without o
 | `opencode` | Coding harness (LSP, edits, shell, git-aware sessions) |
 | `opencode-mcp` | Thin SSE MCP bridge (`coding_*` tools) |
 | Hermes | User-facing chat; `delegate-coding` skill routes locate/diagnose and implement/refactor/test work |
+
+### When a task is done
+
+`coding_wait_for_task` and `coding_get_task_status` report a task as running until OpenCode has finished with it. Since OpenCode 2.3 a subagent runs in the background: the session replies that it started one, goes idle, and is woken again when the subagent's result arrives. So `opencode-mcp` counts a task as done only when the session's newest message is `idle`, the session is not in `GET /api/session/active`, and none of its child sessions (three levels down) is running, on two polls in a row. Subagents stay allowed.
+
+A completed task carries `outcome`: `succeeded`, `failed` or `interrupted` as OpenCode reports it, or `timed_out` when it ran past `OPENCODE_MCP_TASK_TIMEOUT` (default 600 seconds). A `failed` outcome comes with OpenCode's `error` message. `coding_get_task_result` returns the session's file diffs, followed by those of its subagents, whose edits OpenCode keeps in their own sessions; each of those entries has `subagent_session_id`, and a patch the parent already lists is not repeated.
 
 ### Coding roots
 

@@ -1366,8 +1366,8 @@ services:
   opencode:
     profiles: ["coding"]
     container_name: ${CONTAINER_PREFIX:-}opencode
-    # Local image adds git. Upstream ships none, which breaks worktree detection
-    # and collapses every directory into the single `global` project.
+    # Local image adds git. Upstream ships none, and without it OpenCode finds
+    # no repository roots and its session diffs come back empty.
     build:
       context: ./compose/opencode
     image: ${IMAGE_PREFIX:-assistant}-opencode:local
