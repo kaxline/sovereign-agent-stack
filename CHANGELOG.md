@@ -6,6 +6,65 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
+## Unreleased
+
+### Breaking
+
+- OpenCode 1.19.6 -> 2.5.1. The OpenCode port (`OPENCODE_PORT`, default
+  4096) now serves the 2.x API under `/api/...`, with replies wrapped in
+  `{"data": ...}` and a new message shape. A client that called the 1.x
+  routes (`/global/health`, `/session`, `/session/{id}/prompt_async`,
+  `/session/status`) has to move to `/api/info`, `/api/session`,
+  `/api/session/{id}/prompt` and `/api/session/active`. The `opencode`
+  service runs `serve` instead of `web`, and the web UI on that port is the
+  2.x one.
+- `OPENCODE_SERVER_USERNAME` is gone from compose and `.env.example`, and the
+  upgrade hook removes it from `.env`: 2.x always uses the username
+  `opencode`. `OPENCODE_SERVER_PASSWORD` keeps its name.
+- OpenCode 2 has no SSE client for MCP and skips an entry with
+  `"type": "sse"` without an error. `gptr-mcp` now also serves streamable
+  HTTP at `http://gptr-mcp:8000/mcp`, `opencode/opencode.json` points `gptr`
+  there with `"type": "remote"`, and `setup.sh` moves the same entry in an
+  existing `opencode/opencode.local.json`. Any other SSE server in that file
+  gets a warning from setup and stays unreachable from OpenCode until it is
+  pointed at a streamable HTTP endpoint. Hermes still connects to
+  `gptr-mcp` over `/sse`.
+
+### Changed
+
+- `opencode-mcp` speaks the 2.x API. A coding task that starts subagents,
+  which run in the background since OpenCode 2.3, counts as running until
+  the session's newest message is `idle`, it is not in
+  `/api/session/active`, and no child session runs, for five seconds;
+  without that check a
+  task would end on the "launched a subagent" reply, with an empty diff.
+  `coding_get_task_status` and `coding_get_task_result` add `outcome`
+  (`succeeded`, `failed`, `interrupted`, or `timed_out` past
+  `OPENCODE_MCP_TASK_TIMEOUT`), and a failed turn adds OpenCode's `error`.
+  The result's `diff` is a list of 2.x file diffs (`file`, `patch`,
+  `additions`, `deletions`, `status`), followed by each subagent's entries
+  with `subagent_session_id`. The 1.x synchronous `/message` fallback is
+  gone, and `coding_continue_task` refuses while another task still runs on
+  the same session. See docs/opencode.md#when-a-task-is-done.
+
+### Upgrade steps
+
+- `scripts/upgrade.sh` runs the `upgrades/v0.3.23.sh` hook. On its first
+  start OpenCode 2 clears the event table in `opencode.db` and rewrites every
+  session as a 2.x row, in the background and forward only. With OpenCode
+  on (`OPENCODE_MCP_ENABLED`, or `coding` in `COMPOSE_PROFILES`), an
+  `opencode_data` volume present and the `opencode` container made from a
+  1.x image, the hook stops `opencode-mcp` and `opencode` and writes the
+  volume to `data/backups/opencode-before-2.5.1-<date>.tar`; a failed backup,
+  or a `docker compose config` that fails, stops the upgrade. It then
+  rebuilds `opencode`, `opencode-mcp` when `OPENCODE_MCP_ENABLED` is on, and
+  `gptr-mcp` when `GPTR_MCP_ENABLED` is on. A custom
+  `OPENCODE_SERVER_USERNAME` gets a notice when the hook removes it. `GET /api/experimental/migration/v1` on the
+  OpenCode port shows the conversion's progress. Outside `upgrade.sh`, stop
+  `opencode`, make the same backup, run `scripts/setup.sh` for the `gptr`
+  entry, then `docker compose build opencode opencode-mcp gptr-mcp` and
+  `make up`.
+
 ## v0.3.22 — 2026-12-11
 
 ### Breaking

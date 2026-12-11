@@ -95,7 +95,9 @@ listed there is not a coding target.
 1. `coding_start_task(directory="<abs-repo>", prompt="<self-contained task>")`
    — include “run tests until they pass” when tests matter.
 2. `coding_wait_for_task(task_id=...)` (repeat if `timed_out`).
-3. `coding_get_task_result(task_id=...)` and summarize what changed.
+3. `coding_get_task_result(task_id=...)` and summarize what changed. An
+   `outcome` other than `succeeded` (`failed`, `interrupted`, `timed_out`)
+   means the work may be partial: say so, with any `error`.
 4. Follow-ups: `coding_continue_task(task_id=..., prompt=...)`.
 
 ## Access outside coding roots

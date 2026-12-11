@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks for opencode-mcp: root handling (needs_access hint, path aliases),
 task bookkeeping (status, wait, continue, eviction of finished tasks) and
-task completion (_run_prompt against a scripted fake OpenCode: when a turn
-counts as finished, the /message fallback and the timeout paths).
+task completion (_run_prompt against a scripted fake OpenCode 2.x: when a turn
+counts as finished, background subagents, failed turns and the timeout paths).
 
 Stdlib only. fastmcp, httpx and starlette are stubbed so server.py imports
 without the container's dependencies; no tool talks to OpenCode here. The
@@ -143,6 +143,15 @@ def check_tasks(mod) -> None:
         return
     mod._tasks_lock.release()
 
+    # A follow-up waits until nothing runs on the session.
+    with mod._tasks_lock:
+        mod._tasks[first]["status"] = "running"
+    out = mod.coding_continue_task.fn(first, "too soon")
+    checks.expect(out.get("ok") is False and "still running" in out.get("error", ""),
+                  f"continue while running: {out}")
+    with mod._tasks_lock:
+        mod._tasks[first]["status"] = "completed"
+
     out = mod.coding_continue_task.fn(first, "and the docs")
     child = out.get("task_id")
     checks.expect(out.get("parent_task_id") == first, f"continue: {out}")
@@ -213,59 +222,107 @@ class FakeResponse:
             raise RuntimeError(f"HTTP {self.status_code}")
 
 
-class FakeOpenCode:
-    """A stand-in for the httpx client _run_prompt gets.
+def frame(messages, active=(), children=None):
+    """One poll's view of OpenCode: messages newest first, the active session
+    ids, and child sessions by parent id (an Exception makes that call fail)."""
+    return {"messages": messages, "active": active, "children": children or {}}
 
-    Each GET of the message list returns the next of *snapshots* (the first is
-    the list before the prompt), then the last one again. *status* is what
-    GET /session/status answers for the session.
+
+class FakeOpenCode:
+    """A stand-in for the httpx client, speaking the OpenCode 2.x /api shapes.
+
+    Each GET of the message list moves to the next of *frames* (the first is
+    the session before the prompt), then stays on the last one. The active map
+    and child lists answer from the frame the last message list came from.
     """
 
-    def __init__(self, snapshots, status=None, async_code=204, message_reply=None):
-        self.snapshots = list(snapshots)
-        self.status = status
-        self.async_code = async_code
-        self.message_reply = message_reply
+    def __init__(self, frames, prompt_code=200):
+        self.frames = list(frames)
+        self.prompt_code = prompt_code
         self.calls: list[tuple] = []
         self.listed = 0
+        self.current = self.frames[0]
+
+    @staticmethod
+    def _answer(value, wrap):
+        if isinstance(value, Exception):
+            raise value
+        if isinstance(value, FakeResponse):
+            return value
+        return FakeResponse(200, {"data": wrap(value)})
 
     def get(self, path, params=None):
         self.calls.append(("GET", path, params))
-        if path == "/session/status":
-            if isinstance(self.status, Exception):
-                raise self.status
-            if isinstance(self.status, FakeResponse):
-                return self.status
-            return FakeResponse(200, {} if self.status is None else {"ses": self.status})
-        i = min(self.listed, len(self.snapshots) - 1)
-        self.listed += 1
-        return FakeResponse(200, self.snapshots[i])
+        if path == "/api/session/active":
+            return self._answer(self.current["active"],
+                                lambda ids: {i: {"type": "running"} for i in ids})
+        if path == "/api/session":
+            kids = self.current["children"].get(params["parentID"], [])
+            return self._answer(kids, list)
+        if path.endswith("/message"):
+            self.current = self.frames[min(self.listed, len(self.frames) - 1)]
+            self.listed += 1
+            if isinstance(self.current["messages"], (Exception, FakeResponse)):
+                return self._answer(self.current["messages"], list)
+            return FakeResponse(200, {"data": self.current["messages"], "cursor": {}})
+        if path.endswith("/diff"):
+            sid = path.split("/")[3]
+            # Every session also lists shared.py with the same patch, as OpenCode
+            # does when parent and subagent edit one file.
+            return FakeResponse(200, {"data": [
+                {"file": f"{sid}.py", "patch": "+x", "additions": 1, "deletions": 0, "status": "modified"},
+                {"file": "shared.py", "patch": "+y", "additions": 1, "deletions": 0, "status": "modified"},
+            ]})
+        return FakeResponse(404, {"_tag": "NotFound"})
 
     def post(self, path, params=None, json=None):
         self.calls.append(("POST", path, params, json))
-        if path.endswith("/prompt_async"):
-            return FakeResponse(self.async_code)
-        return FakeResponse(200, self.message_reply)
+        if path == "/api/session":
+            return FakeResponse(200, {"data": {"id": "ses_new", "location": json["location"]}})
+        return FakeResponse(self.prompt_code, {"data": {"id": "msg_u", "type": "user"}})
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
 
 
-def user(text="do it"):
-    return {"info": {"role": "user", "id": "u"}, "parts": [{"type": "text", "text": text}]}
+def user(mid="u1", text="do it"):
+    return {"id": mid, "type": "user", "text": text, "time": {"created": 100}}
 
 
-def assistant(mid, finish=None, text="", completed=None):
-    info = {"role": "assistant", "id": mid}
-    if finish is not None:
-        info["finish"] = finish
-    if completed is not None:
-        info["time"] = {"created": 1, "completed": completed}
-    return {"info": info, "parts": [{"type": "text", "text": text}] if text else []}
+def assistant(mid, text="", finish=None, tools=()):
+    content = [{"type": "reasoning", "text": "thinking"}]
+    if text:
+        content.append({"type": "text", "text": text})
+    content.extend(tools)
+    out = {"id": mid, "type": "assistant", "agent": "build", "model": {"id": "m"},
+           "content": content, "time": {"created": 1}}
+    if finish:
+        out["finish"] = finish
+    return out
+
+
+def idle(mid, outcome="succeeded", error=None, created=100):
+    out = {"id": mid, "type": "idle", "outcome": outcome, "time": {"created": created}}
+    if error:
+        out["error"] = {"type": "ProviderError", "message": error}
+    return out
+
+
+def child(cid, running, created=200):
+    times = {"created": created, "updated": created, "busy": created + 1}
+    if not running:
+        times["idle"] = created + 2
+    return {"id": cid, "parentID": "ses", "time": times, "location": {"directory": "/x"}}
 
 
 def run_prompt(mod, fake, task_id="t1"):
     with mod._tasks_lock:
         mod._tasks[task_id] = {"status": "running", "progress": ""}
     try:
-        return mod._run_prompt(fake, "ses", "do it", "/Users/you/code/app", task_id)
+        return mod._run_prompt(fake, "ses", "do it", task_id)
     finally:
         with mod._tasks_lock:
             mod._tasks.pop(task_id, None)
@@ -273,126 +330,218 @@ def run_prompt(mod, fake, task_id="t1"):
 
 def check_completion(mod) -> None:
     mod.POLL_INTERVAL_SEC = 0
+    mod.IDLE_SETTLE_SEC = 0
     mod.TASK_DEFAULT_TIMEOUT = 5
-    old = assistant("a0", "stop", "old reply", completed=1)
+    old = [idle("i0", created=150), assistant("a0", "old reply", "stop"), user("u0")]
 
-    # _extract_text: text parts, completed tool output, nothing else.
-    parts = [
-        {"type": "text", "text": "plan"},
-        {"type": "tool", "tool": "bash", "state": {"status": "completed", "output": "ok"}},
-        {"type": "tool", "tool": "bash", "state": {"status": "running", "output": "half"}},
-        {"type": "tool", "state": {"status": "completed", "output": "anon"}},
-        {"type": "reasoning", "text": "hidden"},
+    # _extract_text: text items and completed tool output; no reasoning.
+    tools = [
+        {"type": "tool", "id": "c1", "name": "bash", "time": {"created": 1},
+         "state": {"status": "completed", "input": {}, "content": [{"type": "text", "text": "ok"},
+                                                                    {"type": "file", "uri": "x"}]}},
+        {"type": "tool", "id": "c2", "name": "bash", "time": {"created": 1},
+         "state": {"status": "running", "input": {}}},
+        {"type": "tool", "id": "c3", "time": {"created": 1},
+         "state": {"status": "completed", "input": {}, "content": [{"type": "text", "text": "anon"}]}},
         "junk",
     ]
-    got = mod._extract_text(parts)
-    checks.expect(got == "plan\n[bash] ok\n[tool] anon", f"_extract_text parts: {got!r}")
-    checks.expect(mod._extract_text({"parts": parts[:1]}) == "plan", "_extract_text on a message dict")
-    checks.expect(mod._extract_text(None) == "" and mod._extract_text("raw") == "raw",
-                  "_extract_text on None and a string")
+    got = mod._extract_text(assistant("a", "plan", tools=tools))
+    checks.expect(got == "plan\n[bash] ok\n[tool] anon", f"_extract_text: {got!r}")
+    checks.expect(mod._extract_text(None) == "" and mod._extract_text(user()) == "",
+                  "_extract_text on None and a user message")
 
-    # _assistant_snapshot: the latest assistant message, by info.role or role.
-    snap = mod._assistant_snapshot([old, assistant("a1", "tool-calls", "mid"), user()])
-    checks.expect(snap == {"id": "a1", "finish": "tool-calls", "completed": None, "text": "mid"},
-                  f"snapshot skips a trailing user message: {snap}")
-    snap = mod._assistant_snapshot([{"role": "model", "info": {"id": "m1"}, "parts": []}])
-    checks.expect(snap["id"] == "m1", f"snapshot takes role model outside info: {snap}")
-    checks.expect(mod._assistant_snapshot([user()])["id"] is None, "snapshot with no assistant message")
-
-    # _prompt_finished: the finish vocabulary.
-    def finished(before, **snap):
-        return mod._prompt_finished(before, {"id": "a1", "finish": None, "completed": None, **snap})
-    for finish in ("stop", "end_turn", "length", "error", "cancelled", "aborted", "STOP"):
-        checks.expect(finished("a0", finish=finish), f"finish={finish} should end the turn")
-    checks.expect(not finished("a0", finish="tool-calls", completed=5), "tool-calls is not the end")
-    checks.expect(not finished("a0", finish="tool_calls", completed=5), "tool_calls is not the end")
-    checks.expect(not finished("a0", completed=5), "time.completed without finish is not the end")
-    checks.expect(finished("a0", finish="other", completed=5), "time.completed with another finish ends")
-    checks.expect(not finished("a0", finish="other"), "an unknown finish without time.completed")
-    checks.expect(not finished("a1", finish="stop"), "the assistant message from before the prompt")
-    checks.expect(not mod._prompt_finished(None, {"id": None, "finish": "stop"}), "no assistant id")
-
-    # _session_busy: each status shape.
-    busy_cases = [
-        ({"type": "busy"}, True), ({"status": "running"}, True), ("working", True),
-        ({"type": "idle"}, False), ("done", False), ({"type": "retry"}, None), (None, None),
-        (FakeResponse(500), None), (RuntimeError("down"), None),
-    ]
-    for status, want in busy_cases:
-        got = mod._session_busy(FakeOpenCode([[]], status=status), "ses")
-        checks.expect(got is want, f"_session_busy({status!r}): want {want}, got {got}")
-
-    # A tool-call turn, then the stop turn: returns the stop turn's text.
+    # A tool-call turn, then the stop turn and idle: the stop turn's text, after
+    # the idle message is seen twice.
     fake = FakeOpenCode([
-        [user(), old],
-        [user(), old, user(), assistant("a1", "tool-calls", "editing", completed=2)],
-        [user(), old, user(), assistant("a1", "tool-calls", "editing", completed=2),
-         assistant("a2", "stop", "all done", completed=3)],
+        frame(old),
+        frame([assistant("a1", "editing", "tool-calls"), user()] + old, active={"ses"}),
+        frame([idle("i1"), assistant("a2", "all done", "stop"),
+               assistant("a1", "editing", "tool-calls"), user()] + old),
     ])
     out = run_prompt(mod, fake)
-    checks.expect(out == {"raw": None, "text": "all done"}, f"tool-calls then stop: {out}")
-    checks.expect(fake.listed == 3, f"tool-calls then stop listed messages {fake.listed} times")
+    checks.expect(out == {"text": "all done", "outcome": "succeeded"}, f"tool-calls then idle: {out}")
+    checks.expect(fake.listed == 4, f"tool-calls then idle listed messages {fake.listed} times")
     post = [c for c in fake.calls if c[0] == "POST"]
-    checks.expect(len(post) == 1 and post[0][1] == "/session/ses/prompt_async"
-                  and post[0][2] == {"directory": "/Users/you/code/app"}
-                  and post[0][3] == {"parts": [{"type": "text", "text": "do it"}]},
-                  f"prompt_async request: {post}")
+    checks.expect(post == [("POST", "/api/session/ses/prompt", None, {"text": "do it"})],
+                  f"prompt request: {post}")
+    listing = [c for c in fake.calls if c[1].endswith("/message")]
+    checks.expect(all(c[2] == {"order": "desc", "limit": mod.MESSAGE_PAGE} for c in listing),
+                  f"message list params: {listing[:1]}")
 
-    # The previous reply is still the latest for a while: not mistaken for the answer.
-    fake = FakeOpenCode([[user(), old], [user(), old], [user(), old, user()],
-                         [user(), old, user(), assistant("a1", "end_turn", "new reply")]])
+    # The idle message from before the prompt is not the answer.
+    fake = FakeOpenCode([frame(old), frame(old), frame([user()] + old, active={"ses"}),
+                         frame([idle("i1"), assistant("a1", "new reply", "stop"), user()] + old)])
     out = run_prompt(mod, fake)
-    checks.expect(out["text"] == "new reply" and fake.listed == 4, f"stale previous id: {out}, {fake.listed}")
+    checks.expect(out["text"] == "new reply" and fake.listed == 5, f"stale idle: {out}, {fake.listed}")
 
-    # time.completed alone never ends the turn; finish=stop on the same message does.
-    fake = FakeOpenCode([[old], [old, assistant("a1", None, "almost", completed=4)],
-                         [old, assistant("a1", "stop", "finished", completed=4)]])
+    # A background subagent: the parent says "launched" and goes idle while the
+    # child runs, then the child's result wakes it. Only the second idle ends it.
+    launched = [idle("i1"), assistant("a1", "launched", "stop"), user()] + old
+    woken = [assistant("a2", "", None), {"id": "s1", "type": "synthetic", "text": "<background-result>",
+                                          "time": {"created": 1}}] + launched
+    fake = FakeOpenCode([
+        frame(old),
+        frame(launched, active={"ses_kid"}, children={"ses": [child("ses_kid", True)]}),
+        frame(launched, children={"ses": [child("ses_kid", True)]}),
+        frame(launched, children={"ses": [child("ses_kid", False)]}),
+        frame(woken, active={"ses"}, children={"ses": [child("ses_kid", False)]}),
+        frame([idle("i2"), assistant("a3", "subagent wrote b.txt", "stop")] + woken,
+              children={"ses": [child("ses_kid", False)]}),
+    ])
     out = run_prompt(mod, fake)
-    checks.expect(out["text"] == "finished" and fake.listed == 3, f"time.completed alone: {out}")
+    checks.expect(out == {"text": "subagent wrote b.txt", "outcome": "succeeded"},
+                  f"background subagent: {out}")
+    checks.expect(fake.listed == 7, f"background subagent listed messages {fake.listed} times")
+
+    # A grandchild still running keeps the task open, like a child does.
+    done = [idle("i1"), assistant("a1", "done", "stop"), user()] + old
+    fake = FakeOpenCode([
+        frame(old),
+        frame(done, children={"ses": [child("ses_kid", False)], "ses_kid": [child("ses_gk", True)]}),
+        frame(done, children={"ses": [child("ses_kid", False)], "ses_kid": [child("ses_gk", True)]}),
+        frame(done, children={"ses": [child("ses_kid", False)], "ses_kid": [child("ses_gk", False)]}),
+    ])
+    out = run_prompt(mod, fake)
+    checks.expect(out["text"] == "done" and fake.listed == 5, f"grandchild: {out}, {fake.listed}")
+
+    # When the active map or the child list cannot be read, the task is not done.
+    for broken in ({"active": RuntimeError("down")}, {"active": FakeResponse(500)},
+                   {"children": {"ses": RuntimeError("down")}}):
+        bad = dict(frame(done), **broken)
+        fake = FakeOpenCode([frame(old), bad, bad, frame(done), frame(done)])
+        out = run_prompt(mod, fake)
+        checks.expect(out["text"] == "done" and fake.listed == 5,
+                      f"unknown state {sorted(broken)}: {out}, {fake.listed}")
+
+    # A subagent started before this prompt that never got time.idle (cut off
+    # by a restart) does not hold the task open; one that is active does.
+    stuck = {"ses": [child("ses_old", True, created=10)]}
+    fake = FakeOpenCode([frame(old, children=stuck), frame(done, children=stuck)])
+    out = run_prompt(mod, fake)
+    checks.expect(out["text"] == "done" and fake.listed == 3, f"stuck old child: {out}, {fake.listed}")
+    fake = FakeOpenCode([frame(old), frame(done, active={"ses_old"}, children=stuck),
+                         frame(done, children=stuck)])
+    out = run_prompt(mod, fake)
+    checks.expect(fake.listed == 4, f"active old child should hold the task: {fake.listed}")
+
+    # Subagents are followed SUBAGENT_DEPTH levels down and no further.
+    chain = {"ses": [child("k1", False)], "k1": [child("k2", False)], "k2": [child("k3", False)],
+             "k3": [child("k4", True)]}
+    fake = FakeOpenCode([frame(old), frame(done, children=chain)])
+    out = run_prompt(mod, fake)
+    asked = [c[2]["parentID"] for c in fake.calls if c[1] == "/api/session"]
+    checks.expect(out["text"] == "done" and "k3" not in asked, f"depth: {out}, asked {asked}")
+    chain["k2"] = [child("k3", True)]
+    fake = FakeOpenCode([frame(old), frame(done, children=chain), frame(done, children={"ses": []})])
+    out = run_prompt(mod, fake)
+    checks.expect(fake.listed == 4, f"a running third-level subagent should hold the task: {fake.listed}")
+
+    # The idle must also hold for IDLE_SETTLE_SEC, not just two polls.
+    mod.IDLE_SETTLE_SEC = 0.2
+    fake = FakeOpenCode([frame(old), frame(done)])
+    started = time.time()
+    run_prompt(mod, fake)
+    checks.expect(time.time() - started >= 0.2 and fake.listed > 3,
+                  f"settle window: {time.time() - started:.2f}s, {fake.listed} listings")
+    mod.IDLE_SETTLE_SEC = 0
+
+    # A failed read before the prompt fails the task instead of letting the
+    # previous turn's idle pass for the answer.
+    for broken in (FakeResponse(500), RuntimeError("down")):
+        fake = FakeOpenCode([frame(broken), frame(old)])
+        try:
+            out = run_prompt(mod, fake)
+            checks.fail(f"failed first listing ({broken!r}) returned {out}")
+        except Exception:  # noqa: BLE001
+            pass
+        checks.expect(not [c for c in fake.calls if c[0] == "POST"],
+                      f"prompt sent after a failed first listing: {fake.calls}")
+
+    # A failed turn: completed, with the outcome and OpenCode's error.
+    failed = [idle("i1", "failed", "model unavailable"), user()] + old
+    out = run_prompt(mod, FakeOpenCode([frame(old), frame(failed)]))
+    checks.expect(out == {"text": "", "outcome": "failed", "error": "model unavailable"},
+                  f"failed outcome: {out}")
+
+    # A prompt the server refuses raises, so the task fails.
+    try:
+        out = run_prompt(mod, FakeOpenCode([frame(old)], prompt_code=404))
+        checks.fail(f"refused prompt returned {out}")
+    except RuntimeError as exc:
+        checks.expect("404" in str(exc), f"refused prompt: {exc}")
 
     # Progress while busy, in a session with no assistant text yet.
     seen: list[str] = []
-    fake = FakeOpenCode([[user()], [user()], [user(), assistant("a1", "stop", "x")]], status={"type": "busy"})
     orig_list = mod._list_messages
 
-    def spy(client, session_id, directory):
+    def spy(client, session_id, strict=False):
         with mod._tasks_lock:
             if "t1" in mod._tasks:
                 seen.append(mod._tasks["t1"]["progress"])
-        return orig_list(client, session_id, directory)
+        return orig_list(client, session_id, strict)
     mod._list_messages = spy
     try:
-        run_prompt(mod, fake)
+        run_prompt(mod, FakeOpenCode([frame(old), frame([user()] + old, active={"ses"}),
+                                      frame([idle("i1"), assistant("a1", "x", "stop"), user()] + old)]))
     finally:
         mod._list_messages = orig_list
     checks.expect("OpenCode session busy…" in seen, f"busy progress: {seen}")
 
-    # prompt_async missing (404): the synchronous /message reply is used.
-    reply = {"info": {"role": "assistant", "id": "a1"},
-             "parts": [{"type": "text", "text": "sync reply"},
-                       {"type": "tool", "tool": "bash", "state": {"status": "completed", "output": "ran"}}]}
-    fake = FakeOpenCode([[old]], async_code=404, message_reply=reply)
-    out = run_prompt(mod, fake)
-    checks.expect(out == {"raw": reply, "text": "sync reply\n[bash] ran"}, f"/message fallback: {out}")
-    post = [c for c in fake.calls if c[0] == "POST"]
-    checks.expect([c[1] for c in post] == ["/session/ses/prompt_async", "/session/ses/message"]
-                  and post[1][2] == {"directory": "/Users/you/code/app"} and post[1][3] == post[0][3],
-                  f"/message fallback requests: {post}")
-    fake = FakeOpenCode([[old]], async_code=404, message_reply={"info": {"id": "a1"}, "parts": []})
-    out = run_prompt(mod, fake)
-    checks.expect(out["text"] == str(fake.message_reply)[:2000], f"/message with no text: {out}")
-
-    # Timeout: the latest assistant text, else TimeoutError.
+    # Timeout: the latest assistant text since the prompt, else TimeoutError.
     mod.TASK_DEFAULT_TIMEOUT = 0.05
-    fake = FakeOpenCode([[old], [old, assistant("a1", "tool-calls", "partial work")]])
-    out = run_prompt(mod, fake)
-    checks.expect(out == {"raw": None, "text": "partial work"}, f"timeout with partial text: {out}")
-    fake = FakeOpenCode([[user()]])
+    out = run_prompt(mod, FakeOpenCode([frame(old), frame([assistant("a1", "partial work"), user()] + old,
+                                                          active={"ses"})]))
+    checks.expect(out == {"text": "partial work", "outcome": "timed_out"}, f"timeout with text: {out}")
     try:
-        out = run_prompt(mod, fake)
+        out = run_prompt(mod, FakeOpenCode([frame(old), frame([user()] + old, active={"ses"})]))
         checks.fail(f"timeout with no reply returned {out}")
     except TimeoutError as exc:
         checks.expect("timed out" in str(exc), f"timeout message: {exc}")
+    mod.TASK_DEFAULT_TIMEOUT = 5
+
+
+def check_worker(mod) -> None:
+    """_worker creates a 2.x session in the task's directory and records the outcome and diff."""
+    mod.POLL_INTERVAL_SEC = 0
+    mod.IDLE_SETTLE_SEC = 0
+    mod._start_worker = lambda task_id: None
+    fake = FakeOpenCode([frame([]), frame([idle("i1"), assistant("a1", "fixed", "stop"), user()])])
+    mod._client = lambda: fake
+    task_id = mod.coding_start_task.fn("/Users/you/code/app", "fix it")["task_id"]
+    mod._worker(task_id)
+    create = [c for c in fake.calls if c[:2] == ("POST", "/api/session")]
+    checks.expect(len(create) == 1 and create[0][3]["location"] == {"directory": "/Users/you/code/app"},
+                  f"session create: {create}")
+    status = mod.coding_get_task_status.fn(task_id)
+    checks.expect(status.get("status") == "completed" and status.get("outcome") == "succeeded"
+                  and status.get("session_id") == "ses_new", f"worker status: {status}")
+    result = mod.coding_get_task_result.fn(task_id)
+    checks.expect(result.get("summary") == "fixed" and result.get("outcome") == "succeeded"
+                  and isinstance(result.get("diff"), list) and result["diff"][0]["file"] == "ses_new.py",
+                  f"worker result: {result}")
+    checks.expect(("GET", "/api/session/ses_new/diff", None) in fake.calls, "diff should be fetched")
+
+    # A subagent's edits are in its own session's diff: added after the parent's.
+    fake = FakeOpenCode([frame([]), frame([idle("i1"), assistant("a1", "done", "stop"), user()],
+                                          children={"ses_new": [child("ses_kid", False)],
+                                                    "ses_kid": [child("ses_gk", False)]})])
+    mod._client = lambda: fake
+    task_id = mod.coding_start_task.fn("/Users/you/code/app", "fix it")["task_id"]
+    mod._worker(task_id)
+    diff = mod.coding_get_task_result.fn(task_id).get("diff") or []
+    got = [(d.get("file"), d.get("subagent_session_id")) for d in diff]
+    checks.expect(got == [("ses_new.py", None), ("shared.py", None),
+                          ("ses_kid.py", "ses_kid"), ("ses_gk.py", "ses_gk")],
+                  f"subagent diffs: {got}")
+
+    # A failed turn still completes, with outcome and error in the result.
+    fake = FakeOpenCode([frame([]), frame([idle("i1", "failed", "no model"), user()])])
+    mod._client = lambda: fake
+    task_id = mod.coding_start_task.fn("/Users/you/code/app", "fix it")["task_id"]
+    mod._worker(task_id)
+    result = mod.coding_get_task_result.fn(task_id)
+    checks.expect(result.get("ok") is True and result.get("outcome") == "failed"
+                  and result.get("error") == "no model", f"failed turn result: {result}")
 
 
 def main() -> int:
@@ -469,6 +618,7 @@ def main() -> int:
     check_tasks(load(base))
     check_tasks_route(load(base))
     check_completion(load(base))
+    check_worker(load(base))
 
     checks.finish("ok")
 
