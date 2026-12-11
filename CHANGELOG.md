@@ -29,6 +29,18 @@ the stack under another app.
   gets a warning from setup and stays unreachable from OpenCode until it is
   pointed at a streamable HTTP endpoint. Hermes still connects to
   `gptr-mcp` over `/sse`.
+- Hermes Agent v0.23.6 -> v1.0.0 and WebUI 0.52.777 -> 0.52.786. Hermes now
+  asks before every tool on a `trust: untrusted` MCP server, reads included:
+  it ignores `readOnlyHint` there. Calendars Boundary registers as untrusted
+  (`calendar-<slug>`) and shared add-on instances now ask before queries too;
+  a **session** or **always** answer stops the repeats for that tool. The
+  prompt text says "readOnlyHint=true is ignored on untrusted servers".
+- A turn Hermes started itself (cron jobs, Kanban workers, wake turns) is
+  refused `gh pr merge`, `gh api` writes, `gh release` and `git push` to
+  main/master or with `--all`/`--mirror`, under v1.0.0's default
+  `approvals.cron_mode` and `unattended_mode` of `deny`. Feature-branch
+  pushes still run. Nothing in the stack runs these; a cron job of your own
+  that does now ends with a refusal.
 
 ### Changed
 
@@ -46,6 +58,20 @@ the stack under another app.
   with `subagent_session_id`. The 1.x synchronous `/message` fallback is
   gone, and `coding_continue_task` refuses while another task still runs on
   the same session. See docs/opencode.md#when-a-task-is-done.
+- v1.0.0's dashboard relays `/api/ws` to the profile's gateway by default
+  (`dashboard.sessions: gateway`), whose `gateway.ready` carries
+  `session_authority: true` and a different wire. The client gateway and
+  Boundary speak the dashboard's own wire, so
+  `compose/hermes/019-pin-profile-gateways.sh` writes
+  `dashboard.sessions: legacy` into the default profile where the key is
+  unset, and dashboard chats run in the dashboard process as before. With
+  `gateway` set by hand the client gateway refuses the upstream and logs
+  which key to set. See docs/hermes.md#dashboard-sessions-mode.
+- v1.0.0 removed the per-subagent turn cap (`delegation.max_iterations` was
+  250). The same script writes 250 into every profile where it is unset.
+- `connect_timeout` on an MCP server entry now logs a deprecation warning
+  from Hermes on every connect; the entries the bootstrap writes still set
+  it.
 
 ### Upgrade steps
 
@@ -64,6 +90,15 @@ the stack under another app.
   `opencode`, make the same backup, run `scripts/setup.sh` for the `gptr`
   entry, then `docker compose build opencode opencode-mcp gptr-mcp` and
   `make up`.
+- The same hook moves `HERMES_AGENT_IMAGE_TAG` from v0.23.6 (or unset) to
+  v1.0.0 and `HERMES_WEBUI_IMAGE_TAG` from 0.52.777 to 0.52.786; a tag of
+  your own stays, with a notice. Before that, with the tag at v0.23.6 or
+  unset, it stops `hermes-webui` and `hermes` and copies `data/hermes` to
+  `data/hermes.bak-<date>-pre-v1.0.0`. Upstream documents no way back from
+  v1.0.0, so that copy is the rollback. It then reloads Hermes and rebuilds
+  `bitwarden-signin` (with `BITWARDEN_ENABLED`) and `client-gateway` (with
+  `client-gateway` in `COMPOSE_PROFILES`). By hand: stop hermes, make the
+  copy, then `make hermes-upgrade AGENT=v1.0.0 WEBUI=0.52.786`.
 
 ## v0.3.22 — 2026-12-11
 
