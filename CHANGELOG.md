@@ -44,6 +44,13 @@ the stack under another app.
 
 ### Changed
 
+- The `mail-triage` and `messages-triage` cron jobs check their watermark
+  with a script, `<name>-watermark.py` in the default profile's `scripts/`,
+  instead of `monitor_url`. Since v0.23.6 Hermes refuses a `monitor_url` on a
+  private address such as `http://mail-mcp:8000/watermark`, so a job made by
+  `make mail-triage-cron` or `make messages-triage-cron` failed on every tick
+  and never ran the model. `create` writes the script and `remove` deletes
+  it.
 - `opencode-mcp` speaks the 2.x API. A coding task that starts subagents,
   which run in the background since OpenCode 2.3, counts as running until
   the session's newest message is `idle`, it is not in
@@ -80,6 +87,11 @@ the stack under another app.
 
 ### Upgrade steps
 
+- A `mail-triage` or `messages-triage` job made before this release still
+  uses `monitor_url` and keeps failing. Run `make mail-triage-cron` or
+  `make messages-triage-cron` again (with your `SCHEDULE` and `DELIVER`) to
+  replace it; `make mail-triage-cron-show` shows `monitor_script` once it is
+  current.
 - `scripts/upgrade.sh` runs the `upgrades/v0.3.23.sh` hook. On its first
   start OpenCode 2 clears the event table in `opencode.db` and rewrites every
   session as a 2.x row, in the background and forward only. With OpenCode

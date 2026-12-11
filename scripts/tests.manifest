@@ -185,6 +185,7 @@ scripts/test-tool-eval-trace.py                 ci image
 scripts/test-tool-search-keywords.py            ci image
 scripts/test-tool-loop-notes.py                 image
 scripts/test-tool-loop-replay.py                ci image
+scripts/test-triage-cron-monitor.py             ci image
 scripts/test-guardrail-halt-stream.py           ci image
 scripts/test-turn-speaker.py                    ci image
 scripts/test-twenty-addon-cli.sh                ci

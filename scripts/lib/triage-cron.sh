@@ -5,7 +5,7 @@
 #   triage_cron NAME TOOLSET MCP_HOST DEFAULT_SCHEDULE PROMPT_FILE "$@"
 #
 # NAME is the job name (mail-triage), TOOLSET its only toolset (mail), and
-# MCP_HOST the MCP service whose /watermark the job's monitor polls
+# MCP_HOST the MCP service whose /watermark the job's monitor script polls
 # (mail-mcp). The caller may define these hooks, which run on `create` only
 # and see $schedule, $deliver and $prompt_file:
 #   triage_cron_gate   before the prompt-file check: the .env flag and the
@@ -52,11 +52,11 @@ triage_cron() {
   local request
   request="$(python3 -c '
 import json, sys
-action, name, toolset, schedule, deliver, prompt_file, monitor_url = sys.argv[1:8]
+action, name, toolset, schedule, deliver, prompt_file, watermark_url = sys.argv[1:8]
 req = {"action": action, "name": name, "toolsets": [toolset]}
 if action == "create":
     req.update(schedule=schedule, deliver=deliver, prompt=open(prompt_file).read(),
-               monitor_url=monitor_url)
+               watermark_url=watermark_url)
 print(json.dumps(req))
 ' "$action" "$_tc_name" "$toolset" "$schedule" "$deliver" "$prompt_file" "http://${host}:8000/watermark")"
 

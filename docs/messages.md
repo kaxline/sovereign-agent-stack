@@ -77,8 +77,10 @@ Messages' database ──(Full Disk Access, read-only)──▶ Assistant Messag
 - **Nothing gets lost.** Hermes skips an event run if the job is already
   running. `messages_triage_batch` keeps its own cursor, so the next run picks
   up whatever an earlier run didn't see. The job's schedule (every 30 minutes)
-  is a safety net: Hermes checks the MCP's content-free `/watermark` and runs
-  the model only if something is still unreported. While event runs keep up,
+  is a safety net: Hermes checks the MCP's content-free `/watermark`, through
+  the job's monitor script (`messages-triage-watermark.py` in
+  `data/hermes/scripts/`), and runs the model only if something is still
+  unreported. While event runs keep up,
   the watermark stays at `none` and scheduled ticks cost nothing.
 - **Other cron jobs don't get messages.** The bootstraps' cron fence (shared
   with mail) keeps `messages` out of `platform_toolsets.cron`, and `make

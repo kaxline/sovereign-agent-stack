@@ -1055,8 +1055,11 @@ job named `mail-triage` on the default profile, replacing any earlier one:
 - **Mail tools only.** Its tool list is just `mail`: no web, browser,
   terminal, drafts or other MCP servers. The script reads the job back and
   removes it if Hermes didn't store that list.
-- **Runs only on new mail.** Hermes checks the watermark each tick and skips
-  the model unless newer mail was indexed. The change it detects carries the
+- **Runs only on new mail.** Each tick, Hermes runs the job's monitor
+  script, `mail-triage-watermark.py` in `data/hermes/scripts/`, which prints
+  the watermark, and skips the model unless newer mail was indexed. A
+  `monitor_url` would be simpler, but Hermes refuses one on a private address
+  like `mail-mcp`. The change it detects carries the
   previous `newest_id`, which the job passes to `mail_search` as `after_id`,
   so each run looks only at mail it hasn't seen. The first run looks at
   today's mail.
