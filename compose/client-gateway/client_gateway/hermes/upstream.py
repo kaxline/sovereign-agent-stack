@@ -149,7 +149,8 @@ class Upstream:
         payload = params.get("payload") or {}
         if payload.get("session_authority"):
             # The canonical wire; this client speaks legacy (spike 0.6).
-            raise UpstreamDown("upstream serves hermes-gateway-v1 (session_authority); legacy client can't use it")
+            raise UpstreamDown("upstream serves hermes-gateway-v1 (session_authority); this client speaks the "
+                               "legacy wire: set dashboard.sessions: legacy in the default profile's config.yaml")
         self.replay_epoch = payload.get("replay_epoch")
 
     async def _run(self) -> None:

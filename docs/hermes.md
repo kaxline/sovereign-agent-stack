@@ -90,6 +90,10 @@ With `sessions.auto_prune: true`, Hermes deletes ended sessions that have been i
 
 The dashboard binds 0.0.0.0 in the container, so uvicorn pings each websocket client (the client gateway, Boundary) every `dashboard.ws_ping_interval` seconds and closes the socket with code 1011 when no pong arrives within `dashboard.ws_ping_timeout`. Both default to 20. The ping runs on the dashboard's event loop, which a running turn can hold that long on a loaded machine, and the close ends the turn for the client ("Hermes restarted during the turn" from the client gateway). The same cont-init script writes `dashboard.ws_ping_timeout: 120` into the default profile's `config.yaml` where the key is unset; only that file is read by the dashboard. The ping stays on because it is what notices a half-open socket over an SSH tunnel to a remote host. A value you set by hand is left alone, and `ws_ping_interval: 0` turns the ping off.
 
+### Dashboard sessions mode
+
+From Hermes v1.0.0 a standalone dashboard relays every `/api/ws` socket to the profile's gateway (`dashboard.sessions: gateway`, the new default), and the gateway answers on its `hermes-gateway-v1` wire, whose `gateway.ready` carries `session_authority: true`. The client gateway and Boundary speak the dashboard's older wire, so the same cont-init script writes `dashboard.sessions: legacy` into the default profile's `config.yaml` where the key is unset. Dashboard chats then run in the dashboard process, as on v0.23. With `gateway` set by hand, the client gateway refuses the upstream and logs that `dashboard.sessions: legacy` is needed.
+
 Dashboard JSON-RPC clients (for example Boundary over the gateway WebSocket) can rely on this agent tag for:
 
 - `timestamp` and `row_id` on `session.history` / `session.resume` transcript rows

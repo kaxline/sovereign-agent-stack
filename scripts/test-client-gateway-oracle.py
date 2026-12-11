@@ -38,6 +38,11 @@ REPLY = "STUB-REPLY: hello from the stub model."
 # case got "Hermes restarted during the turn". Interval 0 turns the ping off, as
 # Hermes does itself on loopback.
 DASH_NO_WS_PING = (("dashboard.ws_ping_interval", "0"),)
+# v1.0.0 relays /api/ws to the gateway's hermes-gateway-v1 wire unless the
+# dashboard keeps sessions itself; the stack pins legacy (019-pin-profile-gateways.sh).
+# v0.23 has no relay, and its set_config_value refuses the key.
+DASH_LEGACY = ((("dashboard.sessions", "legacy"),)
+               if Path("/opt/hermes/hermes_cli/web_server_session_relay.py").is_file() else ())
 
 
 def known_differences() -> set[str]:
@@ -153,7 +158,7 @@ async def run_gateway() -> dict:
     from client_gateway.auth import Settings
     from client_gateway.hermes.backend import HermesBackend
 
-    env = hermes_home("/tmp/hh-gw", DASH_NO_WS_PING)
+    env = hermes_home("/tmp/hh-gw", DASH_NO_WS_PING + DASH_LEGACY)
     env.update({
         "HERMES_DASHBOARD_BASIC_AUTH_USERNAME": DASH_USER,
         "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD": DASH_PASSWORD,

@@ -42,6 +42,13 @@
 # only that config) keeps the ping, which still finds half-open sockets over
 # an SSH tunnel to a remote host, but tolerates a busy loop.
 #
+# From v1.0.0 a standalone dashboard relays every /api/ws socket to the
+# profile's gateway (dashboard.sessions defaults to gateway), which answers on
+# the hermes-gateway-v1 wire (session_authority). The client gateway and
+# Boundary speak the dashboard's legacy wire, so dashboard.sessions: legacy in
+# the default profile keeps dashboard chats in the dashboard process as on
+# v0.23. v0.23 ignores the key.
+#
 # All pins are written only where the key is unset, so a value set by hand
 # wins. HERMES_PIN_SESSIONS_KEEP=0 skips the sessions pin.
 set -u
@@ -178,6 +185,7 @@ for name, path in [("default", home)] + named:
         pin(name, cfg_path, "sessions.auto_prune", False)
     if name == "default":
         pin(name, cfg_path, "dashboard.ws_ping_timeout", 120)
+        pin(name, cfg_path, "dashboard.sessions", "legacy")
 
 if mode == "multiplex":
     ensure_default_key()
