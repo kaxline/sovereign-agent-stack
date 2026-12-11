@@ -1326,7 +1326,6 @@ services:
     image: ${IMAGE_PREFIX:-assistant}-opencode-mcp:local
     environment:
       - OPENCODE_BASE_URL=${OPENCODE_BASE_URL:-http://opencode:4096}
-      - OPENCODE_SERVER_USERNAME=${OPENCODE_SERVER_USERNAME:-opencode}
       - OPENCODE_SERVER_PASSWORD=${OPENCODE_SERVER_PASSWORD:?set OPENCODE_SERVER_PASSWORD in .env}
       - OPENCODE_WORKSPACE_HOST=${OPENCODE_WORKSPACE_HOST:?set OPENCODE_WORKSPACE_HOST in .env}
       - CODING_EXTRA_ROOTS=${CODING_EXTRA_ROOTS:-}
@@ -1372,18 +1371,19 @@ services:
     build:
       context: ./compose/opencode
     image: ${IMAGE_PREFIX:-assistant}-opencode:local
-    command: ["web", "--hostname", "0.0.0.0", "--port", "4096"]
+    # serve runs the 2.x API (/api/...) and the web UI on one port.
+    command: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
     ports:
       - "127.0.0.1:${OPENCODE_PORT:-4096}:4096"
     environment:
       - OPENCODE_CONFIG=/etc/opencode/opencode.json
-      # The Dockerfile pins the version; 1.19.6 otherwise offers OpenCode 2.
+      # The Dockerfile pins the version; keep a rebuild the only way to change it.
       - OPENCODE_DISABLE_AUTOUPDATE=1
       # entrypoint.sh drops from root to this user, so files the agent writes
       # into coding roots belong to the host user, as hermes-worker's do.
       - OPENCODE_UID=${HERMES_UID:-1000}
       - OPENCODE_GID=${HERMES_GID:-1000}
-      - OPENCODE_SERVER_USERNAME=${OPENCODE_SERVER_USERNAME:-opencode}
+      # 2.x reads it when OPENCODE_PASSWORD is unset; the username is always opencode.
       - OPENCODE_SERVER_PASSWORD=${OPENCODE_SERVER_PASSWORD:?set OPENCODE_SERVER_PASSWORD in .env}
     # Mounted at its own host path so paths in the UI match paths in your terminal.
     working_dir: ${OPENCODE_WORKSPACE_HOST}
@@ -1403,7 +1403,7 @@ services:
         condition: service_healthy
         required: false
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- --header \"Authorization: Basic $$(echo -n \"$$OPENCODE_SERVER_USERNAME:$$OPENCODE_SERVER_PASSWORD\" | base64)\" http://127.0.0.1:4096/global/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- --header \"Authorization: Basic $$(echo -n \"opencode:$$OPENCODE_SERVER_PASSWORD\" | base64)\" http://127.0.0.1:4096/api/info || exit 1"]
       interval: 15s
       timeout: 10s
       retries: 6

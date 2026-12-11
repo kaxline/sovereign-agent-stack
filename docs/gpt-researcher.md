@@ -78,7 +78,7 @@ For existing n8n installs, re-import workflows (see [SearXNG n8n usage](searxng.
 
 ## OpenCode MCP
 
-OpenCode connects to `http://gptr-mcp:8000/sse` (configured in `opencode/opencode.local.json`). Available tools include `deep_research`, `quick_search`, `write_report`, `get_research_sources`, and `get_research_context`. Use `mcp-searxng` for fast lookups; use `gptr` for in-depth research.
+OpenCode connects to `http://gptr-mcp:8000/mcp`, the streamable HTTP endpoint, since OpenCode 2 has no SSE client (configured in `opencode/opencode.local.json`). Available tools include `deep_research`, `quick_search`, `write_report`, `get_research_sources`, and `get_research_context`. Use `mcp-searxng` for fast lookups; use `gptr` for in-depth research.
 
 ## Verification
 

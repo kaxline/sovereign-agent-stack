@@ -97,6 +97,26 @@ run_ensure "$root" > /dev/null 2>&1 || bad "ensure_local_files failed adding the
 [[ "$(key_of "$root/compose/hermes/browser.env" HERMES_WEBUI_GATEWAY_API_KEY)" == mine-browser ]] \
   || bad "browser.env did not get HERMES_WEBUI_GATEWAY_API_KEY"
 
+# --- setup's merge moves gptr off SSE and warns about other SSE servers ---
+root="$tmp/opencode-sse"
+new_root "$root"
+cat > "$root/opencode/opencode.local.json" << 'JSON'
+{"model": "local/mine",
+ "mcp": {"gptr": {"type": "sse", "url": "http://gptr-mcp:8000/sse", "enabled": true, "timeout": 300000},
+         "other": {"type": "sse", "url": "http://other:1/sse"},
+         "searxng": {"type": "remote", "url": "http://mcp-searxng:3000/mcp"}},
+ "provider": {"local": {"options": {"baseURL": "http://mine:1/v1"}, "models": {"mine": {}}}}}
+JSON
+# shellcheck disable=SC2016  # expanded by the inner bash
+out="$(ROOT="$root" "${BASH:-bash}" -c 'set -euo pipefail; source "$1/scripts/lib/local-files.sh"; ensure_opencode_local_config' _ "$REPO" 2>&1)"   || bad "ensure_opencode_local_config failed: $out"
+got="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["mcp"]; print(m["gptr"]["type"], m["gptr"]["url"], m["gptr"]["timeout"], m["other"]["type"], m["searxng"]["url"])' "$root/opencode/opencode.local.json")"
+[[ "$got" == "remote http://gptr-mcp:8000/mcp 300000 sse http://mcp-searxng:3000/mcp" ]] \
+  || bad "opencode.local.json mcp after the merge: $got"
+grep -q '"model": "local/mine"' "$root/opencode/opencode.local.json" || bad "the merge replaced the model"
+case "$out" in *"mcp.other is an SSE server"*) ;; *) bad "no warning for another SSE server: $out" ;; esac
+case "$out" in *"mcp.gptr is an SSE"*) bad "warned about gptr, which it moves: $out" ;; esac
+grep -q '"type": "sse"' "$REPO/opencode/opencode.json" && bad "the tracked template still has an SSE server"
+
 # --- up.sh and setup.sh seed through the lib alone ---
 if grep -nE 'copy_example|set API_SERVER_KEY' "$REPO/scripts/up.sh" >&2; then
   bad "up.sh still copies the examples itself"

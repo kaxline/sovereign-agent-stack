@@ -202,7 +202,15 @@ def run_server():
             logger.info("Using STDIO transport (Claude Desktop compatible)")
             mcp.run(transport="stdio")
         elif transport == "sse":
-            mcp.run(transport="sse", host="0.0.0.0", port=8000)
+            # SSE at /sse for Hermes, streamable HTTP at /mcp for OpenCode 2.x,
+            # which has no SSE client. Local change; see VENDORED.md.
+            import uvicorn
+            from starlette.applications import Starlette
+
+            http = mcp.http_app(path="/mcp")
+            sse = mcp.http_app(path="/sse", transport="sse")
+            app = Starlette(routes=[*sse.routes, *http.routes], lifespan=http.lifespan)
+            uvicorn.run(app, host="0.0.0.0", port=8000)
         elif transport == "streamable-http":
             mcp.run(transport="streamable-http", host="0.0.0.0", port=8000)
         else:

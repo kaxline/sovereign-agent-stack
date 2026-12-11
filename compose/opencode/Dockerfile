@@ -1,7 +1,7 @@
 # OpenCode image + git. Upstream ships no git binary, so `git rev-parse`
 # worktree detection fails and every directory resolves to the `global` project.
 # Pinned: latest moves under a rebuild. Override with --build-arg.
-ARG OPENCODE_VERSION=1.19.6
+ARG OPENCODE_VERSION=2.5.1
 FROM ghcr.io/anomalyco/opencode:${OPENCODE_VERSION}
 
 # safe.directory pre-empts git's "dubious ownership" refusal on bind-mounted

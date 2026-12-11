@@ -106,8 +106,9 @@ sync_searxng_secret() {
 # opencode.json as a placeholder template (provider "local", model
 # "your-chat-model"). Real model ids and baseURL belong in the local overlay
 # only. Compose mounts that overlay when it exists. An existing file keeps its
-# models; its permission block is updated from the template and its providers
-# are pointed at llm-proxy.
+# models; its permission block is updated from the template, its providers are
+# pointed at llm-proxy, and an SSE entry for gptr-mcp moves to the streamable
+# HTTP endpoint (OpenCode 2 has no SSE client and skips "type": "sse" entries).
 ensure_opencode_local_config() {
   local base="$ROOT/opencode/opencode.json"
   local local_cfg="$ROOT/opencode/opencode.local.json"
@@ -129,11 +130,21 @@ changed = False
 if perm and local.get("permission") != perm:
     local["permission"] = perm
     changed = True
+for name, server in (local.get("mcp") or {}).items():
+    if not isinstance(server, dict) or server.get("type") != "sse":
+        continue
+    if server.get("url") == "http://gptr-mcp:8000/sse":
+        server["type"] = "remote"
+        server["url"] = "http://gptr-mcp:8000/mcp"
+        changed = True
+    else:
+        print(f"warning: opencode.local.json mcp.{name} is an SSE server, which OpenCode 2 skips; "
+              "point it at a streamable HTTP endpoint with \"type\": \"remote\"", file=sys.stderr)
 if changed:
     local_path.write_text(json.dumps(local, indent=2) + "\n")
 PY
     then
-      local_files_log "Ensured permission block in opencode.local.json"
+      local_files_log "Updated opencode.local.json from the template (permission block, gptr endpoint)"
     fi
   fi
   stack_python - "$local_cfg" <<'PY'

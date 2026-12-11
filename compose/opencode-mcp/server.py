@@ -27,7 +27,8 @@ logging.basicConfig(
 logger = logging.getLogger("opencode-mcp")
 
 OPENCODE_BASE_URL = os.environ.get("OPENCODE_BASE_URL", "http://opencode:4096").rstrip("/")
-OPENCODE_USER = os.environ.get("OPENCODE_SERVER_USERNAME", "opencode")
+# OpenCode 2.x has one fixed username.
+OPENCODE_USER = "opencode"
 OPENCODE_PASS = os.environ.get("OPENCODE_SERVER_PASSWORD", "")
 PRIMARY_ROOT = os.environ.get("OPENCODE_WORKSPACE_HOST", "").rstrip("/")
 EXTRA_ROOTS_RAW = os.environ.get("CODING_EXTRA_ROOTS", "")
@@ -42,6 +43,10 @@ ROOTS_APP_MANAGED = os.environ.get("CODING_ROOTS_APP_MANAGED", "").strip().lower
 PATH_ALIASES_RAW = os.environ.get("CODING_PATH_ALIASES", "")
 TASK_DEFAULT_TIMEOUT = int(os.environ.get("TASK_DEFAULT_TIMEOUT_SEC", "600"))
 POLL_INTERVAL_SEC = float(os.environ.get("TASK_POLL_INTERVAL_SEC", "2.0"))
+# Newest messages read per poll; the 2.x API allows up to 200.
+MESSAGE_PAGE = 50
+# Levels of subagents below the task's session that are checked.
+SUBAGENT_DEPTH = 3
 
 mcp = FastMCP(name="OpenCode Coding")
 
@@ -150,187 +155,241 @@ def _client() -> httpx.Client:
     )
 
 
-def _extract_text(parts: Any) -> str:
-    if not parts:
+def _data(resp: Any) -> Any:
+    """The `data` member of a 2.x `{data: ...}` reply, or None on an error status."""
+    if resp.status_code != 200:
+        return None
+    body = resp.json()
+    return body.get("data") if isinstance(body, dict) else None
+
+
+def _tool_text(tool: Dict[str, Any]) -> str:
+    state = tool.get("state")
+    if not isinstance(state, dict) or state.get("status") != "completed":
+        return ""
+    out = [
+        str(item["text"])
+        for item in state.get("content") or []
+        if isinstance(item, dict) and item.get("type") == "text" and item.get("text")
+    ]
+    return "\n".join(out)
+
+
+def _extract_text(message: Any) -> str:
+    """Text and completed tool output of one 2.x assistant message. Reasoning is left out."""
+    if not isinstance(message, dict):
         return ""
     chunks: List[str] = []
-    if isinstance(parts, dict):
-        parts = parts.get("parts") or []
-    if not isinstance(parts, list):
-        return str(parts)
-    for part in parts:
-        if not isinstance(part, dict):
+    for item in message.get("content") or []:
+        if not isinstance(item, dict):
             continue
-        ptype = part.get("type")
-        if ptype == "text" and part.get("text"):
-            chunks.append(str(part["text"]))
-        elif ptype == "tool" and part.get("state"):
-            state = part["state"]
-            if isinstance(state, dict) and state.get("status") == "completed":
-                tool = part.get("tool") or "tool"
-                out = state.get("output")
-                if out:
-                    chunks.append(f"[{tool}] {out}")
+        if item.get("type") == "text" and item.get("text"):
+            chunks.append(str(item["text"]))
+        elif item.get("type") == "tool":
+            out = _tool_text(item)
+            if out:
+                chunks.append(f"[{item.get('name') or 'tool'}] {out}")
     return "\n".join(chunks).strip()
 
 
-def _session_busy(client: httpx.Client, session_id: str) -> Optional[bool]:
-    """Return True if busy, False if idle, None if unknown/empty."""
+def _list_messages(client: httpx.Client, session_id: str) -> List[Dict[str, Any]]:
+    """The latest messages of a session, newest first."""
     try:
-        resp = client.get("/session/status")
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        if not isinstance(data, dict) or not data:
-            return None
-        st = data.get(session_id)
-        if st is None:
-            return None
-        if isinstance(st, dict):
-            raw = str(st.get("type") or st.get("status") or st.get("state") or "").lower()
-        else:
-            raw = str(st).lower()
-        if raw in ("busy", "running", "pending", "active", "working"):
-            return True
-        if raw in ("idle", "complete", "completed", "done"):
-            return False
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("session status probe failed: %s", exc)
-    return None
-
-
-def _list_messages(client: httpx.Client, session_id: str, directory: str) -> List[Dict[str, Any]]:
-    try:
-        resp = client.get(
-            f"/session/{session_id}/message",
-            params={"directory": directory, "limit": 50},
-        )
-        if resp.status_code != 200:
-            return []
-        data = resp.json()
-        return data if isinstance(data, list) else []
+        data = _data(client.get(
+            f"/api/session/{session_id}/message",
+            params={"order": "desc", "limit": MESSAGE_PAGE},
+        ))
+        return [m for m in data if isinstance(m, dict)] if isinstance(data, list) else []
     except Exception as exc:  # noqa: BLE001
         logger.warning("message list failed: %s", exc)
         return []
 
 
-def _assistant_snapshot(messages: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Return id/finish/text for the latest assistant message, if any."""
-    for item in reversed(messages):
-        if not isinstance(item, dict):
-            continue
-        info = item.get("info") if isinstance(item.get("info"), dict) else {}
-        role = str(info.get("role") or item.get("role") or "").lower()
-        if role not in ("assistant", "model"):
-            continue
-        return {
-            "id": info.get("id"),
-            "finish": info.get("finish"),
-            "completed": (info.get("time") or {}).get("completed")
-            if isinstance(info.get("time"), dict)
-            else None,
-            "text": _extract_text(item),
-        }
-    return {"id": None, "finish": None, "completed": None, "text": ""}
+def _active_sessions(client: httpx.Client) -> Optional[set]:
+    """Ids of the sessions this OpenCode is running, or None when unknown."""
+    try:
+        data = _data(client.get("/api/session/active"))
+        return set(data) if isinstance(data, dict) else None
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("active session probe failed: %s", exc)
+        return None
 
 
-def _prompt_finished(before_id: Optional[str], snap: Dict[str, Any]) -> bool:
-    """True when a new assistant turn finished with a terminal finish reason."""
-    if not snap.get("id") or snap["id"] == before_id:
-        return False
-    finish = str(snap.get("finish") or "").lower()
-    # OpenCode uses finish=stop when the agent is done; tool-calls means more turns.
-    if finish in ("stop", "end_turn", "length", "error", "cancelled", "aborted"):
+def _children(client: httpx.Client, session_id: str) -> Optional[List[Dict[str, Any]]]:
+    """Child sessions (subagents) of a session, or None when unknown."""
+    try:
+        data = _data(client.get("/api/session", params={"parentID": session_id}))
+        return [s for s in data if isinstance(s, dict)] if isinstance(data, list) else None
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("child session list failed: %s", exc)
+        return None
+
+
+def _session_running(info: Dict[str, Any], active: set) -> bool:
+    if info.get("id") in active:
         return True
-    # Some builds only set time.completed on the final message without finish=stop
-    # after tool loops; require finish present and not tool-calls.
-    if snap.get("completed") and finish and finish not in ("tool-calls", "tool_calls"):
-        return True
+    times = info.get("time") if isinstance(info.get("time"), dict) else {}
+    busy, idle = times.get("busy"), times.get("idle")
+    return bool(busy) and (not idle or idle < busy)
+
+
+def _subagents_running(client: httpx.Client, session_id: str, active: set, depth: int = 0) -> Optional[bool]:
+    """True while a subagent (or one it started) still runs, None when unknown."""
+    kids = _children(client, session_id)
+    if kids is None:
+        return None
+    for kid in kids:
+        if _session_running(kid, active):
+            return True
+        if depth < SUBAGENT_DEPTH and kid.get("id"):
+            nested = _subagents_running(client, kid["id"], active, depth + 1)
+            if nested is not False:
+                return nested
     return False
 
 
-def _latest_assistant_text(client: httpx.Client, session_id: str, directory: str) -> str:
-    return _assistant_snapshot(_list_messages(client, session_id, directory)).get("text") or ""
+def _since(messages: List[Dict[str, Any]], before_id: Optional[str]) -> List[Dict[str, Any]]:
+    """Messages newer than before_id, newest first (all of them when it is not seen)."""
+    out = []
+    for message in messages:
+        if before_id and message.get("id") == before_id:
+            break
+        out.append(message)
+    return out
+
+
+def _reply_text(messages: List[Dict[str, Any]]) -> str:
+    """Text of the newest assistant message that has any."""
+    for message in messages:
+        if message.get("type") == "assistant":
+            text = _extract_text(message)
+            if text:
+                return text
+    return ""
+
+
+def _finished_idle(
+    client: httpx.Client,
+    session_id: str,
+    before_id: Optional[str],
+    messages: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """The idle message that ends the task, or None while work goes on.
+
+    Since OpenCode 2.3 a subagent runs in the background: the parent replies
+    "launched", goes idle, and is woken again by the subagent's result. So an
+    idle message counts only when it is the newest message, the session is not
+    active and no subagent still runs.
+    """
+    newest = messages[0] if messages else None
+    if not newest or newest.get("type") != "idle" or newest.get("id") == before_id:
+        return None
+    active = _active_sessions(client)
+    if active is None or session_id in active:
+        return None
+    if _subagents_running(client, session_id, active) is not False:
+        return None
+    return newest
 
 
 def _run_prompt(
     client: httpx.Client,
     session_id: str,
     prompt: str,
-    directory: str,
     task_id: str,
 ) -> Dict[str, Any]:
+    """Send the prompt and poll until the session is done (see _finished_idle).
+
+    The same idle message has to be seen on two polls in a row, which covers a
+    subagent that has just ended but whose result has not woken the parent yet.
     """
-    Prefer async prompt + poll messages for a terminal assistant finish.
-    Fall back to synchronous /message if prompt_async is unavailable.
-    """
-    body: Dict[str, Any] = {
-        "parts": [{"type": "text", "text": prompt}],
-    }
-    params = {"directory": directory}
+    previous = _list_messages(client, session_id)
+    before_id = previous[0].get("id") if previous else None
 
-    before = _assistant_snapshot(_list_messages(client, session_id, directory))
-    before_id = before.get("id")
-
-    async_resp = client.post(
-        f"/session/{session_id}/prompt_async",
-        params=params,
-        json=body,
-    )
-    if async_resp.status_code in (200, 204):
-        deadline = time.time() + TASK_DEFAULT_TIMEOUT
-        while time.time() < deadline:
-            busy = _session_busy(client, session_id)
-            messages = _list_messages(client, session_id, directory)
-            snap = _assistant_snapshot(messages)
-            with _tasks_lock:
-                if task_id in _tasks:
-                    progress = snap.get("text") or ""
-                    if busy is True:
-                        progress = progress or "OpenCode session busy…"
-                    _tasks[task_id]["progress"] = (progress or "")[:500]
-
-            if _prompt_finished(before_id, snap):
-                return {"raw": None, "text": snap.get("text") or ""}
-
-            time.sleep(POLL_INTERVAL_SEC)
-
-        # Timed out: return whatever we have
-        text = _latest_assistant_text(client, session_id, directory)
-        if not text:
-            raise TimeoutError(
-                f"OpenCode task timed out after {TASK_DEFAULT_TIMEOUT}s without a final reply"
-            )
-        return {"raw": None, "text": text}
-
-    logger.info(
-        "prompt_async unavailable (%s); falling back to /message",
-        async_resp.status_code,
-    )
-    resp = client.post(
-        f"/session/{session_id}/message",
-        params=params,
-        json=body,
-    )
+    resp = client.post(f"/api/session/{session_id}/prompt", json={"text": prompt})
     resp.raise_for_status()
-    data = resp.json()
-    text = _extract_text(data)
-    if not text and isinstance(data, dict):
-        text = _extract_text(data.get("parts")) or str(data)[:2000]
-    return {"raw": data, "text": text}
 
+    deadline = time.time() + TASK_DEFAULT_TIMEOUT
+    candidate: Optional[str] = None
+    while time.time() < deadline:
+        messages = _since(_list_messages(client, session_id), before_id)
+        text = _reply_text(messages)
+        with _tasks_lock:
+            if task_id in _tasks:
+                _tasks[task_id]["progress"] = (text or "OpenCode session busy…")[:500]
 
-def _get_diff(client: httpx.Client, session_id: str, directory: str) -> Any:
-    try:
-        resp = client.get(
-            f"/session/{session_id}/diff",
-            params={"directory": directory},
+        idle = _finished_idle(client, session_id, before_id, messages)
+        if idle is None:
+            candidate = None
+        elif idle.get("id") == candidate:
+            out: Dict[str, Any] = {"text": text, "outcome": idle.get("outcome") or "succeeded"}
+            error = idle.get("error")
+            if isinstance(error, dict) and error.get("message"):
+                out["error"] = str(error["message"])
+            return out
+        else:
+            candidate = idle.get("id")
+        time.sleep(POLL_INTERVAL_SEC)
+
+    text = _reply_text(_since(_list_messages(client, session_id), before_id))
+    if not text:
+        raise TimeoutError(
+            f"OpenCode task timed out after {TASK_DEFAULT_TIMEOUT}s without a final reply"
         )
-        if resp.status_code == 200:
-            return resp.json()
+    return {"text": text, "outcome": "timed_out"}
+
+
+def _session_diff(client: httpx.Client, session_id: str) -> Optional[List[Any]]:
+    try:
+        data = _data(client.get(f"/api/session/{session_id}/diff"))
+        return data if isinstance(data, list) else None
     except Exception as exc:  # noqa: BLE001
         logger.warning("diff fetch failed: %s", exc)
-    return None
+        return None
+
+
+def _get_diff(client: httpx.Client, session_id: str) -> Optional[List[Any]]:
+    """The session's file diffs, then those of its subagents.
+
+    OpenCode keeps a subagent's edits in the child session's diff, not the
+    parent's, so each child's entries are added with subagent_session_id set.
+    Both diffs span the snapshots around the edits, so a parent that edited the
+    same file can already list the same patch; that entry is not repeated.
+    """
+    diff = _session_diff(client, session_id)
+    seen = {(d.get("file"), d.get("patch")) for d in diff or [] if isinstance(d, dict)}
+    pending = [(session_id, 0)]
+    while pending:
+        parent, depth = pending.pop(0)
+        if depth >= SUBAGENT_DEPTH:
+            continue
+        for kid in _children(client, parent) or []:
+            kid_id = kid.get("id")
+            if not kid_id:
+                continue
+            for entry in _session_diff(client, kid_id) or []:
+                key = (entry.get("file"), entry.get("patch")) if isinstance(entry, dict) else None
+                if key and key not in seen:
+                    seen.add(key)
+                    diff = (diff or []) + [{**entry, "subagent_session_id": kid_id}]
+            pending.append((kid_id, depth + 1))
+    return diff
+
+
+def _create_session(client: httpx.Client, directory: str, task_id: str) -> str:
+    resp = client.post(
+        "/api/session",
+        json={
+            "location": {"directory": directory},
+            "metadata": {"title": f"hermes-delegate-{task_id[:8]}"},
+        },
+    )
+    resp.raise_for_status()
+    sess = _data(resp)
+    session_id = sess.get("id") if isinstance(sess, dict) else None
+    if not session_id:
+        raise RuntimeError(f"OpenCode session create returned no id: {resp.json()}")
+    return session_id
 
 
 def _worker(task_id: str) -> None:
@@ -344,27 +403,21 @@ def _worker(task_id: str) -> None:
     try:
         with _client() as client:
             if not session_id:
-                create = client.post(
-                    "/session",
-                    params={"directory": directory},
-                    json={"title": f"hermes-delegate-{task_id[:8]}"},
-                )
-                create.raise_for_status()
-                sess = create.json()
-                session_id = sess.get("id") or sess.get("sessionID") or sess.get("session_id")
-                if not session_id:
-                    raise RuntimeError(f"OpenCode session create returned no id: {sess}")
+                session_id = _create_session(client, directory, task_id)
                 with _tasks_lock:
                     _tasks[task_id]["session_id"] = session_id
 
-            result = _run_prompt(client, session_id, prompt, directory, task_id)
-            diff = _get_diff(client, session_id, directory)
+            result = _run_prompt(client, session_id, prompt, task_id)
+            diff = _get_diff(client, session_id)
             with _tasks_lock:
                 _tasks[task_id]["status"] = "completed"
+                _tasks[task_id]["outcome"] = result["outcome"]
                 _tasks[task_id]["result_text"] = result.get("text") or ""
                 _tasks[task_id]["diff"] = diff
                 _tasks[task_id]["finished_at"] = time.time()
                 _tasks[task_id]["progress"] = (result.get("text") or "")[:500]
+                if result.get("error"):
+                    _tasks[task_id]["error"] = result["error"]
     except Exception as exc:  # noqa: BLE001
         logger.exception("task %s failed", task_id)
         with _tasks_lock:
@@ -387,6 +440,7 @@ def _new_task(
         "prompt": prompt.strip(),
         "session_id": session_id,
         "result_text": None,
+        "outcome": None,
         "diff": None,
         "error": None,
         "progress": None,
@@ -415,6 +469,8 @@ def _status_view(task_id: str, include_progress: bool) -> Dict[str, Any]:
         "directory": task["directory"],
         "session_id": task.get("session_id"),
     }
+    if task.get("outcome"):
+        out["outcome"] = task["outcome"]
     if task.get("error"):
         out["error"] = task["error"]
     if include_progress and task.get("progress"):
@@ -488,7 +544,13 @@ def coding_get_task_status(
     task_id: str,
     include_progress: bool = True,
 ) -> Dict[str, Any]:
-    """Return status of a coding task: pending, running, completed, or failed."""
+    """Return status of a coding task: pending, running, completed, or failed.
+
+    A completed task also has an outcome: succeeded, failed or interrupted as
+    OpenCode reports it, or timed_out when the task ran past its time limit.
+    A task that started subagents counts as running until they have finished
+    and OpenCode has replied to their results.
+    """
     with _tasks_lock:
         return _status_view(task_id, include_progress)
 
@@ -547,9 +609,12 @@ def coding_get_task_result(task_id: str) -> Dict[str, Any]:
             "status": "completed",
             "directory": task["directory"],
             "session_id": task.get("session_id"),
+            "outcome": task.get("outcome"),
             "summary": task.get("result_text") or "",
             "diff": task.get("diff"),
         }
+        if task.get("error"):
+            out["error"] = task["error"]
         return out
 
 

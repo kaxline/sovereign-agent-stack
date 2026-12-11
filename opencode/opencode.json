@@ -15,8 +15,8 @@
       "timeout": 10000
     },
     "gptr": {
-      "type": "sse",
-      "url": "http://gptr-mcp:8000/sse",
+      "type": "remote",
+      "url": "http://gptr-mcp:8000/mcp",
       "enabled": true,
       "timeout": 300000
     }
