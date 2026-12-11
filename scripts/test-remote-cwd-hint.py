@@ -233,7 +233,11 @@ def main(patch: bool = True) -> None:
         run(["docker", "build", "-q", "-t", image, str(ROOT / "compose" / "hermes" / "worker")], timeout=600)
         run(["docker", "network", "create", net])
         try:
+            # The host's uid, as compose/hermes/terminal-ssh.yml passes it: on Linux the
+            # bind-mounted key keeps the host owner, and sshd refuses an authorized_keys
+            # owned by anyone but root or the login user.
             run(["docker", "run", "-d", "--name", worker, "--network", net,
+                 "-e", f"HERMES_UID={os.getuid()}", "-e", f"HERMES_GID={os.getgid()}",
                  "-v", f"{keydir / 'id_ed25519.pub'}:/etc/hermes-worker/authorized_keys:ro",
                  "-v", f"{projects}:/opt/projects", image])
             run(["docker", "exec", worker, "sh", "-c",
