@@ -70,11 +70,13 @@ COMPLETE_FIELDS = '''    # assistant-stack: history budget
 
 
 def _model_config_edit() -> one_of:
-    """The model_config anchor under each tag: v0.23.6 moved tools.approval_yolo to approval.yolo."""
+    """The model_config anchor under each tag: v0.23.6 moved tools.approval_yolo to approval.yolo,
+    and v1.0.0 falls back to model_config when with_session_yolo returns nothing."""
     pairs = []
-    for module in ("tools.approval_yolo", "approval.yolo"):
+    shapes = [("tools.approval_yolo", ""), ("approval.yolo", ""), ("approval.yolo", " or model_config")]
+    for module, fallback in shapes:
         imp = f"    from {module} import with_session_yolo  # a /yolo toggled before the row existed\n"
-        tail = "    return row_model, with_session_yolo(model_config, session.get(\"session_key\") or \"\")\n"
+        tail = f"    return row_model, with_session_yolo(model_config, session.get(\"session_key\") or \"\"){fallback}\n"
         pairs.append((imp + tail, MODEL_CONFIG_BUDGET + imp + tail))
     return one_of(*pairs)
 
@@ -176,7 +178,7 @@ def _(rid, params: dict) -> dict:
     integer replaces it. Invalid values are an RPC error and change nothing.
     """
     from agent.history_budget import coerce_history_budget
-    from agent.history_budget_hook import stamp_agent_budget
+    from agent.history_budget_hook import agent_store, stamp_agent_budget
     cfg = _parse_model_config((ctx.found or {}).get("model_config"), quiet=True)
     stored = cfg.get("history_budget")
     stored_ok = stored if isinstance(stored, int) and not isinstance(stored, bool) and stored > 0 else None
@@ -220,7 +222,7 @@ def _(rid, params: dict) -> dict:
         agent = session.get("agent")
         if agent is not None:
             stamp_agent_budget(
-                agent, session, getattr(agent, "session_db", None), getattr(agent, "session_id", None))
+                agent, session, agent_store(agent), getattr(agent, "session_id", None))
     return None
 
 
@@ -236,7 +238,7 @@ def _(rid, params: dict) -> dict:
                 '''        agent._pending_fallback_notice = fallback_notice
     # assistant-stack: history budget
     try:
-        from agent.history_budget_hook import stamp_agent_budget
+        from agent.history_budget_hook import agent_store, stamp_agent_budget
         stamp_agent_budget(
             agent, session, session_db if session_db is not None else _get_db(), session_id or key)
     except Exception:

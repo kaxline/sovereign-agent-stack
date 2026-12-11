@@ -168,16 +168,22 @@ def handle_reconnect(name: str, root: Optional[Path] = None) -> tuple[dict, int]
 
 def wake_parked(name: str, request_ns: int) -> int:
     """Signal this process's parked connections named *name* that have not taken *request_ns*."""
-    try:  # v0.23.6 moved tools.mcp_tool_common and tools.mcp_tool_loop to tools.mcp.common and tools.mcp.loop
-        from tools.mcp.common import _core
-        from tools.mcp.loop import _signal_reconnect
+    try:  # v1.0.0: one runtime store in tools.mcp.models, the loop in tools.mcp.runtime
+        from tools.mcp.models import _store
+        from tools.mcp.runtime import _signal_reconnect
+        lock, servers = _store.lock, _store.servers
     except ImportError:
-        from tools.mcp_tool_common import _core
-        from tools.mcp_tool_loop import _signal_reconnect
+        try:  # v0.23.6 moved tools.mcp_tool_common and tools.mcp_tool_loop to tools.mcp.common and tools.mcp.loop
+            from tools.mcp.common import _core
+            from tools.mcp.loop import _signal_reconnect
+        except ImportError:
+            from tools.mcp_tool_common import _core
+            from tools.mcp_tool_loop import _signal_reconnect
+        lock, servers = _core._lock, _core._servers
 
-    with _core._lock:
+    with lock:
         targets = []
-        for srv in list(_core._servers.values()):
+        for srv in list(servers.values()):
             if getattr(srv, "name", None) != name or not getattr(srv, "_assistant_parked", False):
                 continue
             if getattr(srv, "_assistant_wake_ns", 0) >= request_ns:

@@ -7,8 +7,9 @@ error that says to "use a different approach" without naming one. On
 2026-11-05 a turn kept calling searxng_web_search through the pause until
 same_tool_failure_halt ended it, instead of searching in the browser.
 
-This wraps _check_circuit_breaker (tools/mcp/handlers.py; tools/mcp_tool_handlers.py
-before v0.23.6): for the
+This wraps _check_circuit_breaker (tools/mcp/policy.py from v1.0.0, where
+handlers.py and manager.py import it; tools/mcp/handlers.py on v0.23.6;
+tools/mcp_tool_handlers.py before that): for the
 searxng server only, the pause error also says how to search with
 browser_exec and not to call searxng tools until the pause ends. Other MCP
 servers keep upstream's text.
@@ -25,6 +26,13 @@ HANDLERS = _NEW if _NEW.is_file() else ROOT / "tools" / "mcp_tool_handlers.py"
 TAG = "[patch-searxng-pause-browser]"
 MARKER = "# assistant-stack: searxng pause points at browser search"
 ANCHOR = "def _check_circuit_breaker(server_name: str) -> Optional[str]:\n"
+REGISTRY_IMPORT = "import invalidate_check_fn_cache, tool_error\n"
+# v1.0.0 defines it in tools/mcp/policy.py. Wrapping it there, before handlers.py and
+# manager.py import the name, covers both callers.
+_POLICY = ROOT / "tools" / "mcp" / "policy.py"
+if _POLICY.is_file() and ANCHOR in _POLICY.read_text():
+    HANDLERS = _POLICY
+    REGISTRY_IMPORT = "from tools.registry import tool_error\n"
 
 WRAPPER = f'''
 
@@ -53,7 +61,7 @@ def _check_circuit_breaker(server_name: str) -> Optional[str]:
 
 def main() -> None:
     # The wrapper relies on these upstream names; each must occur once.
-    needed = (ANCHOR, "\nimport json\n", "import invalidate_check_fn_cache, tool_error\n")
+    needed = (ANCHOR, "\nimport json\n", REGISTRY_IMPORT)
     edit(HANDLERS, [(n, n) for n in needed], MARKER, TAG, append=WRAPPER)
 
 

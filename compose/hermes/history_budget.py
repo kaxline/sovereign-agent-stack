@@ -58,6 +58,13 @@ def model_config_patcher(db: Any) -> Optional[Callable[..., Any]]:
     return patch if callable(patch) else None
 
 
+def agent_store(agent: Any) -> Any:
+    """The agent's session store: ``_session_db`` on AIAgent (v0.23.6 and v1.0.0), which
+    never had a public ``session_db``; ``session_db`` is kept for test doubles that set it."""
+    store = getattr(agent, "_session_db", None)
+    return store if store is not None else getattr(agent, "session_db", None)
+
+
 def agent_has_history_budget(agent: Any) -> bool:
     """True when this agent must not archive its stored transcript.
 
@@ -69,7 +76,7 @@ def agent_has_history_budget(agent: Any) -> bool:
     attrs = getattr(agent, "__dict__", {})
     if isinstance(attrs, dict) and "history_budget" in attrs:
         return is_positive_int(attrs.get("history_budget"))
-    db = getattr(agent, "session_db", None)
+    db = agent_store(agent)
     sid = getattr(agent, "session_id", None)
     getter = model_config_getter(db)
     if getter is None or not sid:

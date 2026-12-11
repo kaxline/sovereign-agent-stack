@@ -29,21 +29,31 @@ again = subprocess.run([sys.executable, "/bootstrap/patch-searxng-pause-browser.
 assert "already applied" in again.stdout, again.stdout + again.stderr
 
 sys.path.insert(0, "/opt/hermes")
-try:  # v0.23.6 moved these modules (no shim for the handlers)
+try:  # v1.0.0: one store object in tools.mcp.models
     from tools.mcp import handlers as h
-    from tools.mcp.common import _core
-    from tools.mcp.scope import _resolve_server_key
-except ImportError:
-    from tools import mcp_tool_handlers as h
-    from tools.mcp_tool_common import _core
-    from tools.mcp_tool_scope import _resolve_server_key
+    from tools.mcp import models as _models
+    from tools.mcp.models import _resolve_server_key
+    _store = _models._store
+    _counts, _opened, _application = _store.error_counts, _store.breaker_opened_at, _store.errors_all_application
+    _THRESHOLD = _models._CIRCUIT_BREAKER_THRESHOLD
+except (ImportError, AttributeError):
+    try:  # v0.23.6 moved these modules (no shim for the handlers)
+        from tools.mcp import handlers as h
+        from tools.mcp.common import _core
+        from tools.mcp.scope import _resolve_server_key
+    except ImportError:
+        from tools import mcp_tool_handlers as h
+        from tools.mcp_tool_common import _core
+        from tools.mcp_tool_scope import _resolve_server_key
+    _counts, _opened = _core._server_error_counts, _core._server_breaker_opened_at
+    _application, _THRESHOLD = _core._server_errors_all_application, _core._CIRCUIT_BREAKER_THRESHOLD
 
 
 def open_breaker(name, application):
     key = _resolve_server_key(name)
-    _core._server_error_counts[key] = _core._CIRCUIT_BREAKER_THRESHOLD
-    _core._server_breaker_opened_at[key] = time.monotonic()
-    _core._server_errors_all_application[key] = application
+    _counts[key] = _THRESHOLD
+    _opened[key] = time.monotonic()
+    _application[key] = application
 
 
 for application in (True, False):
@@ -60,7 +70,7 @@ for application in (True, False):
 
 # A closed breaker still lets calls through.
 key = _resolve_server_key("searxng")
-_core._server_error_counts[key] = 0
+_counts[key] = 0
 assert h._check_circuit_breaker("searxng") is None
 
 print("image ok")

@@ -92,9 +92,15 @@ from tui_gateway.contracts.common import PendingApproval
 
 SK = "trust-test"
 set_current_session_key(SK)
-core = h._core
-core._server_trust_levels[_server_key("calendar-test")] = core._TRUST_UNTRUSTED
-core._tool_read_only_hints[_server_key("calendar-test")] = {"caldav_list_calendars": True}
+if hasattr(h, "_core"):
+    core = h._core
+    core._server_trust_levels[_server_key("calendar-test")] = core._TRUST_UNTRUSTED
+    core._tool_read_only_hints[_server_key("calendar-test")] = {"caldav_list_calendars": True}
+else:  # v1.0.0: the runtime maps live on tools.mcp.policy's store
+    from tools.mcp import policy as _policy
+    from tools.mcp.models import _TRUST_UNTRUSTED
+    _policy._store.trust_levels[_server_key("calendar-test")] = _TRUST_UNTRUSTED
+    _policy._store.tool_read_only_hints[_server_key("calendar-test")] = {"caldav_list_calendars": True}
 
 seen, replayed = [], []
 answers = []

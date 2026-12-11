@@ -409,7 +409,7 @@ make hermes-reload
 
 ### Adding more by hand
 
-Add further servers to `config.yaml` in `data/hermes/` (or `data/hermes/profiles/api-server/config.yaml`), then run `/reload-mcp` in a session:
+Add further servers to `config.yaml` in `data/hermes/` (or `data/hermes/profiles/api-server/config.yaml`), then run `/reload mcp` in a session:
 
 ```yaml
 mcp_servers:

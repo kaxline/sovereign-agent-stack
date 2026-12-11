@@ -11,9 +11,10 @@ profiles/. export uses export_all(include_inactive=True), the shape
 `hermes sessions export --format jsonl` writes: every stored row with its
 active/compacted flags, so compaction-archived turns come back archived.
 
-Hermes v0.23.3 put the store behind a storage interface (persistence_assembly)
-and v0.23.6 took import_sessions off hermes_state.SessionDB. _Store uses that
-interface where it exists and SessionDB before it.
+_Store goes through Hermes' storage interface (persistence_assembly), the only
+store API on v0.23.6 and later: v0.23.6 took import_sessions off
+hermes_state.SessionDB, v1.0.0 made SessionDB a deprecation shim and v0.27.0
+removes it.
 
 import calls import_sessions in batches. One call writes nothing
 when any entry in it is invalid or was deleted here, so ids are checked first:
@@ -70,48 +71,33 @@ def _db_path(name):
 
 
 class _Store:
-    """One profile's store: export_all, import_sessions (returning the v0.23.2
-    result dict) and the import limits, on whichever API the image has."""
+    """One profile's store on the storage interface: export_all, import_sessions
+    (returning the v0.23.2 result dict sessions.sh reads) and the import limits."""
 
     def __init__(self, path, read_only=False):
+        import persistence_assembly as pa
+        from persistence.conversation.sessions import MAX_TITLE_LENGTH
+        from persistence.housekeeping import maintenance as m
+
         self.path = path
-        try:
-            import persistence_assembly as pa
-        except ImportError:
-            pa = None
-        if pa is not None:
-            from persistence.conversation.sessions import MAX_TITLE_LENGTH
-            from persistence.housekeeping import maintenance as m
-            self.MAX_TITLE_LENGTH = MAX_TITLE_LENGTH
-            self._IMPORT_MAX_SESSIONS = m.IMPORT_MAX_SESSIONS
-            self._IMPORT_MAX_TOTAL_MESSAGES = m.IMPORT_MAX_TOTAL_MESSAGES
-            self._IMPORT_MAX_SESSION_BYTES = m.IMPORT_MAX_SESSION_BYTES
-            self._IMPORT_MAX_MESSAGES_PER_SESSION = m.IMPORT_MAX_MESSAGES_PER_SESSION
-            if read_only:
-                self._reader = pa.open_persistence_reader(path)
-                self._handle = self._reader.__enter__()
-            else:
-                self._reader = None
-                self._handle = pa.open_persistence(pa.profile_scope(home=path.parent))
-            self._db = None
+        self.MAX_TITLE_LENGTH = MAX_TITLE_LENGTH
+        self._IMPORT_MAX_SESSIONS = m.IMPORT_MAX_SESSIONS
+        self._IMPORT_MAX_TOTAL_MESSAGES = m.IMPORT_MAX_TOTAL_MESSAGES
+        self._IMPORT_MAX_SESSION_BYTES = m.IMPORT_MAX_SESSION_BYTES
+        self._IMPORT_MAX_MESSAGES_PER_SESSION = m.IMPORT_MAX_MESSAGES_PER_SESSION
+        if read_only:
+            self._reader = pa.open_persistence_reader(path)
+            self._handle = self._reader.__enter__()
         else:
-            from hermes_state import SessionDB
-            self._db = SessionDB(db_path=path, read_only=read_only)
-            for k in ("MAX_TITLE_LENGTH", "_IMPORT_MAX_SESSIONS", "_IMPORT_MAX_TOTAL_MESSAGES",
-                      "_IMPORT_MAX_SESSION_BYTES", "_IMPORT_MAX_MESSAGES_PER_SESSION"):
-                setattr(self, k, getattr(self._db, k))
+            self._reader = None
+            self._handle = pa.open_persistence(pa.profile_scope(home=path.parent))
 
     def export_all(self):
-        if self._db is not None:
-            yield from self._db.export_all(include_inactive=True)
-            return
         from hermes_cli.session_export import to_legacy_export_dict
         for export in self._handle.maintenance.export_all(None, include_inactive=True):
             yield to_legacy_export_dict(export)
 
     def import_sessions(self, sessions):
-        if self._db is not None:
-            return self._db.import_sessions(sessions)
         res = self._handle.maintenance.import_sessions(sessions)
         out = {"ok": res.ok, "imported": res.imported, "skipped": res.skipped,
                "detached": res.detached, "errors": list(res.errors)}
@@ -140,9 +126,7 @@ class _Store:
             conn.close()
 
     def close(self):
-        if self._db is not None:
-            self._db.close()
-        elif self._reader is not None:
+        if self._reader is not None:
             self._reader.__exit__(None, None, None)
         else:
             self._handle.close()

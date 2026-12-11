@@ -13,16 +13,17 @@
 # hold whole transcripts, unredacted: keep them as private as a backup.
 #
 # import reads the manifest and loads each file into the profile of the same
-# name through Hermes' SessionDB.import_sessions, while the gateway runs. A
-# profile the target doesn't have is skipped and reported as profile_missing;
-# its sessions never go into another profile. Session ids are kept. A session
-# already present is skipped, so a second import of the same export imports
-# nothing. A session deleted on the target is refused, one over Hermes'
-# per-session limits (10,000 messages or 5 MB) is too_large, and a child whose
-# parent is in neither the target nor the export is imported detached. A
-# session whose title the target, or an earlier session in the import, already
-# holds is imported under that title plus " (<last 12 characters of its id>)"
-# and counted as renamed (titles are unique in a Hermes store).
+# name through the import_sessions of Hermes' storage interface, while the
+# gateway runs. A profile the target doesn't have is skipped and reported as
+# profile_missing; its sessions never go into another profile. Session ids are
+# kept. A session already present is skipped, so a second import of the same
+# export imports nothing. A session deleted on the target is refused, one over
+# Hermes' per-session limits (10,000 messages or 5 MB) is too_large, and a
+# child whose parent is in neither the target nor the export is imported
+# detached. A session whose title the target, or an earlier session in the
+# import, already holds is imported under that title plus " (<last 12
+# characters of its id>)" and counted as renamed (titles are unique in a
+# Hermes store).
 #
 # Each id read appears in exactly one of an import line's first six id lists
 # (a repeated id also in invalid_ids); renamed_ids is a subset of imported_ids. The manifest's profile entries carry

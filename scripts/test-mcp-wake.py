@@ -118,10 +118,15 @@ assert resp.status == 401, resp.status
 assert not (root / "mcp-wake").exists(), "an unauthenticated call must not request a wake"
 
 # End to end: server down -> parked; up -> woken by request, not by the 120 s probe.
-try:  # v0.23.6 moved tools.mcp_tool_common to tools.mcp.common
-    from tools.mcp.common import _core
+try:  # v1.0.0: one runtime store in tools.mcp.models
+    from tools.mcp.models import _store
+    _lock, _servers = _store.lock, _store.servers
 except ImportError:
-    from tools.mcp_tool_common import _core
+    try:  # v0.23.6 moved tools.mcp_tool_common to tools.mcp.common
+        from tools.mcp.common import _core
+    except ImportError:
+        from tools.mcp_tool_common import _core
+    _lock, _servers = _core._lock, _core._servers
 from tools.mcp_tool_discovery import register_mcp_servers, get_registered_mcp_server_names
 register_mcp_servers({"wake-test": server_cfg})
 
@@ -134,8 +139,8 @@ def wait_for(pred, timeout, what):
     raise SystemExit(f"FAIL timed out waiting for {what}\n" + "\n".join(records[-30:]))
 
 def task():
-    with _core._lock:
-        return next((s for s in _core._servers.values() if s.name == "wake-test"), None)
+    with _lock:
+        return next((s for s in _servers.values() if s.name == "wake-test"), None)
 
 def parked():
     t = task()

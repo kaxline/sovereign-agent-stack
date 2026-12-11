@@ -16,6 +16,7 @@ from typing import Any, Callable, Optional
 from agent.history_budget import (
     HistoryWindow,
     agent_has_history_budget,
+    agent_store,
     apply_history_budget,
     empty_report,
     is_positive_int,
@@ -73,7 +74,7 @@ def breakdown_fields(session: Any, agent: Any, history: Any) -> dict:
     if budget is None:
         budget = _budget_from_session(session)
     if budget is None and not (isinstance(session, dict) and "history_budget" in session):
-        budget = _budget_from_db(getattr(agent, "session_db", None), getattr(agent, "session_id", None))
+        budget = _budget_from_db(agent_store(agent), getattr(agent, "session_id", None))
     if budget is None:
         return empty_report(None)
     summary, through = _summary_cache(session, agent)
@@ -247,7 +248,7 @@ def _budget_from_agent(agent: Any) -> Optional[int]:
     if agent is None or not agent_has_history_budget(agent):
         return None
     return _positive_or_none(getattr(agent, "history_budget", None)) or _budget_from_db(
-        getattr(agent, "session_db", None), getattr(agent, "session_id", None)
+        agent_store(agent), getattr(agent, "session_id", None)
     )
 
 

@@ -175,6 +175,18 @@ def test_fit_tokens_tightens_the_ceiling() -> None:
     expect(window.report["history_tokens"] <= 3, "the sent tail fits the tighter ceiling")
 
 
+def test_agent_store_reads_the_private_handle() -> None:
+    class Agent:
+        pass
+    agent, store = Agent(), object()
+    expect(hb.agent_store(agent) is None, "no store on a bare agent")
+    agent._session_db = store
+    expect(hb.agent_store(agent) is store, "AIAgent keeps its store as _session_db")
+    double = Agent()
+    double.session_db = store
+    expect(hb.agent_store(double) is store, "a double's session_db still counts")
+
+
 IMAGE_DRIVER = r'''
 import os
 import subprocess
@@ -247,6 +259,10 @@ model_config_patcher(store)("hbstore", {"history_budget": 7000})
 assert _budget_from_db(store, "hbstore") == 7000, "budget not stored through the gateway handle"
 model_config_patcher(store)("hbstore", {"history_budget": None})
 assert _budget_from_db(store, "hbstore") is None, "cleared budget still read"
+# AIAgent holds its store as _session_db (agent_init); it never had session_db, so
+# reading that name left resumed agents without their stored budget.
+import agent.agent_init as agent_init
+assert "agent._session_db" in inspect.getsource(agent_init._init_session_state), "agent store attribute moved"
 os.write(1, b"image ok\n")  # importing the gateway points sys.stdout at stderr
 '''
 
@@ -261,6 +277,7 @@ def main() -> None:
     test_summary_counts_toward_budget()
     test_stale_summary_is_not_injected()
     test_fit_tokens_tightens_the_ceiling()
+    test_agent_store_reads_the_private_handle()
     print("ok")
     hermes_image.maybe_run(IMAGE_DRIVER)
 
