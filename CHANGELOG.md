@@ -72,14 +72,6 @@ the stack under another app.
   start: LightRAG embeds a probe to check the stored vectors against the
   configured model before it records them.
 
-### New `.env` keys
-
-- `LIGHTRAG_WEBUI_PASSWORD` and `LIGHTRAG_TOKEN_SECRET` (profile `rag`).
-  `setup.sh` generates both, so an upgrade through `scripts/install.sh` or
-  `setup.sh` needs no step. Compose passes them to LightRAG as
-  `AUTH_ACCOUNTS=admin:<password>` and `TOKEN_SECRET`. An empty password
-  leaves `AUTH_ACCOUNTS` empty. A password without a token secret stops
-  LightRAG from starting, and `make doctor` reports it.
 - Twenty (`crm` profile) v2.60.3 -> v2.71.0. The `upgrades/v0.3.22.sh` hook
   moves `TWENTY_IMAGE` when `.env` still holds `twentycrm/twenty:v2.60.3`.
   `twenty-server` migrates its database on first start and can't go back, so
@@ -96,6 +88,15 @@ the stack under another app.
   ```bash
   docker compose --profile crm exec -T twenty-db pg_dump -U twenty twenty > twenty-before-v2.71.0.sql
   ```
+
+### Required `.env` keys
+
+- `LIGHTRAG_WEBUI_PASSWORD` and `LIGHTRAG_TOKEN_SECRET` (profile `rag`).
+  `setup.sh` generates both, so an upgrade through `scripts/install.sh` or
+  `setup.sh` needs no step. Compose passes them to LightRAG as
+  `AUTH_ACCOUNTS=admin:<password>` and `TOKEN_SECRET`. An empty password
+  leaves `AUTH_ACCOUNTS` empty. A password without a token secret stops
+  LightRAG from starting, and `make doctor` reports it.
 
 ### Changes
 
