@@ -17,6 +17,11 @@ the stack under another app.
   created container. Hermes v1.0.0's setup no longer chowns `/opt/data`
   there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
   boot on a new `hermes` container again; move to v1.0.0.
+- The mail indexer no longer upgrades a schema 1 index: it stops with
+  "index schema 1 is not 2; delete … and re-run", as for any other schema. It
+  also no longer reads the single `source` key that indexes kept before
+  per-account sources, so an index that old doesn't notice an account moved
+  to another source. Delete such an index and run the indexer again.
 
 ### Fixed
 
