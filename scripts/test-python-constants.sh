@@ -19,9 +19,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 BASELINE='
-DRAFTS_DIR
-EGRESS_WORDS
-INDEX_PATH
 '
 
 # Tracked files only, as they are in the working tree. Overlay patches and

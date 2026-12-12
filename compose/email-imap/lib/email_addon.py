@@ -29,8 +29,6 @@ import tomllib
 from pathlib import Path
 
 SECRETS_MOUNT = "/run/addon/secrets"
-INDEX_PATH = "/data/index/index.sqlite"
-DRAFTS_DIR = "/data/drafts"
 DEFAULT_INTERVAL = 900
 _LIB = str(Path(__file__).resolve().parent)
 if _LIB not in sys.path:  # python -I leaves the script's directory off the path
