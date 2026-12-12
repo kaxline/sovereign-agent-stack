@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assert compose gives each service only its own secret names.
 
-Runs `docker compose config` with the full profile set and compares
+Runs `docker compose config` with every profile compose defines and compares
 environment key names. It does not print secret values.
 """
 
@@ -16,8 +16,9 @@ from testkit import Checks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Every profile that publishes a service we want to see in one config.
-PROFILES = "core,rag,neo4j,calendar,automation,research,coding,ollama,searxng-prod,search-gate,db,todo,crm,mail,mail-drafts,email,email-drafts,messages,bitwarden,bitwarden-tools,budget,budget-local,detector,detector-agent"
+# Every profile compose defines, so a service in a new profile is checked
+# without editing this file.
+PROFILES = compose_config.all_profiles()
 
 # Secret-bearing environment keys, and the services allowed to carry them.
 # An empty set means the key must not appear on any service.
@@ -61,7 +62,10 @@ SECRET_KEYS = {
     "AUTH_ACCOUNTS": {"lightrag"},
     "TOKEN_SECRET": {"lightrag"},
     "OPENCODE_SERVER_PASSWORD": {"opencode", "opencode-mcp"},
-    "HERMES_DASHBOARD_PASSWORD": set(),
+    # client-gateway signs in to the dashboard as the user, with the same
+    # password hermes takes through the BASIC_AUTH name.
+    "HERMES_DASHBOARD_PASSWORD": {"client-gateway"},
+    "CLIENT_API_TOKEN": {"client-gateway"},
     "HERMES_DASHBOARD_AUTH_SECRET": set(),
     "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD": {"hermes"},
     "HERMES_DASHBOARD_BASIC_AUTH_SECRET": {"hermes"},
@@ -75,7 +79,8 @@ SECRET_KEYS = {
     "EMBEDDING_BINDING_API_KEY": {"llm-proxy", "lightrag"},
     "OPENAI_API_KEY": {"gpt-researcher", "gptr-mcp"},
     "LLM_PROXY_ADMIN_TOKEN": {"llm-proxy"},
-    "SIGNAL_ACCOUNT": set(),
+    # signal-cli's own account number, which its daemon command also names.
+    "SIGNAL_ACCOUNT": {"signal-cli"},
     "SIGNAL_ALLOWED_USERS": set(),
     "SIGNAL_HOME_CHANNEL": set(),
     "SIGNAL_HTTP_URL": set(),
@@ -140,6 +145,8 @@ REQUIRED = {
         "SEARXNG_URL",
     },
     "opencode": {"OPENCODE_SERVER_PASSWORD"},
+    "client-gateway": {"CLIENT_API_TOKEN", "HERMES_DASHBOARD_PASSWORD"},
+    "signal-cli": {"SIGNAL_ACCOUNT"},
     "opencode-mcp": {"OPENCODE_SERVER_PASSWORD"},
     "gpt-researcher": {"OPENAI_API_KEY"},
     "gptr-mcp": {"OPENAI_API_KEY"},

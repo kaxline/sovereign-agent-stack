@@ -31,6 +31,12 @@ READY_TIMEOUT_S = 10.0
 BACKOFF_MAX_S = 30.0
 # How long a call waits for Hermes' answer before giving up.
 UPSTREAM_TIMEOUT_S = 180.0
+# session.interrupt and session.close.
+CONTROL_TIMEOUT_S = 30.0
+# profiles.list when a client upgrades to an agent path.
+IDENTITY_LOOKUP_TIMEOUT_S = 10.0
+# profiles.describe when session/new or session/load names MCP servers.
+MCP_LOOKUP_TIMEOUT_S = 30.0
 
 
 def _describe(exc: BaseException) -> str:
@@ -168,7 +174,7 @@ class Upstream:
             delay = 0.5
             reader = asyncio.create_task(self._read())
             try:
-                await self._call_raw("client.capabilities", {"server_requests": True}, timeout=10)
+                await self._call_raw("client.capabilities", {"server_requests": True}, timeout=READY_TIMEOUT_S)
                 self.connected.set()
                 log.info("upstream connected")
                 try:

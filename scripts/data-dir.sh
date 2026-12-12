@@ -132,16 +132,10 @@ cmd_set() {
   log "Recreate containers so binds refresh: make down && make up"
 }
 
-running_user_data_services() {
-  local out
-  out="$(docker compose ps --status running --services 2>/dev/null || true)"
-  [[ -z "$out" ]] && return 1
-  local svc
-  for svc in hermes hermes-webui lightrag n8n gpt-researcher; do
-    if printf '%s\n' "$out" | grep -qx "$svc"; then
-      echo "$svc"
-    fi
-  done
+# running_services: every running service of the stack. Most of them mount the
+# data root, so migrate treats any as a reason to stop, as backup.sh does.
+running_services() {
+  docker compose ps --status running --services 2>/dev/null || true
 }
 
 cmd_migrate() {
@@ -169,12 +163,12 @@ cmd_migrate() {
   fi
 
   local running
-  running="$(running_user_data_services || true)"
+  running="$(running_services | tr '\n' ' ' | sed 's/ $//')"
   if [[ -n "$running" && "$FORCE" -ne 1 ]]; then
-    die "Stop the stack before migrating (running: $(echo "$running" | tr '\n' ' ')). Or pass --force. Prefer: make down"
+    die "Stop the stack before migrating; it is running ($running). Or pass --force. Prefer: make down"
   fi
   if [[ -n "$running" && "$FORCE" -eq 1 ]]; then
-    log "WARNING: migrating while containers are running: $(echo "$running" | tr '\n' ' ')"
+    log "WARNING: migrating while the stack is running ($running)"
   fi
 
   [[ -d "$from" ]] || die "Source root does not exist: $from"

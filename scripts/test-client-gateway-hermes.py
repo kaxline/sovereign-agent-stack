@@ -146,6 +146,15 @@ async def checks(c: Checks) -> None:
                  f"live-call timeout: {res['_meta'][NS]}")
         fake.silent.clear()
         backend.call_timeout = HermesBackend.call_timeout
+        # An MCP lookup Hermes never answers skips every server as unknown, not unregistered.
+        fake.silent.add("profiles.describe")
+        backend.mcp_lookup_timeout = 0.5
+        res = await a.request("session/new", {"cwd": "/workspace", "mcpServers": MCP})
+        mcp = res["_meta"][NS]["mcpServers"]
+        c.expect(mcp == {"applied": [], "skipped": [{"name": m["name"], "reason": "mcp_lookup_failed"} for m in MCP]},
+                 f"lookup timeout: {mcp}")
+        fake.silent.clear()
+        backend.mcp_lookup_timeout = HermesBackend.mcp_lookup_timeout
         await expect_error(c, a.request("session/new", {
             "cwd": "/", "mcpServers": [], "systemPrompt": {"mode": "override", "content": [{"type": "text", "text": "x"}]},
         }), -32602, "system_prompt_mode_unsupported", "override mode")
