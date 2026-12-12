@@ -107,7 +107,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import vw_register  # noqa: E402
 from broker.accounts import (  # noqa: E402
-    ID_RE, LOCAL_FILE, LOCAL_SLUG, Account, AccountError, load_account, read_client_id,
+    ID_RE, LOCAL_FILE, LOCAL_SERVER, LOCAL_SLUG, Account, AccountError, load_account, read_client_id,
 )
 from broker.atomic import write_atomic  # noqa: E402
 from broker.bwcli import BwError, classify, run_bw, sanitize_item  # noqa: E402
@@ -124,12 +124,10 @@ TYPE_USER = 2
 COMMANDS = ("create", "seed", "role", "list-unassigned")
 LOCAL_COMMANDS = ("tls", "admin-token")
 LOCAL_DIR = "/local"
-LOCAL_SERVER = "https://vaultwarden.vault.internal"
 LOCAL_ORG_NAME = "Assistant"
 LOCAL_SIGNUP_URL = "https://vaultwarden.localhost:8222"
-# "stack" and STACK_COLLECTION are no longer written. Older /local/state files still hold them.
-LOCAL_STEPS = ("registered", "api_key", "org", "stack", "account_file", "invited", "confirmed", "role")
-STATE_KEYS = ("STEP", "CLIENT_ID", "ORG_ID", "AGENT_COLLECTION", "STACK_COLLECTION", "OWNER_EMAIL")
+LOCAL_STEPS = ("registered", "api_key", "org", "account_file", "invited", "confirmed", "role")
+STATE_KEYS = ("STEP", "CLIENT_ID", "ORG_ID", "AGENT_COLLECTION", "OWNER_EMAIL")
 STATE_FILE = "state"
 EXIT_WAITING = 4
 MEMBER_CONFIRMED = 2
@@ -1024,7 +1022,7 @@ class LocalInit:
             raise SetupError(f"make vault-init already invited {recorded}. Run it with that address "
                              f"(VAULT_OWNER_EMAIL={recorded}).")
         if self.done("confirmed") and not self.rotate:
-            # Set up before the broker read the local account from these files.
+            # A repair: files removed after setup are written again from local/state, with no sign-in.
             if not self.local_account_written():
                 self.write_account_file()
             print("Local mode steps 2 to 5 are already done.")

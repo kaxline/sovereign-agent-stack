@@ -1467,8 +1467,8 @@ cmd_init() {
     jl_log "Local mode is already set up for ${recorded:-its owner}."
     local lf
     lf="$(local_account_file)"
-    # Set up before the broker read the local account from broker/local-account.json:
-    # local-init writes it from local/state without signing in.
+    # A repair: when the local account's files were removed after setup, local-init writes
+    # them again from local/state without signing in.
     if [[ -n "$recorded" ]] && { [[ ! -e "$lf" ]] || [[ ! -e "$(data_dir)/secrets/local/client_id" ]]; }; then
       setup_run local-init --owner "$recorded" --signup-url "$(local_url)" \
         || jl_die "bitwarden-setup local-init could not write the local account; make vault-init again retries it"

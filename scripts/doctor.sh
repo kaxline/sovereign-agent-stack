@@ -910,8 +910,6 @@ bw_instances="${DATA_ROOT}/addons/bitwarden/instances"
 bw_files=0
 for f in "$bw_instances"/*.json; do [[ -f "$f" ]] && bw_files=$((bw_files + 1)); done
 # Account files from before the instance store; nothing reads them.
-bw_old=0
-for f in compose/bitwarden/accounts/*.env; do [[ -f "$f" ]] && bw_old=$((bw_old + 1)); done
 # A KEY=value from local/state: CR, spaces and quotes dropped.
 bw_get() {
   grep -E "^[[:space:]]*${2}[[:space:]]*=" "$1" 2>/dev/null | head -1 | cut -d= -f2- \
@@ -922,7 +920,7 @@ bw_json_get() {
   sed -n -E 's/^[[:space:]]*"'"$2"'"[[:space:]]*:[[:space:]]*"([^"]*)"[[:space:]]*,?[[:space:]]*$/\1/p' "$1" 2>/dev/null \
     | head -1 || true
 }
-if [[ "$bw_on" -eq 1 || "$bw_local" -eq 1 || "$bw_files" -gt 0 || "$bw_old" -gt 0 ]]; then
+if [[ "$bw_on" -eq 1 || "$bw_local" -eq 1 || "$bw_files" -gt 0 ]]; then
   echo
   echo "--- Bitwarden ---"
   bw_data="$(expand_user_path "$(env_get BITWARDEN_HOST_DATA_DIR ./data/addons/bitwarden)")"
@@ -967,9 +965,6 @@ if [[ "$bw_on" -eq 1 || "$bw_local" -eq 1 || "$bw_files" -gt 0 || "$bw_old" -gt 
     fi
   elif [[ -f "${bw_data}/broker/local-account.json" ]]; then
     ok "local account is offline while BITWARDEN_LOCAL_ENABLED=0 (note; its data stays)"
-  fi
-  if [[ "$bw_old" -gt 0 ]]; then
-    warn "compose/bitwarden/accounts/ holds ${bw_old} account file(s), which the broker no longer reads — connect those accounts again (make vault-add or Boundary), then delete the folder"
   fi
   for f in "$bw_instances"/*.json; do
     [[ -f "$f" ]] || continue

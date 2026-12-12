@@ -425,7 +425,7 @@ printf 'user.l\n' > "$BITWARDEN_HOST_DATA_DIR/secrets/local/client_id"
 run init || fail "init when done"
 logged "bitwarden-setup" && fail "init ran bitwarden-setup when every step was done"
 said "already set up" || fail "init says local mode is set up"
-# Set up before the local account left local.env: local-init writes it, nothing else runs.
+# The local account's files removed after setup: local-init writes them again, nothing else runs.
 rm -f "$BITWARDEN_HOST_DATA_DIR/broker/local-account.json" "$BITWARDEN_HOST_DATA_DIR/secrets/local/client_id"
 run init || fail "init when done, without the local account"
 logged "local-init --owner owner@example.com" || fail "init does not write a missing local account"

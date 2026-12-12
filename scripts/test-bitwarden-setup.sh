@@ -757,8 +757,8 @@ if HAVE_CRYPTO:
     code, out, _ = local_run(local.st, d)
     check(code == 0 and len(local.st["calls"]) == calls_before, f"local-init done: exit {code}, calls made\n{out}")
 
-    # Set up before the local account moved out of local.env: confirmed, but no local-account.json or
-    # client_id. Written from local/state, with no call to the server.
+    # Confirmed, but local-account.json and client_id were removed: written again from local/state,
+    # with no call to the server.
     acct.unlink()
     cid.unlink()
     code, out, _ = local_run(local.st, d)
@@ -779,10 +779,9 @@ if HAVE_CRYPTO:
     check(local_state(d).get("AGENT_COLLECTION") == "c-agent" and local_state(d).get("ORG_ID") == LOCAL_ORG,
           f"local-init reuse: state {local_state(d)}")
 
-    # A local account naming other ids than the state is refused; --rotate writes it again. The state is
-    # the older kind, with STEP=stack and STACK_COLLECTION, and still resumes.
-    state_path.write_text(f"STEP=stack\nCLIENT_ID=user.uid-agent\nORG_ID={LOCAL_ORG}\nAGENT_COLLECTION=c-agent\n"
-                          f"STACK_COLLECTION=c-stack\nOWNER_EMAIL={LOCAL_OWNER}\n")
+    # A local account naming other ids than the state is refused; --rotate writes it again.
+    state_path.write_text(f"STEP=org\nCLIENT_ID=user.uid-agent\nORG_ID={LOCAL_ORG}\nAGENT_COLLECTION=c-agent\n"
+                          f"OWNER_EMAIL={LOCAL_OWNER}\n")
     acct.write_text(json.dumps({"scope": "collection:c-other"}))
     code, out, _ = local_run(local.st, d)
     check(code == 1 and "other ids" in out, f"local-init: a local account with other ids was not refused\n{out}")
