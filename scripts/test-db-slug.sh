@@ -22,6 +22,11 @@ bad=(agent public information_schema pg_ pg_x pg_catalog Bad Zed 1a _a a-b 'a;b'
 for s in "${good[@]}"; do db_slug_ok "$s" || fail "db_slug_ok refuses ${s}"; done
 for s in "${bad[@]}" ""; do ! db_slug_ok "$s" || fail "db_slug_ok accepts '${s}'"; done
 echo "ok: db_slug_ok"
+[[ "$(db_slug_problem Bad)" == *"must match"* ]] || fail "db_slug_problem names the pattern for Bad"
+[[ "$(db_slug_problem public)" == "'public' is a reserved schema name" ]] \
+  || fail "db_slug_problem names a reserved schema"
+[[ -z "$(db_slug_problem crm)" ]] || fail "db_slug_problem prints nothing for a good slug"
+echo "ok: db_slug_problem"
 
 # --- provision.sh ------------------------------------------------------------
 # A psql stub that swallows the SQL; a slug is accepted when provision.sh logs

@@ -43,10 +43,10 @@ MAX_MESSAGE = 100 << 20
 REFUSED_CODE = -32000
 
 
-def _client_for(path: str, token: str) -> str | None:
-    """The client name for ``path`` when ``token`` is its token, else None."""
-    name = path[len(PATH_PREFIX):] if path.startswith(PATH_PREFIX) else ""
-    return name if name in rules.CLIENTS else None
+def client_name(path: str) -> str:
+    """The ``<name>`` of ``/devtools/browser/<name>?...``, or "" for any other path."""
+    path = urlsplit(path).path
+    return path[len(PATH_PREFIX):] if path.startswith(PATH_PREFIX) else ""
 
 
 class Gateway:
@@ -79,44 +79,24 @@ class Gateway:
 
     # --- the handshake -----------------------------------------------------
 
-    async def _process_request(self, *args):
-        """Refuse before the upgrade: unknown path 404, bad token 401, Origin 403.
-
-        Takes both the ``(path, headers)`` of websockets 10 and the
-        ``(connection, request)`` of websockets 14 and later.
-        """
-        connection = None
-        if len(args) == 2 and isinstance(args[0], str):
-            path, headers = args
-        else:
-            connection, request = args
-            path, headers = request.path, request.headers
-        split = urlsplit(path)
-        name = split.path[len(PATH_PREFIX):] if split.path.startswith(PATH_PREFIX) else ""
+    async def _process_request(self, connection, request):
+        """Refuse before the upgrade: unknown path 404, bad token 401, Origin 403."""
+        name = client_name(request.path)
         if name not in rules.CLIENTS or name not in self.tokens:
-            return self._refuse(connection, HTTPStatus.NOT_FOUND, "not found")
-        if headers.get("Origin") is not None:
+            return connection.respond(HTTPStatus.NOT_FOUND, "not found\n")
+        if request.headers.get("Origin") is not None:
             LOG.info("%s - origin_refused", name)
-            return self._refuse(connection, HTTPStatus.FORBIDDEN, "origin refused")
-        given = (parse_qs(split.query).get("token") or [""])[0]
+            return connection.respond(HTTPStatus.FORBIDDEN, "origin refused\n")
+        given = (parse_qs(urlsplit(request.path).query).get("token") or [""])[0]
         if not hmac.compare_digest(given, self.tokens[name]):
             LOG.info("%s - token_refused", name)
-            return self._refuse(connection, HTTPStatus.UNAUTHORIZED, "unauthorized")
+            return connection.respond(HTTPStatus.UNAUTHORIZED, "unauthorized\n")
         return None
-
-    @staticmethod
-    def _refuse(connection, status: HTTPStatus, text: str):
-        if connection is not None:  # websockets 14+
-            return connection.respond(status, f"{text}\n")
-        return status, [("Content-Type", "text/plain; charset=utf-8")], f"{text}\n".encode()
 
     # --- one client --------------------------------------------------------
 
-    async def _client(self, ws, path: str = "") -> None:
-        # websockets 14+ keeps the path on ws.request; 10 has ws.path.
-        request = getattr(ws, "request", None)
-        path = urlsplit(getattr(request, "path", None) or getattr(ws, "path", None) or path).path
-        name = path[len(PATH_PREFIX):] if path.startswith(PATH_PREFIX) else ""
+    async def _client(self, ws) -> None:
+        name = client_name(ws.request.path)
         role = rules.CLIENTS.get(name)
         if role is None:  # _process_request has already refused; belt and braces
             await ws.close(code=1008, reason="unknown client")

@@ -45,11 +45,7 @@ docker compose up -d opencode
 
 In the web UI, open a project by the absolute path of a repo. Changes made by OpenCode appear on your host immediately.
 
-Config, sessions, and credentials persist in `opencode_config` and `opencode_data` volumes across restarts. If you previously used the old `opencode_workspace` named volume, you can remove it with:
-
-```bash
-docker volume rm assistant_opencode_workspace 2>/dev/null || true
-```
+Config, sessions, and credentials persist in `opencode_config` and `opencode_data` volumes across restarts.
 
 ### Why the image is built locally
 

@@ -25,63 +25,25 @@ sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import hermes_image  # noqa: E402
 
 PHASE = r'''
-import asyncio, json, os, sys, threading, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import asyncio, json, os, sys, time
 from pathlib import Path
 from types import SimpleNamespace
 
 home, port, gate = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 os.environ["HERMES_HOME"] = home
 os.makedirs(home, exist_ok=True)
-open(home + "/config.yaml", "w").write(f"""model:
-  default: fake-model
-  provider: custom
-  base_url: http://127.0.0.1:{port}/v1
-  api_key: local-llm
-skills:
-  write_approval: {gate}
-""")
+open(home + "/config.yaml", "w").write(model_config(port, f"skills:\n  write_approval: {gate}\n"))
 report = os.fdopen(os.dup(1), "w")  # the gateway import points sys.stdout at stderr
 offered = []  # tool names per model request that carried tools
 
 
-class Model(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def _json(self, obj):
-        data = json.dumps(obj).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_GET(self):
-        self._json({"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        if body.get("tools"):
-            offered.append(sorted(t.get("function", {}).get("name", "") for t in body["tools"]))
-        message = {"role": "assistant", "content": "OK"}
-        usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
-        if not body.get("stream"):
-            self._json({"id": "c", "object": "chat.completion", "created": 0, "model": "fake-model",
-                        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}], "usage": usage})
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for chunk in ({"choices": [{"index": 0, "delta": message, "finish_reason": None}]},
-                      {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": usage}):
-            chunk.update({"id": "c", "object": "chat.completion.chunk", "model": "fake-model", "created": 0})
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+def pick_reply(body):
+    if body.get("tools"):
+        offered.append(sorted(t.get("function", {}).get("name", "") for t in body["tools"]))
+    return {"content": "OK"}
 
 
-srv = ThreadingHTTPServer(("127.0.0.1", port), Model)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
+serve_fake_model(port, pick_reply)
 
 sys.path.insert(0, "/opt/hermes")
 from tui_gateway import server  # noqa: E402
@@ -156,7 +118,8 @@ print("image ok")
 
 
 def driver(patch: bool = True) -> str:
-    return hermes_image.PATCH_PRELUDE + f"PATCH = {patch!r}\nPHASE = {PHASE!r}\n" + IMAGE_DRIVER
+    phase = hermes_image.FAKE_MODEL_PRELUDE + PHASE
+    return hermes_image.PATCH_PRELUDE + f"PATCH = {patch!r}\nPHASE = {phase!r}\n" + IMAGE_DRIVER
 
 
 def main() -> None:

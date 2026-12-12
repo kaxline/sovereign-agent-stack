@@ -219,8 +219,6 @@ def record_assistant_turn(
     content_prefix = content_text.strip()[:200]
     content_len = len(content_text)
 
-    bridge = [n for n in names if n in BRIDGE_TOOLS or n.startswith("tool_")]
-    # Narrow to known bridge names only.
     bridge = [n for n in names if n in BRIDGE_TOOLS]
 
     if names and recovered:
@@ -229,12 +227,6 @@ def record_assistant_turn(
         outcome = "tools_dispatched"
     else:
         outcome = "text_only"
-
-    intent_ack = bool(getattr(agent, "_assistant_stack_intent_ack", False))
-    try:
-        agent._assistant_stack_intent_ack = False
-    except Exception:
-        pass
 
     session_id = (
         getattr(agent, "session_id", None)
@@ -254,9 +246,7 @@ def record_assistant_turn(
         "content_len": content_len,
         "tool_calls": names,
         "recovered": recovered,
-        "recovered_names": [n for n in names] if recovered else [],
         "rewritten": False,
-        "intent_ack": intent_ack,
         "bridge": bridge,
         "outcome": outcome,
     }

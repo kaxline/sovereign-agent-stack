@@ -5,7 +5,9 @@
 #
 # Same base digest as compose/bitwarden-broker (a manifest list: arm64 and
 # amd64). Debian's chromium is a security-supported package, so the Chromium
-# version follows the base image rather than a pin of ours.
+# version follows the base image rather than a pin of ours. So does websockets:
+# trixie's python3-websockets is 15.0.1, and gateway/server.py is written for
+# the (connection, request) handshake of websockets 14 and later.
 #
 # The gateway stage is the CDP gateway alone. scripts/test-web-browser-gateway.py
 # builds it (--target gateway) to run its proxy checks when the full image is

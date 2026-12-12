@@ -74,6 +74,11 @@ def run_patches(names):
 
 '''
 
+# Prelude for drivers that run Hermes against a scripted model: the source of
+# scripts/lib/fake_model.py, which defines ``serve_fake_model(port, pick_reply)``
+# and ``model_config(port, extra="")``. Read on import, beside this file.
+FAKE_MODEL_PRELUDE = (Path(__file__).resolve().parent / "fake_model.py").read_text() + "\n"
+
 
 # Prelude for drivers that call finish_text_response with a bare AIAgent.
 # Put it AFTER the driver runs the patch scripts: it imports the patched modules.
