@@ -34,6 +34,11 @@ the stack under another app.
   id starts with a digit (`x.1foo`), which the manifest validator and the
   instance store already accept. It skipped them before, so a compose
   bind source under that add-on's directory was missing.
+- `setup.sh --ollama` points `LLM_MODEL`, `LIGHTRAG_LLM_MODEL` and
+  `EMBEDDING_MODEL` at the `OLLAMA_CHAT_MODEL` and `OLLAMA_EMBED_MODEL` it
+  keeps. With those set to other models before, `ollama-pull` fetched them
+  while Hermes and LightRAG asked for `qwen2.5:7b-instruct` and
+  `nomic-embed-text`.
 ### Changed
 
 - `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets

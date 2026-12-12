@@ -342,19 +342,24 @@ setup_ollama_profile() {
   set_env_if_missing .env OLLAMA_CHAT_MODEL qwen2.5:7b-instruct
   set_env_if_missing .env OLLAMA_EMBED_MODEL nomic-embed-text
   set_env_if_missing .env OLLAMA_HOST_PORT 11434
+  # ollama-pull fetches the OLLAMA_* models, so the clients ask for the same
+  # ones, including models the user set before this run.
+  local chat_model embed_model
+  chat_model="$(env_get_file .env OLLAMA_CHAT_MODEL qwen2.5:7b-instruct)"
+  embed_model="$(env_get_file .env OLLAMA_EMBED_MODEL nomic-embed-text)"
 
   upsert_env .env LLM_BINDING ollama
-  upsert_env .env LLM_MODEL qwen2.5:7b-instruct
+  upsert_env .env LLM_MODEL "$chat_model"
   upsert_env .env LLM_BINDING_HOST http://ollama:11434
   upsert_env .env LLM_BINDING_API_KEY ""
 
   upsert_env .env LIGHTRAG_LLM_BINDING ollama
-  upsert_env .env LIGHTRAG_LLM_MODEL qwen2.5:7b-instruct
+  upsert_env .env LIGHTRAG_LLM_MODEL "$chat_model"
   upsert_env .env LIGHTRAG_LLM_BINDING_HOST http://ollama:11434
   upsert_env .env LIGHTRAG_LLM_BINDING_API_KEY ""
 
   upsert_env .env EMBEDDING_BINDING ollama
-  upsert_env .env EMBEDDING_MODEL nomic-embed-text
+  upsert_env .env EMBEDDING_MODEL "$embed_model"
   upsert_env .env EMBEDDING_DIM 768
   upsert_env .env EMBEDDING_BINDING_HOST http://ollama:11434
   upsert_env .env EMBEDDING_BINDING_API_KEY ""
@@ -638,11 +643,11 @@ Profiles stay under data/hermes/ (not git). See docs/buzz.md.
 EOF
 
 if [[ "$SETUP_OLLAMA" -eq 1 ]]; then
-  cat <<'EOF'
+  cat <<EOF
 Ollama profile enabled:
-  After `make up`, pull demo models once:
+  After \`make up\`, pull the models once:
     docker compose run --rm ollama-pull
-  Models default to qwen2.5:7b-instruct + nomic-embed-text.
+  Models: $(env_get_file .env OLLAMA_CHAT_MODEL) + $(env_get_file .env OLLAMA_EMBED_MODEL) (OLLAMA_CHAT_MODEL, OLLAMA_EMBED_MODEL).
 
 EOF
 fi
