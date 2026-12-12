@@ -258,8 +258,12 @@ budget-disconnect:
 # Hermes dashboard, signed in through a one-time link. See docs/hermes.md.
 #   make dashboard-open
 #   make dashboard-open NEXT=/kanban
+# The script reads its two settings from the environment; env_get reads .env.
 dashboard-open:
-	@./scripts/dashboard-open.py "$(or $(NEXT),/)"
+	@bash -c '. scripts/lib/env.sh && \
+	  HERMES_DASHBOARD_HANDOFF_SECRET="$$(env_get HERMES_DASHBOARD_HANDOFF_SECRET)" \
+	  HERMES_DASHBOARD_PORT="$$(env_get HERMES_DASHBOARD_PORT 9119)" \
+	  exec ./scripts/dashboard-open.py "$$1"' dashboard-open "$(or $(NEXT),/)"
 
 # User content root (projects, voice, memory, inputs, rag_storage, corpora).
 # Hermes state stays at ./data/hermes. See docs/data-dir.md.

@@ -6,7 +6,8 @@ Usage: scripts/dashboard-open.py [PATH] [--print]
 PATH is where to land (default /), for example /kanban or
 "/kanban?task=t_1234abcd". --print writes the link instead of opening it; it
 works for 60 seconds and only once. Reads HERMES_DASHBOARD_HANDOFF_SECRET and
-HERMES_DASHBOARD_PORT from .env (ENV_FILE overrides the path).
+HERMES_DASHBOARD_PORT from the environment, where `make dashboard-open` puts
+them from .env with scripts/lib/env.sh's env_get (ENV_FILE overrides the path).
 See docs/hermes.md.
 """
 from __future__ import annotations
@@ -24,26 +25,16 @@ sys.path.insert(0, str(ROOT / "compose" / "hermes"))
 import dashboard_handoff  # noqa: E402
 
 
-def env_get(key: str, default: str = "") -> str:
-    path = Path(os.environ.get("ENV_FILE", ROOT / ".env"))
-    if path.is_file():
-        for line in path.read_text().splitlines():
-            if line.startswith(f"{key}="):
-                value = line.split("=", 1)[1].strip().strip("\"'")
-                return value or default
-    return default
-
-
 def main() -> None:
     args = [a for a in sys.argv[1:] if a != "--print"]
     target = args[0] if args else "/"
     if not target.startswith("/"):
         target = f"/{target}"
-    secret = env_get(dashboard_handoff.SECRET_ENV)
+    secret = os.environ.get(dashboard_handoff.SECRET_ENV, "")
     if not dashboard_handoff.usable_secret(secret):
         sys.exit(f"error: {dashboard_handoff.SECRET_ENV} is not set in .env. "
                  "Run ./scripts/setup.sh, then recreate hermes: docker compose up -d hermes")
-    port = env_get("HERMES_DASHBOARD_PORT", "9119")
+    port = os.environ.get("HERMES_DASHBOARD_PORT") or "9119"
     code = dashboard_handoff.mint_code(secret, target)
     url = f"http://localhost:{port}/auth/handoff?code={quote(code, safe='')}"
     opener = shutil.which("open") or shutil.which("xdg-open")

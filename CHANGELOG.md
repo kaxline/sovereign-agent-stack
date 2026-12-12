@@ -59,6 +59,10 @@ the stack under another app.
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from
   `COMPOSE_PROFILES`. That was the profile's name before `core`; no compose
   profile has it now, so a value left in `.env` selects nothing.
+- `scripts/dashboard-open.py` reads `HERMES_DASHBOARD_HANDOFF_SECRET` and
+  `HERMES_DASHBOARD_PORT` from the environment instead of parsing `.env`
+  itself. `make dashboard-open` fills them from `.env` with `env_get`, so it
+  behaves as before; run the script directly only with both set.
 - `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets
   n8n's `SEARXNG_URL` to `http://searxng:8080` as a fixed value. A line
   left in an existing `.env` does nothing; to point the stack's searches
