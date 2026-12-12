@@ -17,6 +17,10 @@ cd "$ROOT"
 source "${ROOT}/scripts/lib/data-root.sh"
 
 ADDONS="${ADDONS_DIR:-${ROOT}/addons}"
+# addon_manifest.SHORT_ID_RE; scripts/test-slug-rules.sh holds the two equal.
+# In a variable because bash 3.2 parses some unquoted regexes in [[ =~ ]]
+# differently.
+SHORT_ID_RE='^[a-z0-9][a-z0-9-]*$'
 # ASSISTANT_DATA_ROOT from the environment wins over .env, as it does for
 # compose.
 root="$(resolve_data_root_path)"
@@ -28,10 +32,10 @@ fi
 for manifest in "$ADDONS"/*/addon.json; do
   [[ -f "$manifest" ]] || continue
   # The short id is the manifest id's last dot-separated part, as
-  # addon_manifest.short_id derives it.
+  # addon_manifest.short_id derives it, checked by SHORT_ID_RE's rule.
   id="$(sed -n 's/^  "id": *"\([^"]*\)".*/\1/p' "$manifest" | head -1)"
   sid="${id##*.}"
-  if ! [[ "$sid" =~ ^[a-z][a-z0-9-]*$ ]]; then
+  if ! [[ "$sid" =~ $SHORT_ID_RE ]]; then
     printf '[addon-dirs] warning: %s has no usable id; skipped\n' "$manifest" >&2
     continue
   fi

@@ -2,7 +2,9 @@
 """Client gateway connection loop (tasks 1.2, 1.3): initialize, unknown methods,
 parse errors, malformed frames with validation off (the socket stays usable),
 $/cancel_request, a slow session/cancel that doesn't block later frames, the session methods against an in-memory
-backend, a load's replay sent to the loading client only, fan-out to two clients and first-answer-wins permission requests.
+backend, a load's replay sent to the loading client only, fan-out to two clients and first-answer-wins permission requests,
+and what a dropped connection leaves: an idle session closes at once, a running turn runs on
+and the session closes when it ends, and a resume during that turn gets its permission request.
 Every frame the clients receive is validated against the vendored ACP schema.
 Runs inside the pinned Hermes image."""
 
@@ -180,11 +182,96 @@ async def checks(c: Checks) -> None:
         await g.close()
 
 
+async def until(pred, what: str, c: Checks, timeout: float = 5) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if pred():
+            return True
+        await asyncio.sleep(0.05)
+    c.fail(f"timed out waiting: {what}")
+    return False
+
+
+async def drops(c: Checks) -> None:
+    """A dropped connection doesn't interrupt a running turn; a session closes
+    once nobody watches it and no turn runs on it."""
+    from fake_backend import FakeBackend
+
+    backend = FakeBackend()
+    prompt = lambda sid, text: {"sessionId": sid, "prompt": [{"type": "text", "text": text}]}  # noqa: E731
+    async with kit.serve(backend) as url:
+        async def opened():
+            cl = await kit.client(url)
+            await cl.initialize()
+            sid = (await cl.request("session/new", {"cwd": "/tmp", "mcpServers": []}))["sessionId"]
+            return cl, sid
+
+        # Idle: the session closes at the drop.
+        a, sid = await opened()
+        await a.close()
+        await until(lambda: sid in backend.closed, "an idle session closes when its connection drops", c)
+
+        # Running turn: it keeps going, and the session closes when it ends.
+        a, sid = await opened()
+        _, task = a.start_request("session/prompt", prompt(sid, "wait"))
+        await until(lambda: backend.running(sid), "the turn started", c)
+        await a.close()
+        await asyncio.gather(task, return_exceptions=True)
+        await asyncio.sleep(0.3)
+        c.expect(backend.running(sid) and sid not in backend.cancelled, "a drop doesn't interrupt the turn")
+        c.expect(sid not in backend.closed, "a session with a running turn stays open after the drop")
+        backend.finish(sid)
+        await until(lambda: sid in backend.closed, "the session closes when its last turn ends", c)
+
+        # Another watcher keeps the session open; it closes when that one drops too.
+        a, sid = await opened()
+        b = await kit.client(url)
+        await b.initialize()
+        await b.request("session/resume", {"sessionId": sid, "cwd": "/tmp", "mcpServers": []})
+        await a.close()
+        await asyncio.sleep(0.3)
+        c.expect(sid not in backend.closed, "a session another connection watches stays open")
+        await b.close()
+        await until(lambda: sid in backend.closed, "the last watcher's drop closes it", c)
+
+        # A resume while the orphaned turn raises a permission request gets the
+        # request: the connection is attached before the backend call.
+        a, sid = await opened()
+        backend.gate = asyncio.Event()
+        _, task = a.start_request("session/prompt", prompt(sid, "later"))
+        await until(lambda: backend.running(sid), "the asking turn started", c)
+        await a.close()
+        await asyncio.gather(task, return_exceptions=True)
+        b = await kit.client(url)
+        await b.initialize()
+
+        async def allow(_p):
+            return {"outcome": {"outcome": "selected", "optionId": "allow_once"}}
+
+        b.handlers["session/request_permission"] = allow
+        backend.load_gate = asyncio.Event()
+        resume = asyncio.create_task(b.request("session/resume", {"sessionId": sid, "cwd": "/tmp", "mcpServers": []}))
+        await asyncio.sleep(0.2)
+        backend.gate.set()
+        await until(lambda: len(b.server_requests) == 1, "the resuming client is asked during the resume", c)
+        backend.load_gate.set()
+        await resume
+        await until(lambda: not backend.running(sid), "the turn ends after the answer", c)
+        c.expect(backend.permission_answers[-1]["outcome"].get("optionId") == "allow_once",
+                 f"the resuming client's answer reaches the turn: {backend.permission_answers[-1]}")
+        await asyncio.sleep(0.2)
+        c.expect(sid not in backend.closed, "the resumed session stays open while watched")
+        c.expect(not b.frame_errors, f"frames validate: {b.frame_errors[:3]}")
+        await b.close()
+        await until(lambda: sid in backend.closed, "it closes when the resuming client drops", c)
+
+
 def main() -> None:
     c = Checks()
     if kit.IN_IMAGE:
         kit.in_image_paths()
         asyncio.run(checks(c))
+        asyncio.run(drops(c))
         c.finish("ok client-gateway connection (image)")
         return
     kit.run_in_image(__file__)

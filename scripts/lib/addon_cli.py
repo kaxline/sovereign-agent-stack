@@ -188,7 +188,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import addon_manifest as am  # noqa: E402
 import addon_store as store  # noqa: E402
 
-SID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
 FLAG_VALUE = {"1", "0"}
 # Manifest `uses` names are abstract stack services. Only these have a compose
 # service that disable may stop when nothing else keeps it running.
@@ -202,7 +201,7 @@ class Fail(Exception):
 
 
 def _manifest(addons_dir: Path, sid: str) -> dict:
-    if not SID_RE.match(sid):
+    if not am.SHORT_ID_RE.match(sid):
         raise Fail(f"unknown add-on {sid!r}")
     for path, manifest, errors in am.checked_dir(addons_dir):
         if path.parent.name != sid:
@@ -888,7 +887,7 @@ def cmd_plan_remove(args) -> None:
 
 def _own_sid(manifest: dict, sid: str) -> str:
     short = am.short_id(manifest["id"])
-    if short != sid or not SID_RE.match(short):
+    if short != sid or not am.SHORT_ID_RE.match(short):
         raise Fail("the add-on directory is outside data/addons")
     return short
 
@@ -900,7 +899,7 @@ def cmd_delete_path(args) -> None:
         raise Fail("delete-path takes a normalised absolute path")
     reason = roots.refusal(path)
     own_dir = os.path.dirname(path) == os.path.join(roots.data_root, "addons") \
-        and SID_RE.match(args.sid) is not None and os.path.basename(path) == args.sid
+        and am.SHORT_ID_RE.match(args.sid) is not None and os.path.basename(path) == args.sid
     if reason is not None and not (reason == "holds stack data" and own_dir
                                    and not os.path.islink(os.path.dirname(path))):
         raise Fail(f"refusing to delete {path}: {reason}")
