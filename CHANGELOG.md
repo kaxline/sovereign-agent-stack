@@ -43,6 +43,13 @@ the stack under another app.
   argument. A typo such as `--tabel` used to run the full sync, which
   rewrites `COMPOSE_PROFILES` and flag lines in `.env`. `--help` prints the
   usage.
+- `crm.sh key` treats a workspace stored as local the same under any slug:
+  it signs in as the `.env` owner, where a slug other than `main` used to
+  need `TWENTY_OWNER_EMAIL` and `TWENTY_OWNER_PASSWORD`. Without `--slug` it
+  uses `main`, else the only local workspace, as `open` and `login-link` do,
+  instead of failing with "no workspace 'main'". `--owner-stdin` is now
+  refused for any local workspace, not only `main`. `--slug main` behaves as
+  before.
 ### Changed
 
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from

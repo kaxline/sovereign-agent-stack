@@ -518,9 +518,10 @@ def read_owner_login(stream) -> tuple[str, str]:
 def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple[Twenty, str]:
     """Sign in as the owner of workspace SLUG. Returns (client, workspace access token).
 
-    main is the local instance: owner login and base URL as crm init uses them
-    (TWENTY_USERNAME, TWENTY_PASSWORD or TWENTY_PASSWORD_FILE, TWENTY_BASE_URL).
-    Any other slug uses the instance's stored url, with the owner login OWNER
+    A workspace stored as local, under any slug, signs in on the local instance
+    with the owner login and base URL crm init uses (TWENTY_USERNAME,
+    TWENTY_PASSWORD or TWENTY_PASSWORD_FILE, TWENTY_BASE_URL). Any other
+    workspace uses the instance's stored url, with the owner login OWNER
     (email, password) when given, else from TWENTY_OWNER_EMAIL and
     TWENTY_OWNER_PASSWORD, which are only read.
     Raises UsageError for a bad slug or missing settings, KeyFailure for a
@@ -531,9 +532,10 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
     values = Workspaces(env).get(slug)
     if values is None:
         raise UsageError(f"no workspace '{slug}'")
-    if slug == "main":
+    if values.get("local") is True:
         if owner is not None:
-            raise UsageError("--owner-stdin is for a workspace other than main; main signs in with the owner in .env")
+            raise UsageError(f"--owner-stdin is for a workspace on another Twenty; '{slug}' is local "
+                             "and signs in with the owner in .env")
         try:
             email, password, _ = owner_credentials(env)
         except TwentyError as exc:

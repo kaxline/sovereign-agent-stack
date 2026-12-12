@@ -675,7 +675,7 @@ cmd_access() {
   [[ "$rrc" != 2 ]] || jl_log "warning: vault.sh reload-plugins failed; run make hermes-reload"
 }
 
-# The slug open and login-link use without --slug: main, else the only
+# The slug open, login-link and key use without --slug: main, else the only
 # local workspace. Needs load_rows first.
 default_slug() {
   if has_row main; then
@@ -757,7 +757,7 @@ key_finish() {
 # token (create) or "id name" lines (list). A failure is the protocol's error
 # line (docs/crm.md lists the names).
 cmd_key() {
-  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login="" json="$JL_JSON"
+  local action="${1:-}" name="" access="" id="" slug="" owner_stdin="" login="" json="$JL_JSON"
   [[ $# -eq 0 ]] || shift
   case "$action" in
     create | revoke | list) ;;
@@ -775,8 +775,8 @@ cmd_key() {
     esac
   done
   exec 1>&2
-  jl_need_slug "$slug"
-  local args=(key "$action" --slug "$slug")
+  [[ -z "$slug" ]] || jl_need_slug "$slug"
+  local args=()
   case "$action" in
     create)
       [[ -n "$name" ]] || jl_die "key create needs --name" bad_input
@@ -793,7 +793,6 @@ cmd_key() {
       args+=(--name "$name") ;;
   esac
   if [[ -n "$owner_stdin" ]]; then
-    [[ "$slug" != main ]] || jl_die "--owner-stdin is for a workspace other than main; main signs in with the owner in .env" bad_input
     # Read with the builtin, before anything else can consume stdin. The login
     # then travels only through this shell's memory and a pipe to
     # twenty_admin.py: no argv, no environment, no container env.
@@ -802,13 +801,16 @@ cmd_key() {
     args+=(--owner-stdin)
   fi
   load_rows
+  [[ -n "$slug" ]] || slug="$(default_slug)"
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init or make crm-add" not_found
+  args=(key "$action" --slug "$slug" "${args[@]}")
 
-  if [[ "$slug" == main ]] || is_local_slug "$slug"; then
-    server_running || jl_fail local_off "" "the local Twenty isn't running; make up"
-  fi
   local out rc=0
-  if [[ "$slug" == main ]]; then
+  # A workspace on the local instance signs in as the owner in .env, whatever
+  # its slug. twenty_admin.py's owner_session makes the same choice.
+  if is_local_slug "$slug"; then
+    [[ -z "$owner_stdin" ]] || jl_die "--owner-stdin is for a workspace on another Twenty; '${slug}' is local and signs in with the owner in .env" bad_input
+    server_running || jl_fail local_off "" "the local Twenty isn't running; make up"
     local username password password_file
     owner_env_check --require
     out="$(crm_admin "${args[@]}")" || rc=$?
@@ -817,7 +819,6 @@ cmd_key() {
   fi
   local opts=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR)
   path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
-  is_local_slug "$slug" && opts+=(--network-of twenty-server)
   if [[ -n "$owner_stdin" ]]; then
     # printf is a builtin: the pipe's writer is a subshell, not a new program.
     out="$(printf '%s' "$login" | ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \

@@ -785,8 +785,24 @@ class CrmKey(unittest.TestCase):
         proc = self.key("list", "--name", "Ada", "--owner-stdin", stdin=self.OWNER_JSON)
         self.assertEqual(proc.returncode, 4)
         self.assertTrue(proc.stdout.startswith("bad_input\t"), proc.stdout)
-        self.assertIn("other than main", proc.stdout)
+        self.assertIn("'main' is local", proc.stdout)
         self.assertEqual(self.stub.ops, [])
+
+    def test_a_local_workspace_under_another_slug_signs_in_with_the_env_owner(self):
+        # crm.sh init can adopt a stored local workspace under a slug other
+        # than main; it is still the local instance and its .env owner.
+        main = addon_store.instance_values(addon_store.addon_dir(self.droot, MANIFEST), "main")
+        addon_store.apply_instance(MANIFEST, self.droot, "sales",
+                                   {"url": main.get("url") or "http://twenty-server:3000", "local": True,
+                                    "access": "write", "key_rw": "x",
+                                    "workspace_id": main["workspace_id"], "workspace_url": main["workspace_url"]})
+        proc = self.key("list", "--name", "Ada", "--slug", "sales")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("signing in as owner@crm.localhost", proc.stderr)
+        proc = self.key("list", "--name", "Ada", "--slug", "sales", "--owner-stdin", stdin=self.OWNER_JSON)
+        self.assertEqual(proc.returncode, 4)
+        self.assertTrue(proc.stdout.startswith("bad_input\t"), proc.stdout)
+        self.assertIn("'sales' is local", proc.stdout)
 
     def test_revoke_of_an_already_revoked_key_succeeds_silently(self):
         self.key("create", "--name", "Ada", "--access", "read")

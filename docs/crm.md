@@ -223,12 +223,13 @@ Twenty after sign-in, with its message. When `create` fails after Twenty made
 the key, it revokes the key; if that fails too, the message names the key id to
 revoke. A bad or missing flag is `bad_input`, and a bad slug is `bad_slug`.
 
-With `--slug main`, the default, the command signs in as the local owner from
-`.env`. Any other slug uses that workspace's stored `url`, with the owner login
-from `TWENTY_OWNER_EMAIL` and `TWENTY_OWNER_PASSWORD` in the environment.
-Those two are read only: nothing writes them to a file or prints them. A
-local workspace under another slug also needs them, and the local Twenty
-running.
+Without `--slug`, the command uses `main`, or the only local workspace when
+there is no `main`, as `open` and `login-link` do. A workspace on the local
+instance, under any slug, signs in as the local owner from `.env` and needs
+the local Twenty running. A workspace on another Twenty uses its stored `url`,
+with the owner login from `TWENTY_OWNER_EMAIL` and `TWENTY_OWNER_PASSWORD` in
+the environment. Those two are read only: nothing writes them to a file or
+prints them.
 
 With `--owner-stdin`, the login comes on stdin as one JSON object instead, and
 the two variables are ignored:
@@ -241,8 +242,8 @@ printf '%s' '{"email": "owner@example.com", "password": "..."}' \
 Use it when the environment would be visible to others, such as a command run
 on a remote stack host over SSH, where the variables end up on that host's
 command line. `crm.sh` passes the login to `twenty_admin.py` through a pipe,
-never in argv or a process or container environment. `--owner-stdin` with
-`--slug main`, an empty stdin, or anything other than an object with a
+never in argv or a process or container environment. `--owner-stdin` for a
+local workspace, an empty stdin, or anything other than an object with a
 non-empty `email` and `password` and no other fields is `bad_input` (exit 2).
 
 ### Workspace files from before 0.3.13

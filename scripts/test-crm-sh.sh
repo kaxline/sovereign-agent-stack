@@ -214,7 +214,9 @@ error_is "$out" server_unreachable
 if grep -q 'owner-pw-SECRET' "$out" "$tmp/err"; then fail "the owner password reached the output"; fi
 if grep -rq 'owner-pw-SECRET' "$store" "$ENV_FILE"; then fail "the owner password was written to a file"; fi
 seed "$ASSISTANT_DATA_ROOT" sales http://twenty-server:3000 write '' rw-SECRET
-TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun key list --name Ada --slug sales --json
+# A local workspace under another slug is the local instance: no owner
+# variables needed, local_off when it is stopped.
+krun key list --name Ada --slug sales --json
 if [ "$rc" != 4 ]; then fail "a local slug other than main exits 4 when the instance is stopped ($rc $(cat "$out"))"; fi
 error_is "$out" local_off
 rm -f "$(inst sales)" "$store/secrets/sales.key_"*
@@ -267,13 +269,19 @@ for bad in "" "  " '{"email": "a@example.com"}' "not json"; do
   error_is "$out" bad_input
 done
 krun_stdin "$owner" key list --name Ada --owner-stdin --json
-if [ "$rc" != 2 ] || ! grep -q 'other than main' "$tmp/err"; then
+if [ "$rc" != 2 ] || ! grep -q "'main' is local" "$tmp/err"; then
   fail "--owner-stdin with main is bad_input, exit 2 ($rc $(cat "$tmp/err"))"
 fi
 error_is "$out" bad_input
 TWENTY_OWNER_EMAIL=boss@example.com TWENTY_OWNER_PASSWORD=owner-pw-SECRET krun_stdin "" key list --name Ada --slug dead --owner-stdin --json
 [ "$rc" = 2 ] || fail "--owner-stdin ignores the owner variables: empty stdin is still bad_input ($rc)"
 rm -f "$(inst main)" "$(inst dead)" "$store/secrets/main.key_"* "$store/secrets/dead.key_"*
+# Without --slug, key uses the only local workspace when there is no main.
+seed "$ASSISTANT_DATA_ROOT" sales http://twenty-server:3000 write '' rw-SECRET
+krun key list --name Ada --json
+if [ "$rc" != 4 ]; then fail "key without --slug uses the only local workspace ($rc $(cat "$out"))"; fi
+error_is "$out" local_off
+rm -f "$(inst sales)" "$store/secrets/sales.key_"*
 
 # mode: flips both flags; refuses single mode with two local workspaces.
 run mode 1 || fail "mode 1 ($(cat "$out"))"
