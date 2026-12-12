@@ -34,7 +34,15 @@ from ..backend import Backend, Identity, Replay, RequestCancelled
 from ..errors import INTERNAL_ERROR, INVALID_PARAMS, NS, AcpError, param_list, param_object, param_str
 from . import projection
 from .errors import to_acp
-from .upstream import UPSTREAM_TIMEOUT_S, HermesError, Upstream, UpstreamDown
+from .upstream import (
+    CONTROL_TIMEOUT_S,
+    IDENTITY_LOOKUP_TIMEOUT_S,
+    MCP_LOOKUP_TIMEOUT_S,
+    UPSTREAM_TIMEOUT_S,
+    HermesError,
+    Upstream,
+    UpstreamDown,
+)
 
 log = logging.getLogger("client_gateway.hermes")
 
@@ -93,7 +101,11 @@ class HSession:
 
 
 class HermesBackend(Backend):
-    call_timeout = UPSTREAM_TIMEOUT_S  # the hermes test shortens it
+    # The hermes test shortens these.
+    call_timeout = UPSTREAM_TIMEOUT_S
+    control_timeout = CONTROL_TIMEOUT_S
+    identity_lookup_timeout = IDENTITY_LOOKUP_TIMEOUT_S
+    mcp_lookup_timeout = MCP_LOOKUP_TIMEOUT_S
 
     def __init__(self, settings: Settings, upstream: Upstream | None = None) -> None:
         self.upstream = upstream or Upstream(
@@ -183,7 +195,7 @@ class HermesBackend(Backend):
             log.info("session.interrupt skipped: no runtime id")
             return
         try:
-            res = await self.upstream.call("session.interrupt", {"session_id": s.runtime_id}, timeout=30)
+            res = await self.upstream.call("session.interrupt", {"session_id": s.runtime_id}, timeout=self.control_timeout)
             log.info("session.interrupt %s (turns held: %d)", res.get("status"), len(s.turns))
         except UPSTREAM_ERRORS as exc:
             log.info("session.interrupt failed: %s", type(exc).__name__)
@@ -246,7 +258,7 @@ class HermesBackend(Backend):
         if slug is None:
             return DEFAULT_IDENTITY
         try:
-            res = await self.upstream.call("profiles.list", {"include_sessions": False}, timeout=10)
+            res = await self.upstream.call("profiles.list", {"include_sessions": False}, timeout=self.identity_lookup_timeout)
         except UPSTREAM_ERRORS:
             # Can't tell; accept the upgrade and let calls fail with a reason.
             return Identity(slug=slug, name=slug, title=slug, profile=slug)
@@ -308,12 +320,13 @@ class HermesBackend(Backend):
         if not servers:
             return None
         names = [str(param_object(s, "mcpServers entry").get("name")) for s in servers]
-        registered: set[str] = set()
         try:
-            res = await self.upstream.call("profiles.describe", {"name": identity.profile}, timeout=30)
-            registered = {m.get("name") for m in res.get("mcp_servers") or [] if m.get("enabled", True)}
-        except UPSTREAM_ERRORS:
-            pass
+            res = await self.upstream.call("profiles.describe", {"name": identity.profile}, timeout=self.mcp_lookup_timeout)
+        except UPSTREAM_ERRORS as exc:
+            # Unknown, not unregistered: a client must not drop servers that are fine.
+            log.info("profiles.describe failed: %s", type(exc).__name__)
+            return {"applied": [], "skipped": [{"name": n, "reason": "mcp_lookup_failed"} for n in names]}
+        registered = {m.get("name") for m in res.get("mcp_servers") or [] if m.get("enabled", True)}
         return {
             "applied": [n for n in names if n in registered],
             "skipped": [{"name": n, "reason": "mcp_server_not_registered"} for n in names if n not in registered],
@@ -378,7 +391,7 @@ class HermesBackend(Backend):
             self._end_turns(s)
         if s.runtime_id is not None:
             try:
-                await self.upstream.call("session.close", {"session_id": s.runtime_id}, timeout=30)
+                await self.upstream.call("session.close", {"session_id": s.runtime_id}, timeout=self.control_timeout)
             except UPSTREAM_ERRORS as exc:
                 log.info("session.close failed: %s", type(exc).__name__)
         # The next load or prompt creates it again. A prompt that queued a turn

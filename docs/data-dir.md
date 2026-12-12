@@ -58,8 +58,8 @@ Or call the script directly:
 | `migrate <to>` | Copy the six user dirs from the current root → `<to>`, then retarget |
 | `migrate <from> <to>` | Same with an explicit source |
 
-`migrate` refuses while hermes / hermes-webui / lightrag / n8n / gpt-researcher
-are running unless you pass `--force` (prefer `make down` first). It never
+`migrate` refuses while any service of the stack is running unless you pass
+`--force` (prefer `make down` first). It never
 copies or deletes `./data/hermes`.
 
 `migrate` leaves `addons/`, `web-browser/` and `coding-roots/` at the old root

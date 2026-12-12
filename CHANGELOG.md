@@ -26,6 +26,22 @@ the stack under another app.
   rebuilt it.
 - `make clean` prompts on Linux. Its confirmation used `read -p`, which
   dash (Debian and Ubuntu's `/bin/sh`) rejects, so it aborted every time.
+### Changed
+
+- `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets
+  n8n's `SEARXNG_URL` to `http://searxng:8080` as a fixed value. A line
+  left in an existing `.env` does nothing; to point the stack's searches
+  elsewhere, set `WEB_SEARCH_URL`.
+- Client gateway: when Hermes does not answer the MCP server lookup on
+  `session/new` or `session/load`, every requested server is now listed in
+  `_meta["io.github.kaxline.stack"].mcpServers.skipped` with the new reason
+  `mcp_lookup_failed`. It used to say `mcp_server_not_registered`, which told
+  a client to re-register or drop servers that were fine. A client that only
+  knows the old reason should treat any other one as "state unknown".
+- `data-dir.sh migrate` now refuses while any service of the stack is
+  running, not only hermes, hermes-webui, lightrag, n8n and gpt-researcher.
+  hermes-worker, signal-cli and most other services mount the data root
+  too. Stop the stack with `make down`, or pass `--force` as before.
 
 ## v0.3.23 — 2026-12-11
 

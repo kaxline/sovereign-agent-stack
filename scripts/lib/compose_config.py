@@ -29,6 +29,20 @@ def render(profiles: str, env: dict[str, str] | None = None, drop: tuple[str, ..
     return _render(profiles, tuple(sorted((env or {}).items())), tuple(sorted(drop)))
 
 
+def all_profiles() -> str:
+    """Every profile docker-compose.yml defines, comma-separated for render()."""
+    proc = subprocess.run(
+        ["docker", "compose", "-f", "docker-compose.yml", "--profile", "*", "config", "--profiles"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    profiles = proc.stdout.split()
+    if proc.returncode != 0 or not profiles:
+        err = (proc.stderr or "no profiles listed").strip().splitlines()
+        print(f"FAIL docker compose config --profiles: {err[-1] if err else ''}", file=sys.stderr)
+        raise SystemExit(1)
+    return ",".join(profiles)
+
+
 @lru_cache(maxsize=None)
 def _render(profiles: str, env_items: tuple[tuple[str, str], ...], drop: tuple[str, ...]) -> dict:
     env = os.environ.copy()

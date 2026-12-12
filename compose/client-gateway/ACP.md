@@ -90,7 +90,9 @@ requests (-32800) carry no `data`.
 | `internal_error` | -32603 | The gateway raised an unexpected exception, named in `type`. |
 
 `_meta["io.github.kaxline.stack"].cwd.reason` on a `session/new` response uses the same reasons.
-`mcpServers.skipped[].reason` is `mcp_server_not_registered`.
+`mcpServers.skipped[].reason` is `mcp_server_not_registered` when the profile has no enabled
+server of that name, or `mcp_lookup_failed` when Hermes did not answer the lookup, in which case
+every requested server is skipped and none is known to be missing.
 
 ## session/list
 

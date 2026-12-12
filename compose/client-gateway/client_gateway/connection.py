@@ -192,7 +192,7 @@ class Connection:
         elif method == "session/cancel":
             sid = params.get("sessionId")
             if isinstance(sid, str):
-                # Its interrupt can take up to 30 s; frames behind it keep flowing.
+                # Its interrupt can wait up to the backend's control timeout; frames behind it keep flowing.
                 task = asyncio.create_task(self._cancel(sid))
                 self._notifications.add(task)
                 task.add_done_callback(self._notifications.discard)
