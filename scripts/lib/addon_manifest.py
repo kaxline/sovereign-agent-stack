@@ -129,10 +129,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 MANIFEST_VERSION = 1
 
-# Names core still registers itself. An add-on may not take one, or start
-# with one of the prefixes core uses for per-instance entries.
+# Names core still registers itself. An add-on may not take one, and no
+# per-instance prefix may cover one.
 CORE_MCP_NAMES = {"searxng"}
-CORE_MCP_PREFIXES: tuple[str, ...] = ()
 # Names of the login backends core ships; an add-on's vaultBackend may not take one.
 CORE_VAULT_NAMES = {"vault", "op", "bw"}
 
@@ -1256,7 +1255,7 @@ def _validate_mcp(mcp, services: dict, reads: bool,
             err("mcp.path must be an absolute URL path")
         if not (isinstance(name, str) and NAME_RE.match(name)):
             err("mcp.name must be lowercase letters, digits and -")
-        elif name in CORE_MCP_NAMES or name.startswith(CORE_MCP_PREFIXES):
+        elif name in CORE_MCP_NAMES:
             err(f"mcp.name {name!r} collides with a server core registers")
     for key in ("timeout", "connectTimeout"):
         if not (isinstance(mcp.get(key), int) and mcp[key] > 0):
@@ -1334,10 +1333,9 @@ def _validate_mcp_instances(inst, instances, gate_flags: set[str],
     else:
         prefix = name.split("{slug}")[0]
         # The bootstrap drops every entry whose name starts with the prefix and
-        # has no instance, so no core name or prefix may start with it either.
-        if (prefix.rstrip("-") in CORE_MCP_NAMES or prefix.startswith(CORE_MCP_PREFIXES)
-                or any(n.startswith(prefix) for n in CORE_MCP_NAMES)
-                or any(p.startswith(prefix) for p in CORE_MCP_PREFIXES)):
+        # has no instance, so no core name may start with it either.
+        if (prefix.rstrip("-") in CORE_MCP_NAMES
+                or any(n.startswith(prefix) for n in CORE_MCP_NAMES)):
             err(f"mcp.instances.name prefix {prefix!r} collides with a server core registers")
 
     headers = inst.get("headers")

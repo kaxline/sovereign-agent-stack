@@ -76,9 +76,6 @@ check("mail and drafts are add-on names now (email-local), not core ones",
       not {"mail", "drafts"} & am.CORE_MCP_NAMES, str(am.CORE_MCP_NAMES))
 check("messages is an add-on name now (addons/messages), not a core one",
       "messages" not in am.CORE_MCP_NAMES, str(am.CORE_MCP_NAMES))
-check("caldav- is an add-on prefix now (addons/caldav), not a core one",
-      am.CORE_MCP_PREFIXES == (), str(am.CORE_MCP_PREFIXES))
-check("crm- is no longer a core prefix", "crm-" not in am.CORE_MCP_PREFIXES, str(am.CORE_MCP_PREFIXES))
 refused("mcp.unmanaged is refused", variant(mcp__unmanaged=["default"]), "mcp.unmanaged was removed")
 refused("onToggle is refused", variant(onToggle={"recreate": ["hermes"]}), "onToggle was removed")
 refused("services.<k>.oneshot is refused", variant(services__server__oneshot=True), "oneshot was removed")
