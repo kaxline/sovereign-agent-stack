@@ -554,17 +554,13 @@ reason to build those adapters instead of using IMAP for them.
 
 ### Index ids
 
-The index assigns its own message ids (schema 2). Before, it used Mail's
-message ids, which only mean something inside one Mail store.
+The index assigns its own message ids (schema 2), not Mail's message ids,
+which only mean something inside one Mail store.
 
 - `id` counts up as messages are indexed and is never reused, so
   `newest_id` and `after_id` mean "indexed after" across every account.
-  Schedulers keep working unchanged.
 - Each row also keeps the adapter's `source_id`. `(account, mailbox,
   source_id)` is unique.
-- Upgrading a schema 1 index keeps every message's id (its old Mail id) and
-  carries on counting from the highest one, so nothing is fetched again and
-  a cron job's last `after_id` stays valid.
 - Search and read results carry a `reply_ref` naming the account, mailbox
   and source id. The drafts MCP takes it as `reply_to`, so the drafts helper
   can find the original without reading the index. The old
@@ -909,8 +905,8 @@ thread id, dates, sender, recipients (JSON), subject, flags, the optional
 body and attachment list. `messages_fts` is an FTS5 table over subject,
 sender, recipients and body, with diacritics folded. `meta` records the
 schema version, each account's source, a fingerprint of the scope and the
-last run time. A schema 1 index is upgraded in place on the next run; for
-any other schema change, delete the index and re-run. Moving an account to
+last run time. After a schema change, delete the index and re-run; the
+indexer refuses to open an index of another schema. Moving an account to
 another source empties that account's rows on the next run and indexes it
 again, because ids, flags and thread ids come out differently.
 

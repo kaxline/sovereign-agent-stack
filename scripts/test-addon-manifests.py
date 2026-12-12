@@ -58,11 +58,6 @@ def variant(**changes):
 # --- Policy ---------------------------------------------------------------
 check("gptr manifest is valid as built-in", am.validate(BASE) == [],
       str(am.validate(BASE)))
-try:
-    am.validate(BASE, "builtin")
-    check("validate() refuses the old source argument", False)
-except TypeError:
-    check("validate() refuses the old source argument", True)
 
 refused("missing permissions", variant(permissions=None), "'permissions'")
 refused("bad id", variant(id="gptr"), "reverse-domain")
@@ -88,6 +83,38 @@ refused("internet egress needs dataLeaves inside store", variant(store={}), "sto
 refused("store.dataLeaves may not be blank", variant(store={"dataLeaves": " "}), "store.dataLeaves")
 refused("store must be an object", variant(store="x"), "store must be an object")
 refused("store refuses unknown fields", variant(store={"dataLeaves": "x", "colour": "red"}), "unknown fields")
+refused("a misspelt top-level key is refused", variant(hook={}), "manifest has unknown fields: hook")
+refused("services.<name> refuses unknown fields", variant(services__server__ports=[1]),
+        "services.server has unknown fields: ports")
+refused("an mcp entry refuses unknown fields", variant(mcp__tool=["x"]), "mcp has unknown fields: tool")
+refused("a setting refuses unknown fields",
+        variant(settings={"depth": {"type": "int", "default": 1, "maximum": 3}}),
+        "settings.depth has unknown fields: maximum")
+check("a setting's min on an int is valid",
+      am.validate(variant(settings={"depth": {"type": "int", "default": 2, "min": 1}})) == [])
+refused("min is for int settings only", variant(settings={"n": {"type": "string", "min": 1}}),
+        "settings.n.min is an integer, for int settings only")
+refused("a default below min is refused", variant(settings={"n": {"type": "int", "default": 0, "min": 1}}),
+        "settings.n.default is below its min")
+HOST = {"platform": "macos", "install": "x/install.sh", "uninstall": "x/install.sh uninstall",
+        "grants": ["full-disk-access"], "grantTarget": "~/Applications/X.app", "check": "make x-doctor"}
+check("a host block is valid", am.validate(variant(host=HOST)) == [], str(am.validate(variant(host=HOST))))
+refused("host must be an object", variant(host="macos"), "host must be an object")
+refused("host refuses unknown fields", variant(host={**HOST, "arch": "arm64"}), "host has unknown fields: arch")
+refused("host.platform is a lowercase name", variant(host={**HOST, "platform": "macOS"}), "host.platform")
+refused("host.install is a non-empty string", variant(host={**HOST, "install": ""}), "host.install")
+refused("host.grants is a list of strings", variant(host={**HOST, "grants": "fda"}), "host.grants")
+for label, regex, good in [("ID_RE", am.ID_RE, "io.example.x"), ("SEMVER_RE", am.SEMVER_RE, "1.2.3"),
+                           ("NAME_RE", am.NAME_RE, "abc"), ("VAULT_NAME_RE", am.VAULT_NAME_RE, "a_b"),
+                           ("TOOL_RE", am.TOOL_RE, "t.x"), ("KEYWORD_GLOB_RE", am.KEYWORD_GLOB_RE, "t*"),
+                           ("KEYWORD_RE", am.KEYWORD_RE, "word"), ("ENV_RE", am.ENV_RE, "FOO"),
+                           ("DATE_RE", am.DATE_RE, "2026-01-02"), ("URL_PATH_RE", am.URL_PATH_RE, "/mcp"),
+                           ("HEADER_RE", am.HEADER_RE, "X-Key")]:
+    check(f"{label} refuses a trailing newline", bool(regex.match(good)) and not regex.match(good + "\n"))
+refused("an mcp.name ending in a newline is refused", variant(mcp__name="gptr\n"), "mcp.name")
+check("is_endpoint: a string endpoint", am.is_endpoint({"endpoint": "https://x.example/mcp"}))
+check("is_endpoint: an ill-typed endpoint is a normal instance", not am.is_endpoint({"endpoint": 5}))
+check("is_endpoint: no endpoint, or no values", not am.is_endpoint({"url": "x"}) and not am.is_endpoint(None))
 check("no internet egress needs no store",
       am.validate(variant(store=None, permissions__egress=["llm-proxy"])) == [])
 check("postInstallMessage as a string is valid", am.validate(variant(postInstallMessage="Open it.")) == [])

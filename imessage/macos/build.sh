@@ -7,7 +7,8 @@
 # signature, plus a small launcher that runs them with an isolated Python:
 #
 #   Assistant Messages Reader.app   messages-index.py, messages_index.py,
-#                                   messages_watch.py, typedstream.py
+#                                   messages_watch.py, typedstream.py,
+#                                   webhook.py
 #
 # It holds no send code and asks for no Apple events. It needs Full Disk
 # Access, which you grant it in System Settings.

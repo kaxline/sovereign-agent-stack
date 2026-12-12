@@ -67,7 +67,7 @@ def main() -> int:
                    f"launcher names the IMAP Keychain service: {launcher}")
         expect(len(ids) == 2, f"the apps need distinct bundle ids: {ids}")
 
-        shared = {"lib/jxa.py", "lib/mail_imap_conn.py", "lib/mail_credentials.py"}
+        shared = {"lib/jxa.py", "lib/mail_imap_conn.py", "lib/mail_credentials.py", "lib/mail_errors.py"}
         expect(scripts(reader) == shared | {"mail-index.py", "lib/mail_index.py", "lib/mail_script.py",
                                             "lib/mail_script.js", "lib/mail_imap.py"},
                f"reader contents: {scripts(reader)}")

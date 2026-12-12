@@ -278,7 +278,7 @@ reload_step() {
 
 # cli_checked STEP ARGS...: cli with stdin from $CLI_IN (default /dev/null) and its stdout in
 # CLI_OUT. On failure, ev_fail with cli's own error line as the message:
-# exit 2 is bad_input, 3 missing_settings, anything else command_failed.
+# exit 2 is bad_input, 3 missing_settings (addon_cli's Fail(..., 3)), anything else command_failed.
 # An empty STEP gives "step":null.
 CLI_OUT=""
 CLI_OPEN_STEP=""
@@ -842,7 +842,8 @@ EOF_STOPS
   EV_ON_FAIL=""
   # The manifest's gated names, then the init hook's, each once.
   mcp="$({ gated_names "$PLAN_MCP"; printf '%s\n' "$HOOK_MCP" | tr ',' '\n'; } | awk 'NF && !seen[$0]++' | paste -sd, -)"
-  ev_done "$sid" enable "" "$mcp" "$HOOK_ACCOUNT" "$HOOK_MESSAGE" "$HOOK_RESULT"
+  EV_ACCOUNT="$HOOK_ACCOUNT" EV_MESSAGE="$HOOK_MESSAGE" EV_RESULT="$HOOK_RESULT" \
+    ev_done "$sid" enable "$mcp"
 }
 
 # stop_unused_uses: stops each compose service the manifest's `uses` maps
@@ -896,7 +897,7 @@ EOF_SERVICES
   stop_unused_uses
   reload_step
   [[ "$purge" == 1 ]] && remove_data "$sid"
-  ev_done "$sid" disable "" ""
+  ev_done "$sid" disable
 }
 
 # data_env_json SID: sets DATA_ENV_JSON to {"NAME":"VALUE",...} for the env
@@ -1017,7 +1018,7 @@ cmd_remove() {
   [[ "$delete" == 1 ]] || usage_error "remove needs --delete-data"
   addon_lock
   remove_data "$sid"
-  ev_done "$sid" remove "" ""
+  ev_done "$sid" remove
 }
 
 # instance_args CMD ARGS...: the slug from `--instance SLUG` in INSTANCE_SLUG,
@@ -1047,27 +1048,38 @@ instance_args() {
   [[ -n "$INSTANCE_SLUG" ]] || usage_error "${cmd} needs --instance <slug>"
 }
 
+# require_new_slug SID SLUG [--slug-only]: refuse an existing instance SLUG
+# with exists unless --force (INSTANCE_FORCE), and set replace_args to
+# (--replace) when it exists. Without --slug-only, check-instance also checks
+# the staged values.
+replace_args=()
+require_new_slug() {
+  local sid="$1" slug="$2"
+  shift 2
+  replace_args=()
+  CLI_IN="$STAGED" cli_checked "" check-instance "$sid" "$slug" "$@"
+  [[ "$CLI_OUT" != new ]] || return 0
+  if [[ "$INSTANCE_FORCE" != 1 ]]; then
+    EV_EXIT=2
+    ev_fail exists "" "${sid} already has an instance ${slug}" ""
+  fi
+  replace_args=(--replace)
+}
+
 # connect_endpoint SID SLUG: connect --endpoint, after the lock and the staging.
 # No check step: the add-on's connect hook belongs to its own connect.
 connect_endpoint() {
-  local sid="$1" slug="$2" replace=0 replace_args=()
-  cli_checked "" check-instance "$sid" "$slug" --slug-only
-  if [[ "$CLI_OUT" != new ]]; then
-    if [[ "$INSTANCE_FORCE" != 1 ]]; then
-      EV_EXIT=2
-      ev_fail exists "" "${sid} already has an instance ${slug}" ""
-    fi
-    replace_args=(--replace)
-  fi
+  local sid="$1" slug="$2" replace=0
+  require_new_slug "$sid" "$slug" --slug-only
   CLI_IN="$STAGED" cli_step register connect-endpoint "$sid" "$slug" --endpoint "$INSTANCE_ENDPOINT" \
     ${replace_args[@]+"${replace_args[@]}"}
   [[ "$CLI_OUT" != replaced ]] || replace=1
   reload_step
-  ev_done "$sid" connect "" "" "" "" "" "$replace"
+  EV_REPLACED="$replace" ev_done "$sid" connect
 }
 
 cmd_connect() {
-  local sid="${1:-}" slug replace=0 replace_args=()
+  local sid="${1:-}" slug
   [[ -n "$sid" ]] || usage_error "connect needs a short id"
   shift
   instance_args connect "$@"
@@ -1080,15 +1092,7 @@ cmd_connect() {
     connect_endpoint "$sid" "$slug"
     return 0
   fi
-  CLI_IN="$STAGED" cli_checked "" check-instance "$sid" "$slug"
-  if [[ "$CLI_OUT" != new ]]; then
-    if [[ "$INSTANCE_FORCE" != 1 ]]; then
-      EV_EXIT=2
-      ev_fail exists "" "${sid} already has an instance ${slug}" ""
-    fi
-    replace=1
-    replace_args=(--replace)
-  fi
+  require_new_slug "$sid" "$slug"
   HOOK_STDIN="$STAGED"
   HOOK_REDACT="$STAGED"
   run_hook check "$sid" connect --slug "$slug" ${replace_args[@]+"${replace_args[@]}"}
@@ -1096,7 +1100,8 @@ cmd_connect() {
   HOOK_REDACT=""
   CLI_IN="$STAGED" cli_step register configure "$sid" --instance "$slug" ${replace_args[@]+"${replace_args[@]}"}
   reload_step
-  ev_done "$sid" connect "" "$HOOK_MCP" "$HOOK_ACCOUNT" "$HOOK_MESSAGE" "$HOOK_RESULT" "$replace"
+  EV_ACCOUNT="$HOOK_ACCOUNT" EV_MESSAGE="$HOOK_MESSAGE" EV_RESULT="$HOOK_RESULT" \
+    EV_REPLACED="${#replace_args[@]}" ev_done "$sid" connect "$HOOK_MCP"
 }
 
 cmd_disconnect() {
@@ -1118,7 +1123,7 @@ cmd_disconnect() {
   fi
   cli_step register remove-instance "$sid" "$slug"
   reload_step
-  ev_done "$sid" disconnect "" "" "" "$HOOK_MESSAGE"
+  EV_MESSAGE="$HOOK_MESSAGE" ev_done "$sid" disconnect
 }
 
 cmd_run() {

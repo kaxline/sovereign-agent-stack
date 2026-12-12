@@ -471,6 +471,60 @@ def test_error_names() -> None:
         cli.guarded(lambda: (_ for _ in ()).throw(mail_imap_conn.AuthFailed("work: x")))
     expect(out.getvalue() == "", "without json_errors nothing goes to stdout")
 
+    # mail-drafts.py and the drafts helper's IMAP reasons use the same table.
+    import jxa
+    import mail_drafts
+    import mail_errors
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mail_drafts_cli", HERE.parent / "compose" / "email-imap" / "mail-drafts.py")
+    drafts_cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(drafts_cli)
+    shared = [
+        (jxa.AutomationDenied("denied"), "permission_denied", 4, None),
+        (mail_credentials.MissingPassword("work: no password"), "password_missing", 4, "imap_password_missing"),
+        (mail_imap_conn.AuthFailed("work: refused"), "login_refused", 4, "imap_login_refused"),
+        (mail_imap_conn.Unreachable("work: can't connect"), "server_unreachable", 5, "imap_unreachable"),
+        (mail_imap_conn.ImapError("work: LIST failed"), "server_error", 5, "imap_unreachable"),
+        (jxa.ScriptError("Mail failed"), "server_error", 5, None),
+    ]
+    real_helper = drafts_cli.md.Helper
+    try:
+        for exc, name, code, reason in shared:
+            expect(mail_errors.failure_kind(exc) == name and mail_errors.failure_code(exc) == code,
+                   f"{type(exc).__name__} is {name} with exit {code}")
+
+            class Raises:
+                def __init__(self, *_a, **_k):
+                    pass
+
+                def process(self, exc=exc):
+                    raise exc
+            drafts_cli.md.Helper = Raises
+            argv = sys.argv
+            sys.argv = ["mail-drafts.py", "--dir", tempfile.mkdtemp(), "run"]
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                    got = drafts_cli.main()
+            finally:
+                sys.argv = argv
+            expect(got == code and err.getvalue().startswith("mail-drafts: "),
+                   f"mail-drafts.py exits {code} on {type(exc).__name__}: {got} {err.getvalue()!r}")
+            if reason is not None:
+                expect(mail_drafts.IMAP_REASONS[name] == reason, f"drafts reason for {name}: {reason}")
+        expect(mail_errors.failure_code(KeyError("x"), default=1) == 1, "an unknown error gets the default")
+        drafts_cli.md.Helper = type("Raises", (), {"__init__": lambda self, *a, **k: None,
+                                                   "process": lambda self: (_ for _ in ()).throw(KeyError("x"))})
+        sys.argv, argv = ["mail-drafts.py", "--dir", tempfile.mkdtemp(), "run"], sys.argv
+        try:
+            drafts_cli.main()
+            expect(False, "mail-drafts.py lets an unknown error propagate")
+        except KeyError:
+            pass
+        finally:
+            sys.argv = argv
+    finally:
+        drafts_cli.md.Helper = real_helper
+
     # A drop after the login, while listing, is a server_error naming the account.
     class DropsOnStatus(FakeReader):
         def status_count(self, box) -> int:

@@ -1,6 +1,6 @@
 // Read-only Mail.app reader for the mail indexer (JXA). See docs/email.md.
 //
-// scripts/lib/mail_script.py runs it with osascript in JavaScript mode and
+// compose/email-imap/lib/mail_script.py runs it with osascript in JavaScript mode and
 // one JSON argument: {"command": "mailboxes" | "list" | "details", ...}. It
 // prints one JSON value. It only reads properties: there is no send, move,
 // delete, flag or compose code here, and scripts/test-mail-script.py fails if

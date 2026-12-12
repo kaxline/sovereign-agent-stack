@@ -24,9 +24,10 @@ from email.utils import parseaddr, parsedate_to_datetime
 from typing import Iterator
 
 import mail_credentials
+import mail_errors
 import mail_index as mi
-from mail_imap_conn import (AuthFailed, Connection, ImapError, Mailbox, Refused, fetch_items, flags_of,
-                            quote, uid_of)
+from mail_imap_conn import (Connection, ImapError, Mailbox, Refused, fetch_items, flags_of, quote,
+                            uid_of)
 
 SUMMARY_BATCH = 500   # messages per summary FETCH
 DETAILS_BATCH = 25    # messages per full FETCH
@@ -123,10 +124,9 @@ class ImapSource:
         """Log one `mail-index:` line for an account that failed and note its code.
         The messages of AuthFailed, MissingPassword and ImapError name the account
         and never carry the password; other errors are logged by type name only."""
-        if isinstance(exc, (AuthFailed, mail_credentials.MissingPassword)):
-            code, text = 4, str(exc)
-        elif isinstance(exc, ImapError):
-            code, text = 5, str(exc)
+        code = mail_errors.failure_code(exc)
+        if code is not None:
+            text = str(exc)
         else:
             code, text = 5, f"{scope.id}: the connection failed ({type(exc).__name__})"
         print(f"mail-index: {text}", file=sys.stderr, flush=True)

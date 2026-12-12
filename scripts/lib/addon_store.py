@@ -46,14 +46,6 @@ class InputError(ValueError):
         self.setting = setting
 
 
-class Missing(RuntimeError):
-    """Required settings have no value. `.setting` is the first one's name."""
-
-    def __init__(self, message: str, setting: str = ""):
-        super().__init__(message)
-        self.setting = setting
-
-
 # --- paths -------------------------------------------------------------------
 
 def addon_dir(data_root: Path, manifest: dict) -> Path:
@@ -414,7 +406,7 @@ def apply_instance(manifest: dict, data_root: Path, slug: str, values: dict,
     slug = _slug(slug)
     schema = instance_schema(manifest)
     d = addon_dir(data_root, manifest)
-    if not replace and isinstance(values, dict) and "endpoint" in instance_values(d, slug) \
+    if not replace and isinstance(values, dict) and am.is_endpoint(instance_values(d, slug)) \
             and not set(values) <= {"trust", "bind", "share"}:
         raise InputError("an endpoint instance takes only trust and bind; "
                          "change the rest with connect --endpoint --force", "slug")
@@ -550,7 +542,7 @@ def missing(manifest: dict, data_root: Path) -> list[str]:
             out.append(f"instances:{manifest['instances'].get('name') or 'instance'}")
         for slug in found:
             vals = instance_values(d, slug)
-            if "endpoint" in vals:
+            if am.is_endpoint(vals):
                 continue  # an endpoint instance skips the settings schema
             for name, spec in instance_schema(manifest).items():
                 if not _required(spec) or spec.get("transient"):
@@ -789,7 +781,7 @@ def listing(manifest: dict, data_root: Path, environ, figures=None) -> dict:
             out["hostPorts"] = host_ports_view(manifest, data_root, environ, figures)
     for slug in slugs(d):
         vals = instance_values(d, slug)
-        if "endpoint" in vals:
+        if am.is_endpoint(vals):
             view = {k: vals[k] for k in ("endpoint", "access", "trust") if k in vals}
         else:
             view = _view(instance_schema(manifest), vals, lambda n, s=slug: d / "secrets" / f"{s}.{n}")

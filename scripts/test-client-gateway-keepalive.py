@@ -84,7 +84,7 @@ async def checks(c: Checks) -> None:
         downs.append(asyncio.get_running_loop().time())
 
     up = Upstream(f"http://127.0.0.1:{port}", "u", "p", on_event=nothing, on_request=nothing,
-                  on_down=on_down, on_up=nothing)
+                  on_down=on_down)
     await up.start()
     try:
         await asyncio.wait_for(up.connected.wait(), 10)

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """scripts/lib/lightrag_client.py against a fake LightRAG on 127.0.0.1.
 
-Covers track_verdict, ingest (scan and wait, on v1.5 and older track
-replies), and the kb-eval fixture's status, insert (fresh, reused, leftover
+Covers track_verdict, ingest (scan and wait on v1.5, and the error for a
+server without /documents/scan/status), and the kb-eval fixture's status, insert (fresh, reused, leftover
 cleanup, failed track) and delete (busy retry, already gone), including the X-API-Key header and paging
 through POST /documents/paginated (GET /documents answers 405, as in v1.5).
 """
@@ -263,22 +263,14 @@ try:
 except lc.LightRAGError as e:
     c.expect("busy" in str(e), f"skipped scan message: {e}")
 
-# Before v1.5 (no /scan/status): an empty track counts as no new files only once
-# the pipeline is idle, and a track whose documents are all done finishes.
+# Before v1.5 (no /scan/status): the ingest stops and names the version it needs.
 Fake.reset()
-Fake.track_reply = docs()
-Fake.busy = True
+Fake.track_reply = docs("processed")
 try:
-    scan(timeout=1)[0].run()
-    c.fail("an empty track should keep waiting while the pipeline is busy")
+    scan()[0].run()
+    c.fail("a server without /documents/scan/status should fail the ingest")
 except lc.LightRAGError as e:
-    c.expect("timed out" in str(e), f"busy empty track: {e}")
-Fake.busy = False
-got = scan()[0].run()
-c.expect(got == "no new files", f"pre-1.5 empty idle track: {got!r}")
-Fake.track_reply = [docs("processing"), docs("processed")]
-got = scan()[0].run()
-c.expect(got == "1 document processed", f"pre-1.5 processed track: {got!r}")
+    c.expect("v1.5" in str(e), f"pre-1.5 server message: {e}")
 
 # Through the CLI: progress on stderr, the summary alone on stdout.
 Fake.reset()

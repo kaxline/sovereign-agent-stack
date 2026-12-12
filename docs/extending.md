@@ -960,7 +960,8 @@ platform in bytes. An image with no matching entry has no `downloadSize`.
 `{"settings": {<name>: <spec>}, "instances": {"name": ..., "settings":
 {<name>: <spec>}}}`, with `instances` set to `null` when the manifest declares
 none. Each spec is copied from the manifest (`type`, `label`, `default`,
-`optional`, `flag`, `options` and any other field it sets). A `secret`
+`optional`, `flag`, `options`, `min` and `transient`, the fields a setting may
+have). A `secret`
 setting can't declare a `default`, so the schema holds no secret value.
 
 Values on `configure` must be JSON-native: numbers as numbers, bools as bools,

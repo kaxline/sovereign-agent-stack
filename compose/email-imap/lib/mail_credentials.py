@@ -12,9 +12,10 @@ holding one `<account id>.password` file per account. The file is read as
 UTF-8 and returned exactly, trailing newline included.
 
 Run from a terminal there's no launcher, so an account names an environment
-variable instead (`password_env`). Sources are tried in this order:
-`password_env`, the launcher's pipe, the directory. Passwords never come from
-the config file and are never printed.
+variable instead (`password_env`). An account with `password_env` set takes
+its password from that variable only; otherwise the launcher's pipe is tried,
+then the directory. Passwords never come from the config file and are never
+printed.
 """
 
 from __future__ import annotations

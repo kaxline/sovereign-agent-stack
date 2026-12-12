@@ -387,17 +387,6 @@ def test_resumes_after_interruption(env: Env) -> None:
         mi.SAVE_EVERY = real_every
 
 
-V1_MESSAGES = """
-CREATE TABLE messages (
-    rowid INTEGER PRIMARY KEY, account TEXT NOT NULL, mailbox TEXT NOT NULL, message_id TEXT,
-    in_reply_to TEXT, refs TEXT, thread_id TEXT, date_received INTEGER NOT NULL, date_sent INTEGER,
-    from_addr TEXT, from_name TEXT, to_addrs TEXT, cc_addrs TEXT, subject TEXT, flags INTEGER NOT NULL,
-    is_read INTEGER NOT NULL, is_flagged INTEGER NOT NULL, body TEXT, body_indexed INTEGER NOT NULL DEFAULT 0,
-    attachments TEXT);
-CREATE INDEX messages_date ON messages(date_received);
-"""
-
-
 def test_ids_count_up(env: Env) -> None:
     store, _ = env.store()
     cfg = mi.load_config(env.config(store, {PERSONAL: ["INBOX"]}))
@@ -425,39 +414,20 @@ def test_ids_count_up(env: Env) -> None:
     expect(indexed(cfg)[1204]["rowid"] > top, "ids are never reused")
 
 
-def test_upgrade_from_schema_1(env: Env) -> None:
+def test_schema_1_rejected(env: Env) -> None:
+    """Schema 1 indexes aren't upgraded: the run stops and says to rebuild."""
     store, _ = env.store()
-    cfg = mi.load_config(env.config(store, {PERSONAL: ["INBOX"]}, bodies=True))
+    cfg = mi.load_config(env.config(store, {PERSONAL: ["INBOX"]}))
     mi.run(cfg)
-    # Rewrite the index the way schema 1 stored it: Mail's ROWID as the id.
     db = sqlite3.connect(cfg.index)
-    rows = db.execute(f"SELECT CAST(source_id AS INTEGER), {mi.MESSAGE_COLUMNS} FROM messages").fetchall()
-    fts = db.execute("SELECT m.source_id, f.subject, f.from_text, f.to_text, f.body FROM messages_fts f"
-                     " JOIN messages m ON m.rowid = f.rowid").fetchall()
-    db.executescript("DROP TABLE messages; DELETE FROM sqlite_sequence;" + V1_MESSAGES)
-    db.execute("DELETE FROM messages_fts")
-    marks = ",".join("?" * (len(rows[0])))
-    db.executemany(f"INSERT INTO messages (rowid, {mi.MESSAGE_COLUMNS}) VALUES ({marks})", rows)
-    db.executemany("INSERT INTO messages_fts (rowid, subject, from_text, to_text, body) VALUES (?,?,?,?,?)",
-                   [(int(r[0]), *r[1:]) for r in fts])
     db.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version'")
-    db.execute("DELETE FROM meta WHERE key = 'sources'")
-    db.execute("INSERT OR REPLACE INTO meta VALUES ('source', 'store')")
     db.commit()
     db.close()
-
-    stats = mi.run(cfg)
-    expect(stats.added == 0 and stats.removed == 0, f"upgrade fetches nothing again: {stats}")
-    got = indexed(cfg)
-    expect(all(r["rowid"] == sid for sid, r in got.items()), "every message keeps its schema 1 id")
-    expect(search(cfg, "garlic") == set() and search(cfg, "lunch") == {101, 102, 103}, "search still works")
-    cfg = mi.load_config(env.config(store, {PERSONAL: ["INBOX", "Archive"]}, bodies=True, index=cfg.index))
-    mi.run(cfg)
-    expect(indexed(cfg)[1204]["rowid"] > max(got), "new ids count on from the highest schema 1 id")
-    db = sqlite3.connect(cfg.index)
-    version = db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0]
-    db.close()
-    expect(version == str(mi.INDEX_SCHEMA_VERSION), "schema version recorded")
+    try:
+        mi.run(cfg)
+        expect(False, "a schema 1 index must not be opened")
+    except mi.LayoutError as exc:
+        expect("delete" in str(exc) and "re-run" in str(exc), f"the error says to rebuild: {exc}")
 
 
 def cli(config: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess:
@@ -565,7 +535,7 @@ def main() -> int:
         for test in (test_config_validation, test_scope, test_since, test_headers_bodies_and_search,
                      test_incremental, test_reads_uncheckpointed_wal, test_missing_file_keeps_metadata,
                      test_unrecognised_layout, test_cli_prints_counts_only, test_deleted_text_is_gone,
-                     test_resumes_after_interruption, test_ids_count_up, test_upgrade_from_schema_1,
+                     test_resumes_after_interruption, test_ids_count_up, test_schema_1_rejected,
                      test_mailboxes_for_one_account, test_run_loop, test_unexpected_error_is_contained,
                      test_unreadable_config_ends_the_loop,
                      test_loop_stops_on_sigterm):

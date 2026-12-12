@@ -26,7 +26,8 @@ AGENT = "agent"
 CREDENTIALS = "credentials"
 
 # Path name -> role. The name is the ``<name>`` in
-# ws://<host>:<port>/devtools/browser/<name>?token=<token>.
+# ws://<host>:<port>/devtools/browser/<name>?token=<token>; the role is also the
+# client's token file in WEB_BROWSER_SECRETS_DIR (gateway/main.py).
 CLIENTS = {"stack": AGENT, "credentials": CREDENTIALS}
 
 ALLOW = "allow"

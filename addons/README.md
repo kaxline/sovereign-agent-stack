@@ -184,7 +184,9 @@ except where noted:
   services. The manifest doesn't mark it.
 - `settings`: each setting has a `type` (`string`, `int`, `bool`, `choice`,
   `port`, `secret`, `url`, `path`, `list`, `date`), an optional `default`,
-  `label` and `optional`. A setting with neither `default` nor
+  `label` and `optional`, and on an `int` setting `min`, an integer the
+  `default` may not be below. `addon.sh configure` does not check values
+  against `min`; it is there for a settings form. A setting with neither `default` nor
   `optional: true` is required, and `addon.sh enable` refuses while one has no
   value. A `secret` setting may not have a `default`. A `bool` setting may
   name a `flag`, which must be a gate flag, not `builtin.flag`. Two names that

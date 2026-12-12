@@ -20,23 +20,30 @@ case "$enabled" in
     ;;
 esac
 
+# Host and port of scheme://[user@]host[:port][/path] (port defaults to 3000).
 relay="${BUZZ_RELAY_URL:-}"
-case "$relay" in
-  *localhost*|*127.0.0.1*) ;;
+hostport="${relay#*://}"
+hostport="${hostport%%[/?#]*}"
+hostport="${hostport##*@}"
+host="$(printf '%s' "${hostport%%:*}" | tr '[:upper:]' '[:lower:]')"
+port=3000
+if [[ "$hostport" == *:* ]]; then
+  port="${hostport##*:}"
+fi
+case "$host" in
+  localhost|127.0.0.1) ;;
   *)
     log "BUZZ_RELAY_URL is not loopback (${relay:-empty}) — skip"
     exit 0
     ;;
 esac
-
-# Extract port from ws://host:port (default 3000).
-port=3000
-if [[ "$relay" =~ :([0-9]+)(/|$) ]]; then
-  port="${BASH_REMATCH[1]}"
+if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+  log "BUZZ_RELAY_URL has no usable port (${relay}) — skip"
+  exit 0
 fi
 
+# The proxy forwards to the same port on host.docker.internal.
 export BUZZ_LOCAL_PROXY_PORT="$port"
-export BUZZ_LOCAL_PROXY_UPSTREAM_PORT="$port"
 
 # Already listening (recreate / re-run)?
 if (echo >/dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
@@ -50,22 +57,9 @@ if [[ ! -f "$proxy_py" ]]; then
   exit 0
 fi
 
-# Probe upstream before backgrounding.
-if ! python3 - <<PY
-import socket, sys
-port = int("${port}")
-try:
-    s = socket.create_connection(("host.docker.internal", port), timeout=2)
-    s.close()
-except OSError as e:
-    print(e)
-    sys.exit(1)
-PY
-then
-  log "host.docker.internal:${port} unreachable — skip (is make buzz-relay-start running?)"
-  exit 0
-fi
-
+# No upstream probe: the proxy connects per client, so a relay started after
+# hermes is reached without a recreate. While it is down, clients fail to
+# connect.
 log "starting proxy 127.0.0.1:${port} → host.docker.internal:${port}"
 # Background under s6 so cont-init can finish; logs go to container stdout via
 # the main process namespace (good enough for doctor / docker logs).

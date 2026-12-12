@@ -4,6 +4,9 @@
 Buzz communities are keyed by URL host. Hermes must keep BUZZ_RELAY_URL as
 ws://localhost:3000 (same community as Desktop), but Docker's localhost is not
 the host relay — so we proxy loopback to host.docker.internal.
+
+Each client gets its own upstream connection, so the proxy starts whether or
+not the relay is up yet.
 """
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ import threading
 LISTEN_HOST = os.environ.get("BUZZ_LOCAL_PROXY_LISTEN", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("BUZZ_LOCAL_PROXY_PORT", "3000"))
 UPSTREAM_HOST = os.environ.get("BUZZ_LOCAL_PROXY_UPSTREAM", "host.docker.internal")
-UPSTREAM_PORT = int(os.environ.get("BUZZ_LOCAL_PROXY_UPSTREAM_PORT", str(LISTEN_PORT)))
+UPSTREAM_PORT = LISTEN_PORT
 
 
 def _pipe(src: socket.socket, dst: socket.socket) -> None:
@@ -66,13 +69,6 @@ def _handle(client: socket.socket) -> None:
 
 
 def main() -> None:
-    # Fail fast if upstream is unreachable — cont-init can skip starting us.
-    try:
-        probe = socket.create_connection((UPSTREAM_HOST, UPSTREAM_PORT), timeout=2)
-        probe.close()
-    except OSError as exc:
-        raise SystemExit(f"upstream {UPSTREAM_HOST}:{UPSTREAM_PORT} unreachable: {exc}") from exc
-
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((LISTEN_HOST, LISTEN_PORT))

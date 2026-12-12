@@ -257,8 +257,7 @@ def list_chats(db: sqlite3.Connection, query: str = "", *, limit: int = DEFAULT_
 
 def search(db: sqlite3.Connection, query: str = "", *, chat: str | None = None, sender: str | None = None,
            since: str | None = None, until: str | None = None, unread_only: bool = False,
-           from_me: bool | None = None, after_id: int | None = None, limit: int = DEFAULT_LIMIT,
-           offset: int = 0) -> dict:
+           from_me: bool | None = None, limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict:
     limit, offset = _limit(limit), _offset(offset)
     where, args = ["1"], []
     fts = fts_query(query)
@@ -284,9 +283,6 @@ def search(db: sqlite3.Connection, query: str = "", *, chat: str | None = None, 
     if from_me is not None:
         where.append("m.is_from_me = ?")
         args.append(int(bool(from_me)))
-    if after_id is not None:
-        where.append("m.id > ?")
-        args.append(_id(after_id, "after_id"))
     total = db.execute(f"SELECT COUNT(*) FROM messages m WHERE {' AND '.join(where)}", args).fetchone()[0]
     rows = db.execute(f"SELECT m.* FROM messages m WHERE {' AND '.join(where)} ORDER BY m.date DESC, m.id DESC"
                       " LIMIT ? OFFSET ?", args + [limit, offset]).fetchall()

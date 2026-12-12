@@ -6,10 +6,8 @@
         and a progress line whenever it changes (the scan job's status and the
         track's documents counted by status) on stderr, then a one-line summary
         on stdout. Exits 0 when the scan has finished and every document it
-        picked up is processed, including when it found no new files. Reads
-        /documents/scan/status (LightRAG v1.5); on older servers, where that
-        answers 404, it waits on /documents/track_status alone and takes a
-        track that stays empty while the pipeline is idle as "no new files".
+        picked up is processed, including when it found no new files. Needs
+        /documents/scan/status, which LightRAG has since v1.5.
 
     lightrag_client.py fixture {status,insert,delete} --port PORT --key KEY
             --file-source NAME --state PATH [--src PATH] [--timeout S]
@@ -294,7 +292,6 @@ class Scan:
     """One POST /documents/scan and the wait for what it picked up."""
 
     pause = 2.0  # seconds between polls
-    idle_polls = 3  # empty, idle polls that mean "no new files" without /scan/status
 
     def __init__(self, client: Client, timeout: int = 1800, out=print) -> None:
         self.client = client
@@ -317,9 +314,13 @@ class Scan:
         """Poll until the scan is done; returns a one-line summary."""
         deadline = time.time() + self.timeout
         last_line = None
-        idle_empty = 0
         while time.time() < deadline:
             st_scan, scan = self.client.req("GET", f"/documents/scan/status/{track_id}")
+            if st_scan == 404:
+                raise LightRAGError(
+                    f"GET /documents/scan/status answered 404; ingest needs LightRAG v1.5 or later "
+                    f"(the stack pins v1.5.8): {scan}"
+                )
             st_track, track = self.client.req("GET", f"/documents/track_status/{track_id}")
             scan_state = str(scan.get("status") or "") if st_scan == 200 else ""
             counts = doc_counts(track) if st_track == 200 else {}
@@ -334,19 +335,8 @@ class Scan:
             if scan_state in SCAN_FAILED:
                 raise LightRAGError(f"scan {track_id} {scan_state}: {scan.get('message') or scan}")
             total = sum(counts.values())
-            if st_scan == 200:
-                if scan_state == "completed" and (total == 0 or track_verdict(track) == "done"):
-                    return self.summary(total)
-            elif st_track == 200:
-                # No scan job record (LightRAG before v1.5).
-                if total and track_verdict(track) == "done":
-                    return self.summary(total)
-                if total == 0 and not self.client.pipeline_busy():
-                    idle_empty += 1
-                    if idle_empty >= self.idle_polls:
-                        return self.summary(0)
-                else:
-                    idle_empty = 0
+            if scan_state == "completed" and (total == 0 or track_verdict(track) == "done"):
+                return self.summary(total)
             time.sleep(self.pause)
         raise LightRAGError(
             f"timed out after {self.timeout}s waiting for scan {track_id}; "

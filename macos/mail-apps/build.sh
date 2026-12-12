@@ -97,6 +97,7 @@ make_app "Assistant Mail Reader" mail-reader assistant-mail-reader mail-index.py
   compose/email-imap/lib/mail_imap.py:lib/mail_imap.py \
   compose/email-imap/lib/mail_imap_conn.py:lib/mail_imap_conn.py \
   compose/email-imap/lib/mail_credentials.py:lib/mail_credentials.py \
+  compose/email-imap/lib/mail_errors.py:lib/mail_errors.py \
   compose/email-imap/lib/jxa.py:lib/jxa.py
 
 make_app "Assistant Mail Drafts" mail-drafts assistant-mail-drafts mail-drafts.py \
@@ -107,6 +108,7 @@ make_app "Assistant Mail Drafts" mail-drafts assistant-mail-drafts mail-drafts.p
   compose/email-imap/lib/mail_imap_drafts.py:lib/mail_imap_drafts.py \
   compose/email-imap/lib/mail_imap_conn.py:lib/mail_imap_conn.py \
   compose/email-imap/lib/mail_credentials.py:lib/mail_credentials.py \
+  compose/email-imap/lib/mail_errors.py:lib/mail_errors.py \
   compose/email-imap/lib/jxa.py:lib/jxa.py \
   compose/email-imap/lib/drafts.py:lib/drafts.py
 

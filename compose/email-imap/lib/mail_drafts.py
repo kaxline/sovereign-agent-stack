@@ -27,6 +27,13 @@ import jxa
 
 SCRIPT = Path(__file__).with_name("mail_drafts.js")
 STATUS_KEEP_DAYS = 30
+# Status reasons for a failed IMAP save, by mail_errors.failure_kind.
+IMAP_REASONS = {
+    "login_refused": "imap_login_refused",
+    "password_missing": "imap_password_missing",
+    "server_unreachable": "imap_unreachable",
+    "server_error": "imap_unreachable",
+}
 
 
 def for_mail_app(request: dict) -> dict:
@@ -95,8 +102,7 @@ class Helper:
 
     def _save_imap(self, key: str, request: dict) -> str | None:
         """None when saved, else a short reason."""
-        import mail_credentials
-        import mail_imap_conn
+        import mail_errors
         import mail_imap_drafts
         account_id, settings = self.imap_accounts[key]
         try:
@@ -104,12 +110,11 @@ class Helper:
                                         **({"connect": self.imap_connect} if self.imap_connect else {}))
         except mail_imap_drafts.DraftError as exc:
             return str(exc)
-        except mail_imap_conn.AuthFailed:
-            return "imap_login_refused"
-        except mail_credentials.MissingPassword:
-            return "imap_password_missing"
-        except mail_imap_conn.ImapError:
-            return "imap_unreachable"
+        except Exception as exc:
+            reason = IMAP_REASONS.get(mail_errors.failure_kind(exc) or "")
+            if reason is None:
+                raise
+            return reason
         return None
 
     def _created_since(self, since: float) -> int:

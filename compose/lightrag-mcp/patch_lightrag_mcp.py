@@ -1,8 +1,9 @@
 """Patch the installed lightrag_mcp client for LightRAG v1.5. Run once at build."""
 
+import importlib.util
 from pathlib import Path
 
-client_path = Path("/usr/local/lib/python3.11/site-packages/lightrag_mcp/lightrag_client.py")
+client_path = Path(importlib.util.find_spec("lightrag_mcp").submodule_search_locations[0]) / "lightrag_client.py"
 source = client_path.read_text()
 auth_old = "AuthenticatedClient(base_url=base_url, token=api_key, verify_ssl=False)"
 assert auth_old in source, "lightrag_client.py changed upstream"

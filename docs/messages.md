@@ -220,15 +220,21 @@ own receiver.
 The built-in BlueBubbles adapter is not an option. It needs a BlueBubbles
 server, which sends messages and opens the database read-write.
 
-## Recommended design
+## Design decisions
 
-Build the same shape as [the email design](email.md), with a watcher added:
+The reader has the same shape as [the email design](email.md), with a
+watcher added. [imessage/README.md](../imessage/README.md) is the reference
+for the tools, the event format and the settings; this section keeps the
+reasons.
 
 ```
 chat.db ──(Full Disk Access, read-only)──▶ messages helper (host, signed binary)
                                               │ scoped by config     │ new-message event
-                                              ▼                      ▼ (metadata only, HMAC)
-                              data/messages/ index (SQLite + FTS)   Hermes webhook gateway
+                                              ▼                      ▼ (metadata only, to the outbox)
+                              data/messages/ index (SQLite + FTS)   messages MCP's forwarder
+                                              │                      │ signed POST
+                                              │                      ▼
+                                              │                  Hermes webhook gateway
                                               │                      │ starts an unattended turn
                                 messages MCP (read-only, container) ◀┘ agent calls tools
                                               ▼
@@ -252,9 +258,9 @@ chat.db ──(Full Disk Access, read-only)──▶ messages helper (host, sign
   when a file's inode changes; a persisted `ROWID` cursor; retry rows that
   have no chat yet. None of imsg's send or AppleScript code comes along.
 - **Edits and unsends: add BlueBubbles' second pass.** On each wake,
-  re-query a recent window (by the indexed `date`) and compare
-  `date_edited`, `date_retracted`, `date_read` and `date_delivered` against
-  the index.
+  re-query a recent window (by the indexed `date`) and compare a fingerprint
+  of each row (edit and unsend dates, read state, error, body length, kind,
+  sender name, attachments) with the one stored in the index.
 - **Decoder: our own typedstream reader** (`imessage/lib/typedstream.py`).
   The text always comes first in the archive, so it returns the text even
   when an attribute uses a class it doesn't parse. Its writer matches
@@ -272,19 +278,18 @@ chat.db ──(Full Disk Access, read-only)──▶ messages helper (host, sign
   ids or patterns such as `"*;-;*"` for every 1:1 chat), the `since` date and
   whether attachment names are kept all come from configuration. Nothing is
   indexed until they're set. Attachment contents are never copied.
-- **Events carry metadata only:** chat id, contact display name, message
-  count and `ROWID` range, never message text. Each event is signed with a
-  per-route secret and sent to the webhook gateway on the loopback host.
-  Only chats listed as `notify` produce events, with a quiet-hours option.
+- **Events carry metadata only,** never message text. Only chats listed in
+  `notify` produce events, with a quiet-hours option. The fields, limits and
+  signature are in [Events](../imessage/README.md#events).
 
 ### The MCP
 
 - Runs in a container like the other MCP sidecars and mounts only
   `data/messages/` read-only. It never sees `chat.db` and needs no special
   permission.
-- Narrow, read-only tools modelled on anipotts's design: search, get a
-  conversation (paged), list conversations, `changes_since(cursor)`, resolve
-  a contact. It has no send, react or mark-read tools.
+- Narrow, read-only tools modelled on anipotts's design, listed in
+  [MCP server](../imessage/README.md#mcp-server). It has no send, react or
+  mark-read tools.
 - Message text is untrusted input. Tool results mark it as quoted data from
   a third party, the same as mail.
 - Unattended (webhook-started) sessions get an allowlist like the LightRAG
@@ -338,24 +343,6 @@ real data either):
   `launchctl procinfo <pid>`.
 - With ad hoc signing every rebuild asks again. A stable signing identity
   keeps the grant across rebuilds.
-
-### Phases
-
-1. **Synthetic store** (done). A fake `chat.db` under `synthetic-messages/`
-   with `attributedBody` blobs, long messages, group chats, reactions, edits,
-   unsends, attachments, the join race, a prompt-injection message, and a
-   fake contacts database. See [imessage/README.md](../imessage/README.md#synthetic-store).
-2. **Helper: index** (done). Scoped, read-only, incremental indexing with
-   `doctor` and `chats`, tested against the synthetic store. See
-   [imessage/README.md](../imessage/README.md#indexer).
-3. **Helper: watch, events and app** (done). Watcher, edit pass, signed
-   webhook and outbox events, and the sealed app with its LaunchAgent,
-   tested by appending rows to the synthetic store. See
-   [imessage/README.md](../imessage/README.md#watcher).
-4. **MCP and Hermes wiring** (done). `messages-mcp` with its forwarder, the
-   `messages` profile, registration on the default and browser profiles, the
-   webhook route and the triage job. See [How it fits together](#how-it-fits-together).
-5. **First real run** (the owner runs it). See [First real run](#first-real-run).
 
 ## Sending (separate service)
 
