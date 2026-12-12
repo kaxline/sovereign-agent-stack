@@ -167,51 +167,17 @@ class Monitor(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-class Model(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def _json(self, obj):
-        data = json.dumps(obj).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_GET(self):
-        self._json({"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        model_calls.append(body)
-        message = {"role": "assistant", "content": "CHANGED-REPORT"}
-        usage = {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
-        if not body.get("stream"):
-            self._json({"id": "c1", "object": "chat.completion", "created": 0, "model": "fake-model",
-                        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}], "usage": usage})
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for chunk in ({"choices": [{"index": 0, "delta": message, "finish_reason": None}]},
-                      {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": usage}):
-            chunk.update({"id": "c1", "object": "chat.completion.chunk", "model": "fake-model", "created": 0})
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+def pick_reply(body):
+    model_calls.append(body)
+    return {"content": "CHANGED-REPORT"}
 
 
-for port, handler in ((MONITOR_PORT, Monitor), (MODEL_PORT, Model)):
-    srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-open(home + "/config.yaml", "w").write(f"""model:
-  default: fake-model
-  provider: custom
-  base_url: http://127.0.0.1:{MODEL_PORT}/v1
-  api_key: local-llm
-security:
+srv = ThreadingHTTPServer(("127.0.0.1", MONITOR_PORT), Monitor)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+serve_fake_model(MODEL_PORT, pick_reply)
+open(home + "/config.yaml", "w").write(model_config(MODEL_PORT, """security:
   allow_private_urls: true
-""")
+"""))
 
 sys.path.insert(0, "/opt/hermes")
 report = os.fdopen(os.dup(1), "w")  # the gateway import points sys.stdout at stderr
@@ -334,7 +300,7 @@ def main() -> None:
     test_own_fire()
     test_settle()
     print("ok")
-    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + hermes_image.FAKE_MODEL_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

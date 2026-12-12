@@ -26,8 +26,6 @@ LOG = logging.getLogger("web-browser")
 # A token is 32 bytes of hex in setup.sh; anything under this is a placeholder.
 MIN_TOKEN = 32
 
-TOKEN_FILES = {"stack": "agent", "credentials": "credentials"}
-
 
 def _listen(raw: str) -> tuple[str, int]:
     host, _, port = raw.strip().rpartition(":")
@@ -42,7 +40,7 @@ def _listen(raw: str) -> tuple[str, int]:
 
 def tokens(secrets_dir: Path) -> dict:
     out = {}
-    for name, filename in TOKEN_FILES.items():
+    for name, filename in rules.CLIENTS.items():
         path = secrets_dir / filename
         try:
             value = path.read_text().strip()
@@ -64,7 +62,7 @@ async def run() -> int:
     client_tokens = tokens(secrets_dir)
     if not client_tokens:
         print(f"web-browser: no client token in {secrets_dir} "
-              f"({', '.join(sorted(TOKEN_FILES.values()))}); run scripts/setup.sh", file=sys.stderr)
+              f"({', '.join(sorted(rules.CLIENTS.values()))}); run scripts/setup.sh", file=sys.stderr)
         return 2
 
     devtools_port = int(env.get("WEB_BROWSER_DEVTOOLS_PORT") or 9221)

@@ -52,7 +52,6 @@ EXCLUDED_BY_DEFAULT = {"junk", "junk e-mail", "junk email", "spam", "bulk mail",
 FLAG_READ = 1 << 0
 FLAG_DELETED = 1 << 1
 FLAG_FLAGGED = 1 << 4
-ATTACHMENT_COUNT_SHIFT = 10
 
 
 # One class for config errors, defined where the drafts bundle (which has no
@@ -505,8 +504,7 @@ def parsed_from_message(msg: EmailMessage, *, body: str | None, attachments: lis
 
 META_SCHEMA = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);"
 # Schema 2. The index assigns its own ids, counting up and never reused, so
-# "indexed after id N" holds across every account and source. Schema 1 used
-# Mail's ROWID as the id; upgrading keeps those ids (see _upgrade_from_1).
+# "indexed after id N" holds across every account and source.
 MESSAGES_TABLE = """
 CREATE TABLE IF NOT EXISTS messages (
     rowid INTEGER PRIMARY KEY AUTOINCREMENT,  -- the index's own id
@@ -587,32 +585,13 @@ def open_index(path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA secure_delete = ON")
     db.executescript(META_SCHEMA)
     version = db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-    if version and int(version[0]) == 1:
-        _upgrade_from_1(db)
-    elif version and int(version[0]) != INDEX_SCHEMA_VERSION:
+    if version and int(version[0]) != INDEX_SCHEMA_VERSION:
         db.close()
         raise LayoutError(f"index schema {version[0]} is not {INDEX_SCHEMA_VERSION}; delete {path} and re-run")
     db.executescript(INDEX_SCHEMA)
     db.execute("INSERT OR REPLACE INTO meta VALUES ('schema_version', ?)", (str(INDEX_SCHEMA_VERSION),))
     db.commit()
     return db
-
-
-def _upgrade_from_1(db: sqlite3.Connection) -> None:
-    """Schema 1 to 2 in place. Every message keeps its id (Mail's ROWID, which
-    becomes its source_id too), and new ids count on from the highest one, so
-    nothing is fetched again and a scheduler's last newest_id stays valid.
-    The search index is keyed by the same ids, so it's left as it is."""
-    db.execute("BEGIN")
-    db.execute("ALTER TABLE messages RENAME TO messages_v1")
-    for name in ("messages_date", "messages_thread", "messages_message_id"):
-        db.execute(f"DROP INDEX IF EXISTS {name}")
-    db.execute(MESSAGES_TABLE)
-    db.execute(f"INSERT INTO messages (rowid, source_id, {MESSAGE_COLUMNS})"
-               f" SELECT rowid, CAST(rowid AS TEXT), {MESSAGE_COLUMNS} FROM messages_v1")
-    db.execute("DROP TABLE messages_v1")
-    db.execute("INSERT OR REPLACE INTO meta VALUES ('schema_version', '2')")
-    db.commit()
 
 
 def fts_secure_delete(db: sqlite3.Connection) -> bool:
@@ -831,18 +810,15 @@ def run(config: Config, *, now: float | None = None, source=None, sources: list 
         erased = False  # text was deleted or blanked this run
         fingerprint = config.scope_fingerprint()
         # Source ids and flag words differ between sources, so moving an
-        # account to another source re-indexes that account. Indexes from
-        # before per-account sources recorded one `source` for everything,
-        # and those from before `source` existed were built from the store.
+        # account to another source re-indexes that account.
         recorded = db.execute("SELECT value FROM meta WHERE key='sources'").fetchone()
-        legacy = db.execute("SELECT value FROM meta WHERE key='source'").fetchone()
         built_from: dict[str, str] = json.loads(recorded[0]) if recorded else {}
         now_from = {name: getattr(src, "name", "script") for name, src in owner.items()}
         for name in failed & set(built_from):
             now_from[name] = built_from[name]  # not re-indexed this pass, so not switched yet
         for (account,) in db.execute("SELECT DISTINCT account FROM messages").fetchall():
-            before = built_from.get(account.upper(), legacy[0] if legacy else "store")
             after = now_from.get(account.upper())
+            before = built_from.get(account.upper(), after)
             if after is not None and before != after and account.upper() not in failed:
                 ids = [r[0] for r in db.execute("SELECT rowid FROM messages WHERE account = ?", (account,))]
                 for rowid in ids:
@@ -853,7 +829,6 @@ def run(config: Config, *, now: float | None = None, source=None, sources: list 
         # Record sources now, so a run cut short after a wipe resumes instead
         # of wiping its own progress next time.
         db.execute("INSERT OR REPLACE INTO meta VALUES ('sources', ?)", (json.dumps(now_from, sort_keys=True),))
-        db.execute("DELETE FROM meta WHERE key = 'source'")
 
         existing = {(r[1], r[2], r[3]): (r[0], r[4], r[5]) for r in
                     db.execute("SELECT rowid, account, mailbox, source_id, flags, body_indexed FROM messages")}

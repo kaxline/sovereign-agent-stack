@@ -425,7 +425,7 @@ printf 'user.l\n' > "$BITWARDEN_HOST_DATA_DIR/secrets/local/client_id"
 run init || fail "init when done"
 logged "bitwarden-setup" && fail "init ran bitwarden-setup when every step was done"
 said "already set up" || fail "init says local mode is set up"
-# Set up before the local account left local.env: local-init writes it, nothing else runs.
+# The local account's files removed after setup: local-init writes them again, nothing else runs.
 rm -f "$BITWARDEN_HOST_DATA_DIR/broker/local-account.json" "$BITWARDEN_HOST_DATA_DIR/secrets/local/client_id"
 run init || fail "init when done, without the local account"
 logged "local-init --owner owner@example.com" || fail "init does not write a missing local account"
@@ -1003,10 +1003,19 @@ if command -v sqlite3 >/dev/null 2>&1; then
   run backup "$tmp/bk" && fail "backup into a non-empty directory"
   run restore "$tmp/bk" && fail "restore over existing data without --force"
   said "--force" || fail "the restore refusal mentions --force"
+  said "are merged" || fail "the restore refusal says --force merges"
   sqlite3 "$vw/db.sqlite3" 'DELETE FROM t'
   rm -f "$BITWARDEN_HOST_DATA_DIR/secrets/personal/master_password" "$INST/personal.json" \
     "$BITWARDEN_HOST_DATA_DIR/broker/local-account.json"
+  # An account added after the backup: --force merges, so it stays, and the message says so.
+  cp "$tmp/bk/instances/personal.json" "$INST/later.json"
+  mkdir -p "$BITWARDEN_HOST_DATA_DIR/secrets/later"
+  printf 'pw' > "$BITWARDEN_HOST_DATA_DIR/secrets/later/master_password"
   run restore "$tmp/bk" --force || fail "restore --force"
+  said "Accounts added since the backup are kept" || fail "restore --force says it merges"
+  [ -f "$INST/later.json" ] && [ -f "$BITWARDEN_HOST_DATA_DIR/secrets/later/master_password" ] \
+    || fail "restore --force keeps an account added after the backup"
+  rm -rf "$INST/later.json" "$BITWARDEN_HOST_DATA_DIR/secrets/later"
   [ -f "$INST/personal.json" ] && [ -f "$BITWARDEN_HOST_DATA_DIR/broker/local-account.json" ] \
     || fail "restore puts the instance files and the local account back"
   [ "$(sqlite3 "$vw/db.sqlite3" 'SELECT v FROM t')" = syn-row ] || fail "restore puts the database back"

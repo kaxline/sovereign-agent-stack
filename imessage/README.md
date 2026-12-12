@@ -93,7 +93,8 @@ decoded, and how many contacts were found. `chats` prints chat ids,
 names, participants and message counts. That is personal data, so run it
 yourself.
 
-Exit codes: 2 config, 3 unrecognised database layout, 4 macOS denied access.
+Exit codes: 2 config, 3 unrecognised database layout, 4 macOS denied access,
+5 `notify-test`'s event wasn't delivered.
 
 ### The index
 
@@ -102,7 +103,7 @@ One SQLite file, owner-only (`0600`, folder `0700`).
 | Table | Holds |
 |---|---|
 | `chats` | Chat id, name, service, whether it's a group, participants with names |
-| `messages` | One row per message or event: stable `id`, Messages' `guid` and `ROWID`, chat, date (Unix seconds), sender and name, kind (`message`, `event`, `unsent`), body, read state, edit, failure, thread and reply links, mentions, attachments |
+| `messages` | One row per message or event: stable `id`, Messages' `guid` and `ROWID`, chat, date (Unix seconds), sender and name, kind (`message`, `event`, `unsent`), body, read state, edit, failure, thread link (served as `in_thread_of`), mentions, attachments |
 | `reactions` | Each reaction or removal, with its target message, sender, kind and emoji |
 | `messages_fts` | FTS5 over body, sender and chat names, with diacritics folded |
 | `meta` | Schema version, scope fingerprint, last run |
@@ -170,6 +171,13 @@ Only incoming messages (not yours, not reactions or group events) in
 first seen, so a first run over your history or an iCloud backfill doesn't
 raise a flood. The very first watcher run raises nothing. One wake produces
 at most one event per chat.
+
+**Limits.** The constants in `lib/webhook.py` bound each event: chat names
+and senders up to `MAX_NAME` (200) characters, at most `MAX_SENDERS` (50)
+senders and `MAX_IDS` (1,000) message ids, and `count` up to `MAX_COUNT`
+(10,000). The watcher trims its events to fit, keeping the first senders and
+the newest ids, with `count` still the number that arrived (capped). The
+MCP's forwarder drops any outbox file past them.
 
 | `[notify]` key | Required | Meaning |
 |---|---|---|
@@ -262,7 +270,7 @@ text inside a message is stripped, so a message can't close its wrapper early.
 | `messages_search` | Words in the text, sender or chat name; filters for chat, sender, dates, unread, sent by me. Texts shortened |
 | `messages_conversation` | One chat, oldest first, with reactions, edits and attachments; pages back and forward by id |
 | `messages_get` | One message in full with a few messages of context |
-| `messages_triage_batch` | For a triage job: incoming messages in the watched chats that no earlier call returned. Moves a cursor past them |
+| `messages_triage_batch` | For a triage job: up to 100 incoming messages in the watched chats that no earlier call returned, and `more`, how many are still waiting. Moves a cursor past them |
 
 `chat` arguments take a chat id or a name to look one up by. An ambiguous
 name is refused with a pointer to `messages_chats`.

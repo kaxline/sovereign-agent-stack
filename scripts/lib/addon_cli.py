@@ -411,7 +411,7 @@ def cmd_check_instance(args) -> None:
     d = store.addon_dir(args.data_root, manifest)
     if slug not in store.slugs(d):
         print("new")
-    elif args.kind and "endpoint" in store.instance_values(d, slug):
+    elif args.kind and am.is_endpoint(store.instance_values(d, slug)):
         print("endpoint")
     else:
         print("exists")
@@ -881,7 +881,7 @@ def cmd_plan_remove(args) -> None:
     for k in kept:
         print(f"kept {k['reason']}\t{k['path']}")
     d = store.addon_dir(args.data_root, manifest)
-    if any("endpoint" in store.instance_values(d, slug) for slug in store.slugs(d)):
+    if any(am.is_endpoint(store.instance_values(d, slug)) for slug in store.slugs(d)):
         print("reload")
 
 
@@ -1172,12 +1172,12 @@ def main(argv: list[str]) -> int:
     except store.StateError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    except (store.InputError, store.Missing) as exc:
+    except store.InputError as exc:
         msg = str(exc)
         if exc.setting and not msg.startswith(exc.setting):
             msg = f"{exc.setting}: {msg}"
         print(f"error: {msg}", file=sys.stderr)
-        return 2 if isinstance(exc, store.InputError) else 3
+        return 2
     except Exception as exc:  # noqa: BLE001
         detail = f": {exc}" if isinstance(exc, OSError) else ""
         print(f"error: {type(exc).__name__}{detail}", file=sys.stderr)

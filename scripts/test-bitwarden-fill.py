@@ -263,10 +263,8 @@ ITEMS = [
 ]
 SNAPSHOT = {"origin": ORIGIN, "nodes": [{"ref": 1, "role": "textbox", "name": "Password", "text": ""},
                                         {"ref": 2, "role": "button", "name": "Sign in", "text": "Sign in"}]}
-SIGNIN_STATUS = {"busy": 409, "no_session": 409, "stale_ref": 409, "origin_mismatch": 403,
-                 "not_a_secret_field": 422, "no_totp": 400, "handover_refused": 409, "page_error": 502,
-                 "timeout": 504, "signer_unavailable": 503, "sandbox_unavailable": 503,
-                 "account_locked": 503, "unknown_handle": 404, "unavailable": 503}
+# The broker's own table, so a code it adds is exercised here too.
+from broker.signin import STATUS as SIGNIN_STATUS
 STATE = {"fills": [], "posts": [], "accounts": [{"slug": "acme", "mode": "cloud", "scope": "folder",
                                                  "state": "unlocked", "error_class": None},
                                                 {"slug": "home", "mode": "cloud", "scope": "folder",
@@ -303,6 +301,8 @@ class Broker(BaseHTTPRequestHandler):
         STATE["fills"].append(body)
         if STATE["fill_mode"] == "sign_in_only":
             return self._send(409, {"error": "sign_in_only"})
+        if STATE["fill_mode"] == "refuse":
+            return self._send(SIGNIN_STATUS[STATE["code"]], {"error": STATE["code"]})
         if STATE["fill_mode"] == "html":
             return self._send(500, None, raw=b"<html>Internal Server Error " + PASSWORD.encode() + b"</html>")
         if STATE["fill_mode"] == "code":
@@ -600,6 +600,28 @@ STATE["signin_mode"] = "not_a_secret_field"
 res = tool(bvt._handle_vault, {"action": "signin_fill", "ref": 1, "field": "password"}, task_id=TASK)
 assert res["success"] is False and res["error_type"] == "not_a_secret_field" and res["error"], res
 STATE["signin_mode"] = "ok"
+# Every code the broker's table holds has its own sentence; account_locked names the handle's account
+# when the call carries one (sign_in, fill) and falls back to the bare command when it does not.
+for code in SIGNIN_STATUS:
+    if code == "unavailable":
+        continue
+    STATE["signin_mode"] = code
+    res = tool(bvt._handle_vault, {"action": "signin_snapshot"}, task_id=TASK)
+    assert res["error_type"] == code and res["error"] != bvs.OTHER, (code, res)
+STATE["signin_mode"] = "account_locked"
+res = tool(bvt._handle_vault, {"action": "signin_snapshot"}, task_id=TASK)
+assert res["error"].endswith("Ask the user to run make vault-unlock."), res
+res = tool(bvt._handle_vault, {"action": "sign_in", "handle": H_SIO}, task_id=TASK)
+assert res["error"].endswith("Ask the user to run make vault-unlock SLUG=acme."), res
+STATE["signin_mode"] = "ok"
+STATE["fill_mode"], STATE["code"] = "refuse", "account_locked"
+res = tool(bvt.browser_vault_fill, H_PLAIN, task_id=TASK)
+assert res["error_type"] == "account_locked" and res["error"].endswith("make vault-unlock SLUG=acme."), res
+STATE["code"] = "no_totp"
+res = tool(bvt.browser_vault_enter_code, H_OTP, task_id=TASK)
+assert res["error"] == ("This Bitwarden login has no authenticator key. Call enter_code without a handle so "
+                        "the user is asked."), res
+STATE["fill_mode"] = "real"
 
 # --- test_fill_login_sign_in_only_text / test_enter_code_sign_in_only_text ---
 SIGN_IN_ONLY = ("This Bitwarden login is set up for sign_in. Call browser_vault action=sign_in with this handle.")

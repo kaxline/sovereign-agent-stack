@@ -1,9 +1,9 @@
 // Save one draft in Mail.app (JXA). See docs/email.md.
 //
-// scripts/mail-drafts.py runs it with osascript in JavaScript mode and one
-// JSON argument: {"command": "senders"} or {"command": "draft", "request":
-// {...}, "open": bool}. It makes an outgoing message and saves it to Drafts;
-// it never sends. It reads no message content: for a reply it only asks Mail
+// compose/email-imap/lib/mail_drafts.py runs it with osascript in JavaScript
+// mode and one JSON argument: {"command": "senders"} or {"command": "draft",
+// "request": {...}, "open": bool}. It makes an outgoing message and saves it
+// to Drafts; it never sends. It reads no message content: for a reply it only asks Mail
 // to start a reply to the message with the given id. scripts/test-mail-drafts.py
 // fails if this file gains a send, delete or move call, or reads content.
 

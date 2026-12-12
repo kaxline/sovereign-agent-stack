@@ -25,14 +25,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import compose_config  # noqa: E402
 import hermes_image  # noqa: E402
 from testkit import Checks  # noqa: E402
+# The end-to-end tests start these images themselves, so compose is checked against their pins.
+from vw_testkit import LOCAL_NAME, NGINX_IMAGE, VW_IMAGE as VAULTWARDEN_IMAGE  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVICES = ("bitwarden-broker", "bitwarden-setup")
 SIGNIN = "bitwarden-signin"
 LOCAL_SERVICES = ("vaultwarden", "vaultwarden-tls")
-VAULTWARDEN_IMAGE = ("vaultwarden/server:1.37.5@sha256:"
-                     "4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f")
-LOCAL_NAME = "vaultwarden.vault.internal"
 ADDON_DATA = "addons/bitwarden"
 API_TOKEN_DIR = "/run/bitwarden"
 API_TOKEN_FILE = f"{API_TOKEN_DIR}/api-token"
@@ -538,10 +537,10 @@ def check_local(cfg: dict) -> None:
     if "/alive" not in " ".join((vw.get("healthcheck") or {}).get("test") or []):
         checks.fail("vaultwarden healthcheck must GET /alive")
 
-    if tls.get("image") != "nginx:1.30.8-alpine":
-        checks.fail(f"vaultwarden-tls image is {tls.get('image')!r}, want the pinned nginx")
-    if "image: ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.8-alpine}" not in (ROOT / "docker-compose.yml").read_text():
-        checks.fail("vaultwarden-tls image must be ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.8-alpine}")
+    if tls.get("image") != NGINX_IMAGE:
+        checks.fail(f"vaultwarden-tls image is {tls.get('image')!r}, want {NGINX_IMAGE!r}")
+    if f"image: ${{VAULTWARDEN_TLS_IMAGE:-{NGINX_IMAGE}}}" not in (ROOT / "docker-compose.yml").read_text():
+        checks.fail(f"vaultwarden-tls image must be ${{VAULTWARDEN_TLS_IMAGE:-{NGINX_IMAGE}}}")
     want_port = [{"mode": "ingress", "host_ip": "127.0.0.1", "target": 443, "published": "8222", "protocol": "tcp"}]
     if (tls.get("ports") or []) != want_port:
         checks.fail(f"vaultwarden-tls ports are {tls.get('ports')!r}, want only 127.0.0.1:8222:443")

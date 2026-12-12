@@ -115,15 +115,6 @@ print(f"disabled {', '.join(changed)} on {name}" if changed else f"Buzz already 
 PY
 }
 
-clear_seeded_buzz_env() {
-  local hermes_env="$1"
-  [[ -f "$hermes_env" ]] || return 0
-  # Keep BUZZ_PRIVATE_KEY — operator secret; only clear shared relay seed if we manage disable.
-  remove_env "$hermes_env" BUZZ_RELAY_URL
-  remove_env "$hermes_env" BUZZ_ALLOW_ALL_USERS
-  remove_env "$hermes_env" BUZZ_CLI_PATH
-}
-
 [[ -f .env ]] || die ".env missing — run ./scripts/setup.sh first"
 
 enabled=0

@@ -352,6 +352,7 @@ ensure_agent_key() {
   log "Wrote BUZZ_PRIVATE_KEY to ${profile_env} (pubkey ${AGENT_PUB})"
 }
 
+# Returns 1 when the pubkey could not be added; the caller carries on.
 add_relay_member() {
   local pubkey="$1"
   [[ -n "$pubkey" ]] || return 1
@@ -366,9 +367,11 @@ add_relay_member() {
     return 0
   fi
   warn "buzz-admin add-member failed (continuing): $(printf '%s' "$err" | tail -3 | tr '\n' ' ')"
-  return 0
+  return 1
 }
 
+# Returns 1 when the agent could not be put in the channel; the caller
+# carries on.
 join_default_channel() {
   local agent_key="$1"
   local pubkey="$2"
@@ -380,7 +383,7 @@ join_default_channel() {
   if ! channel_id="$(resolve_channel_id "$channel_name" "$agent_key" "$relay_url")"; then
     warn "Could not resolve channel '${channel_name}' to a UUID — skip channel join"
     warn "Set BUZZ_DEFAULT_CHANNEL to a channel UUID, or open Desktop once so channels exist"
-    return 0
+    return 1
   fi
   log "Joining channel ${channel_name} (${channel_id})…"
 
@@ -419,16 +422,16 @@ join_default_channel() {
       return 0
     fi
     warn "Operator channels add-member failed for ${channel_name}: $(printf '%s' "$add_out" | head -c 160 | tr '\n' ' ')"
-    return 0
+    return 1
   fi
 
   if [[ -n "$pubkey" ]] && ! is_hex64 "$pub_hex"; then
     warn "Operator add-member needs hex pubkey (got non-hex value)"
-    return 0
+    return 1
   fi
 
   warn "Could not join channel ${channel_name}. For private channels set BUZZ_OPERATOR_PRIVATE_KEY in root .env"
-  return 0
+  return 1
 }
 
 publish_buzz_display_name() {
@@ -497,6 +500,8 @@ upsert_env "${profile_dir}/.env" BUZZ_CLI_PATH "/opt/data/.local/bin/buzz"
 AGENT_PUB=""
 AGENT_SEC=""
 AUTO_OK=0
+ACL_OK=""
+JOIN_OK=""
 
 ensure_agent_key "${profile_dir}/.env"
 
@@ -527,9 +532,14 @@ else
   if [[ -z "$AGENT_PUB" ]]; then
     warn "Could not derive pubkey from existing secret — skip ACL/channel"
   else
-    add_relay_member "$AGENT_PUB"
-    join_default_channel "$AGENT_SEC" "$AGENT_PUB" "$relay"
-    AUTO_OK=1
+    # Both steps are non-fatal; the summary names what is left to do.
+    ACL_OK=1
+    JOIN_OK=1
+    add_relay_member "$AGENT_PUB" || ACL_OK=0
+    join_default_channel "$AGENT_SEC" "$AGENT_PUB" "$relay" || JOIN_OK=0
+    if [[ "$ACL_OK" -eq 1 && "$JOIN_OK" -eq 1 ]]; then
+      AUTO_OK=1
+    fi
   fi
 fi
 
@@ -557,6 +567,39 @@ Next steps:
   1. Recreate Hermes so s6 registers the gateway:
        make hermes-recreate
   2. @mention ${DISPLAY_NAME} in Buzz (channel: $(env_get BUZZ_DEFAULT_CHANNEL general))
+
+See docs/agents.md and docs/buzz.md.
+EOF
+)"
+elif [[ "$ACL_OK" == 0 || "$JOIN_OK" == 0 ]]; then
+  manual=""
+  step=2
+  if [[ "$ACL_OK" == 0 ]]; then
+    manual+="  ${step}. Add the pubkey to the relay ACL:
+       ./scripts/buzz-admin.sh add-member --pubkey ${AGENT_PUB}
+"
+    step=$((step + 1))
+  fi
+  if [[ "$JOIN_OK" == 0 ]]; then
+    manual+="  ${step}. Add the agent to channel $(env_get BUZZ_DEFAULT_CHANNEL general) in Desktop, or set
+     BUZZ_OPERATOR_PRIVATE_KEY in root .env and re-run this script
+"
+    step=$((step + 1))
+  fi
+  next_steps="$(cat <<EOF
+
+Agent Buzz transport NOT ready; see the warnings above (local only — under data/hermes/, not git):
+
+  Agent:        ${NAME}
+  Display name: ${DISPLAY_NAME}
+  Home:         ${profile_dir}
+  Env:          ${profile_dir}/.env
+  Pubkey:       ${AGENT_PUB}
+
+Next steps:
+  1. Recreate Hermes so s6 registers the gateway:
+       make hermes-recreate
+${manual}  ${step}. @mention ${DISPLAY_NAME} in Buzz
 
 See docs/agents.md and docs/buzz.md.
 EOF

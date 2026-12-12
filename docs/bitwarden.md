@@ -80,10 +80,6 @@ Credentials never go in this file. The API key and, with stored unlock, the mast
 `client_id`, `client_secret` and `master_password` in `secrets/<slug>/`, mode 600. The manifest marks all three `transient`, so the add-on store never
 holds them. Only the broker (read-only) and `bitwarden-setup` mount that folder.
 
-Account files from earlier versions, `compose/bitwarden/accounts/<slug>.env`, are not read. `make
-doctor` warns while that folder holds any; connect those accounts again with `make vault-add` or
-from Boundary, then delete the folder.
-
 ### Scope
 
 `scope` decides which items the agent can reach through an account.
@@ -147,9 +143,9 @@ writes the password. A `collection:` scope with a member account avoids this.
    User role with Manage on "Agent". From then on you own the
    organization and Bitwarden enforces the agent's scope.
 
-Each finished step is recorded in `local/state`. On a stack set up before the local account moved
-out of `compose/bitwarden/accounts/local.env`, `make vault-init` writes the two files from
-`local/state` without signing in. `make vault-init` then sets `BITWARDEN_ENABLED=1`;
+Each finished step is recorded in `local/state`. When local mode is set up but
+`broker/local-account.json` or `secrets/local/client_id` is missing, `make vault-init` writes them
+again from `local/state` without signing in. `make vault-init` then sets `BITWARDEN_ENABLED=1`;
 run `make up`. It starts the broker and asks the running gateway to reload its plugins, without
 recreating `hermes`; new sessions on `default` and `browser` get the Bitwarden tools. `make vault-open` opens the web vault at
 `https://vaultwarden.localhost:8222` (`VAULTWARDEN_PORT`).
@@ -586,8 +582,11 @@ scripts/vault.sh restore ~/vault-backup-2026-11-08 [--force]
 `config.json`, `attachments/` and `sends/`, plus `secrets/`, `local/`, `broker/local-account.json`
 and the instance files, into a new, empty folder. The backup holds master passwords and API keys; keep it as safe as the vault.
 `restore` needs Vaultwarden stopped (`docker compose stop vaultwarden vaultwarden-tls`) and refuses
-to overwrite existing data without `--force`. With `--force` it copies the backup over what is
-there; files that exist only in the current data stay.
+to overwrite existing data without `--force`. With `--force` it replaces the Vaultwarden database
+and the files beside it, and merges `secrets/`, `local/` and the instance files: files that exist
+only in the current data stay. An account added after the backup keeps its instance file and
+secrets, so the broker still loads it, though the restored database may not hold its user; remove
+it with `make vault-remove SLUG=...` if it should go.
 
 ## Linux hosts
 
@@ -642,7 +641,6 @@ account's state (`unlocked`, `locked`, `offline`, `error` with an error class), 
 | doctor: `<slug>: error (auth)` | Bitwarden refused the API key or master password: `make vault-add SLUG=… MODE=… FORCE=1` |
 | doctor: `<slug>: offline (rate_limited)` | Bitwarden answered 429. The broker waits 60 s (or the server's `Retry-After`) and keeps serving the last synced items |
 | doctor: `the broker refused an account (<cause>)` | See the causes under [Instance files](#instance-files); the message names the file and the setting |
-| doctor: `compose/bitwarden/accounts/ holds … account file(s)` | Files from an earlier version, which nothing reads. Connect those accounts again (`make vault-add` or Boundary), then delete the folder |
 | doctor: `<slug>: not loaded by the broker yet` | The broker reads the instance store at start: `docker compose --profile core --profile bitwarden up -d --no-deps --force-recreate bitwarden-broker` |
 | Hermes reports `broker_unavailable` and `make doctor` says the broker does not answer `/health` from hermes | The bearer token is missing or stale: `./scripts/vault.sh api-token --print` names the file, and the broker and `hermes` both have to be recreated after it changes |
 | `unknown_browser` from a fill or a sign-in | The profile's `browser.cdp_url` points at a browser the broker has no provider for. Only the `web-browser` service and Boundary's relay are providers |

@@ -10,6 +10,22 @@ the stack under another app.
 
 ### Breaking
 
+- The add-on manifest validator refuses keys it doesn't know in more places.
+  A manifest that loaded before can now fail with one of these errors, and
+  `addon.sh` then skips the add-on as it does any invalid manifest:
+  `manifest has unknown fields: <keys>` (a top-level key such as a
+  misspelt `hook`), `services.<name> has unknown fields`, `mcp has unknown
+  fields`, `settings.<name> has unknown fields` and
+  `instances.settings.<name> has unknown fields`. A setting may have `type`,
+  `label`, `optional`, `options`, `default`, `transient`, `flag` and `min`.
+  `host` is now checked: `host has unknown fields`, `host must be an object`,
+  `host.platform must be lowercase letters, digits and -`,
+  `host.<install|uninstall|grantTarget|check> must be a non-empty string` and
+  `host.grants must be a list of non-empty strings`. `min` must be an integer
+  on an `int` setting, no greater than its `default`. Name, env-var, path,
+  version and date fields no longer accept a value ending in a newline. Every
+  built-in manifest passes.
+
 - `compose/hermes/005-remap-hermes-uid.sh` is gone, along with its
   cont-init mount on `hermes`. It remapped the `hermes` user before the
   image's `01-hermes-setup` because `usermod -u` chowned the `/opt/data`
@@ -22,6 +38,16 @@ the stack under another app.
   that name; 0.3.13 and later use `CRM_<SLUG>_KEY`. An install upgrading
   from before 0.3.13 keeps the old lines, which nothing reads; delete them by
   hand.
+- The mail indexer no longer upgrades a schema 1 index: it stops with
+  "index schema 1 is not 2; delete … and re-run", as for any other schema. It
+  also no longer reads the single `source` key that indexes kept before
+  per-account sources, so an index that old doesn't notice an account moved
+  to another source. Delete such an index and run the indexer again.
+- `LIGHTRAG_BASE_IMAGE` no longer sets the LightRAG image. It was the
+  v0.2.0 name for `LIGHTRAG_IMAGE`; rename it in `.env` if yours still has it.
+- `scripts/corpus.sh ingest` needs LightRAG v1.5 or later. Against a server
+  without `/documents/scan/status` it now stops with an error naming the
+  version, where it used to wait on the track alone. The stack pins v1.5.8.
 
 ### Fixed
 
@@ -72,6 +98,24 @@ the stack under another app.
   `HERMES_DASHBOARD_PORT` from the environment instead of parsing `.env`
   itself. `make dashboard-open` fills them from `.env` with `env_get`, so it
   behaves as before; run the script directly only with both set.
+- Bitwarden: an item whose password (or TOTP) comes back empty is refused as
+  `no_password` (or `no_totp`, 422/400) by both the broker's `/fill` and its
+  sign-in routes. `/fill` answered 400 `no_value` and sign-in 503
+  `unavailable` before, so an agent was told to retry what no retry fixes.
+  The agent's `account_locked` sentence from a sign-in now names the account
+  (`make vault-unlock SLUG=<slug>`) when the call carries a handle, as fills
+  already did. `docs/contracts/credentials.md` lists every broker error code
+  with its status and routes.
+- `scripts/vault.sh restore --force` says what it does: the Vaultwarden
+  database is replaced, while `secrets/`, `local/` and the instance files are
+  merged, so accounts added after the backup are kept. The refusal used to
+  say `--force` would replace them. Behaviour is unchanged.
+- `make doctor` no longer warns about `compose/bitwarden/accounts/*.env`
+  files, and `bitwarden-setup local-init` no longer knows the `stack` step
+  or `STACK_COLLECTION` in `local/state`. No current install writes either.
+- `compose/postgres/service.env.example` is gone. Nothing read it, and its
+  format differed from what `scripts/db.sh service-add` writes to
+  `compose/postgres/services/<slug>.env`, which is the one template.
 - `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets
   n8n's `SEARXNG_URL` to `http://searxng:8080` as a fixed value. A line
   left in an existing `.env` does nothing; to point the stack's searches

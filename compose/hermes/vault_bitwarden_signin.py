@@ -54,9 +54,11 @@ MAX_TEXT = 200
 MAX_TYPE_TEXT = 4096  # the broker refuses a longer one
 FIELDS = ("password", "totp")
 
-UNAVAILABLE = "Bitwarden is unavailable right now. Try again shortly, or ask the user to check make doctor."
+UNAVAILABLE = broker.UNAVAILABLE_SENTENCE
 OTHER = "Bitwarden could not run this sign-in step. Try again shortly, or ask the user to check make doctor."
+# Sign-in codes, on top of the backend's ERROR_SENTENCES that the fill overlay shares.
 ERRORS = {
+    **broker.ERROR_SENTENCES,
     "busy": "Another Bitwarden sign-in is running. Wait for it, or call browser_vault action=signin_cancel.",
     "no_session": "No Bitwarden sign-in is open. Call browser_vault action=sign_in with the handle first.",
     "stale_ref": "That ref is from an older snapshot. Call browser_vault action=signin_snapshot and use its refs.",
@@ -64,10 +66,6 @@ ERRORS = {
                        "and tell the user.",
     "not_a_secret_field": "That element is not a field this value may go into. Take a snapshot, pick the right "
                           "field, or cancel.",
-    "no_totp": "This Bitwarden login has no authenticator key.",
-    "no_password": "This Bitwarden login has no password the agent account can read. Retrying will not help: "
-                   "tell the user to check the item has a password, and that the collection holding it does not "
-                   "hide passwords from the agent's account.",
     "handover_refused": "The browser tab is not on the login's origin, so nothing was handed over. Open the "
                         "login's page in the tab and call signin_finish again.",
     "page_error": "The sign-in page failed. Call browser_vault action=signin_cancel and tell the user.",
@@ -76,9 +74,6 @@ ERRORS = {
                           "and to check make doctor.",
     "sandbox_unavailable": "The Bitwarden sign-in browser cannot start on this host. Tell the user to sign in "
                            "themselves, and to check make doctor.",
-    "unknown_handle": "No Bitwarden login with that handle. Use browser_vault action=list.",
-    "account_locked": "The Bitwarden account holding this login is locked. Ask the user to run make vault-unlock.",
-    "sign_in_only": "This Bitwarden login is set up for sign_in. Call browser_vault action=sign_in with this handle.",
     "bad_request": OTHER,
 }
 NEXT_SNAPSHOT = ("Read the nodes. Call signin_click, signin_type or signin_fill with a ref from THIS snapshot, "
@@ -126,10 +121,11 @@ def extend_schema(schema: dict) -> None:
 
 # ── broker replies ────────────────────────────────────────────────────────────────────────────
 
-def _refusal(code: str) -> str:
+def _refusal(code: str, handle: Any = None) -> str:
     if code == "unavailable":
         return json.dumps({"success": False, "error": UNAVAILABLE})
-    return json.dumps({"success": False, "error_type": code, "error": ERRORS.get(code, OTHER)})
+    return json.dumps({"success": False, "error_type": code,
+                       "error": broker.error_sentence(code, ERRORS, OTHER, handle)})
 
 
 def _node(raw: Any) -> Optional[dict]:
@@ -173,7 +169,7 @@ def _call(path: str, body: dict, tid: str) -> str:
     except broker.BrokerUnavailable:
         return json.dumps({"success": False, "error": UNAVAILABLE})
     if status != 200:
-        return _refusal(broker.error_code(payload))
+        return _refusal(broker.error_code(payload), body.get("handle"))
     return _result(payload, tid)
 
 

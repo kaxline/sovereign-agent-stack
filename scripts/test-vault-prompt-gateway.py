@@ -45,8 +45,7 @@ def test_prompt_refusal() -> None:
 
 
 IMAGE_DRIVER = r'''
-import json, logging, os, sys, threading, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, logging, os, sys, time
 
 home = "/tmp/hermes-home"
 PORT = 18768
@@ -72,67 +71,23 @@ CALLS = [
 turns, results = [], []
 
 
-class Fake(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def do_GET(self):
-        self._json({"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
-
-    def _json(self, obj):
-        data = json.dumps(obj).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        if body.get("tools"):
-            turns.append(body)
-            tool_msgs = [m for m in body.get("messages", []) if m.get("role") == "tool"]
-            if tool_msgs:
-                results.append(str(tool_msgs[-1].get("content")))
-            _, args = CALLS[current["call"]]
-            if tool_msgs and tool_msgs[-1].get("tool_call_id") == current["id"]:
-                reply = {"content": "DONE"}
-            else:
-                reply = {"tool_calls": [{"id": current["id"], "type": "function", "function": {
-                    "name": "browser_vault", "arguments": json.dumps(args)}}]}
-        else:
-            reply = {"content": "Title"}
-        message = {"role": "assistant", "content": reply.get("content")}
-        if reply.get("tool_calls"):
-            message["tool_calls"] = reply["tool_calls"]
-        finish = "tool_calls" if reply.get("tool_calls") else "stop"
-        usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
-        if not body.get("stream"):
-            self._json({"id": "c", "object": "chat.completion", "created": 0, "model": "fake-model",
-                        "choices": [{"index": 0, "message": message, "finish_reason": finish}], "usage": usage})
-            return
-        delta = dict(message)
-        if reply.get("tool_calls"):
-            delta["tool_calls"] = [dict(c, index=i) for i, c in enumerate(reply["tool_calls"])]
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for chunk in ({"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                      {"choices": [{"index": 0, "delta": {}, "finish_reason": finish}], "usage": usage}):
-            chunk.update({"id": "c", "object": "chat.completion.chunk", "model": "fake-model", "created": 0})
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+def pick_reply(body):
+    if not body.get("tools"):
+        return {"content": "Title"}
+    turns.append(body)
+    tool_msgs = [m for m in body.get("messages", []) if m.get("role") == "tool"]
+    if tool_msgs:
+        results.append(str(tool_msgs[-1].get("content")))
+    _, args = CALLS[current["call"]]
+    if tool_msgs and tool_msgs[-1].get("tool_call_id") == current["id"]:
+        return {"content": "DONE"}
+    return {"tool_calls": [{"id": current["id"], "type": "function", "function": {
+        "name": "browser_vault", "arguments": json.dumps(args)}}]}
 
 
 current = {"call": 0, "id": "call_0"}
-srv = ThreadingHTTPServer(("127.0.0.1", PORT), Fake)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-open(home + "/config.yaml", "w").write(f"""model:
-  default: fake-model
-  provider: custom
-  base_url: http://127.0.0.1:{PORT}/v1
-  api_key: local-llm
-""")
+serve_fake_model(PORT, pick_reply)
+open(home + "/config.yaml", "w").write(model_config(PORT))
 
 sys.path.insert(0, "/opt/hermes")
 from tui_gateway import server, server_requests  # noqa: E402
@@ -238,7 +193,7 @@ os._exit(0)
 def main() -> None:
     test_prompt_refusal()
     checks.finish("ok")
-    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + hermes_image.FAKE_MODEL_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":
