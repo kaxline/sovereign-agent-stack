@@ -6,6 +6,11 @@ on the same socket. ``$/cancel_request`` cancels a request's task and the
 request answers ``-32800``. A malformed frame gets an error answer (a request)
 or is dropped (a notification or response); it never ends the connection.
 Logs carry method names, ids and durations only, never params.
+
+When the socket drops, every request task is cancelled except ``session/prompt``:
+a turn keeps running with nobody watching. A session closes (``close_session``)
+once no connection watches it and no turn runs on it, so at the drop or when its
+last turn ends.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ import time
 import uuid
 from typing import Awaitable, Callable
 
-from .backend import Backend, Identity
+from .backend import Backend, Identity, Replay
 from .errors import (
     INVALID_PARAMS,
     INVALID_REQUEST,
@@ -75,6 +80,8 @@ class Connection:
         self._outgoing: dict[int, asyncio.Future] = {}
         self._incoming: dict[object, asyncio.Task] = {}
         self._notifications: set[asyncio.Task] = set()
+        # session/prompt tasks, which a dropped socket leaves running.
+        self._turns: set[asyncio.Task] = set()
         self._closed = False
 
     # -- sending -----------------------------------------------------------
@@ -124,12 +131,26 @@ class Connection:
         finally:
             self._closed = True
             for task in [*self._incoming.values(), *self._notifications]:
-                task.cancel()
+                if task not in self._turns:
+                    task.cancel()
             for fut in self._outgoing.values():
                 if not fut.done():
                     fut.cancel()
-            self.hub.detach_all(self)
-            log.info("conn %s closed", self.id)
+            orphaned = self.hub.detach_all(self)
+            log.info("conn %s closed (turns left running: %d)", self.id, len(self._turns))
+            for sid in orphaned:
+                await self.close_if_idle(sid)
+
+    async def close_if_idle(self, sid: str) -> None:
+        """Close a session nobody watches and no turn runs on."""
+        if not self.hub.idle(sid):
+            return
+        try:
+            await self.backend.close_session(self.identity, sid)
+            log.info("conn %s closed idle session %s", self.id, sid)
+        except Exception as exc:
+            log.info("conn %s closing idle session %s failed: %s", self.id, sid,
+                     getattr(exc, "reason", None) or type(exc).__name__)
 
     async def _on_text(self, text: str) -> None:
         try:
@@ -164,6 +185,9 @@ class Connection:
                 task = asyncio.create_task(self._serve(frame))
                 self._incoming[frame["id"]] = task
                 task.add_done_callback(lambda _t, rid=frame["id"]: self._incoming.pop(rid, None))
+                if frame["method"] == "session/prompt":
+                    self._turns.add(task)
+                    task.add_done_callback(self._turns.discard)
             elif isinstance(frame["method"], str) and isinstance(params or {}, dict):
                 self._on_notification(frame["method"], params or {})
             # A malformed notification is dropped: there is nothing to answer.
@@ -274,15 +298,10 @@ async def _session_new(conn: Connection, params: dict) -> dict:
     return result
 
 
-async def _session_load(conn: Connection, params: dict) -> dict:
-    sid = _sid(params)
-    # Attach before the replay, so live events from here on aren't missed. The
-    # history goes to this connection only; other watchers already have it.
+async def _open_session(conn: Connection, sid: str, params: dict, replay: Replay | None) -> dict:
+    # Attach before the backend call, so live events and permission requests
+    # from a turn still running on the session reach this connection.
     conn.watch(sid)
-
-    async def replay(update: dict) -> None:
-        await conn.send_notification("session/update", {"sessionId": sid, "update": update})
-
     try:
         return await conn.backend.load_session(conn.identity, params, replay=replay)
     except BaseException:
@@ -290,11 +309,18 @@ async def _session_load(conn: Connection, params: dict) -> dict:
         raise
 
 
-async def _session_resume(conn: Connection, params: dict) -> dict:
+async def _session_load(conn: Connection, params: dict) -> dict:
     sid = _sid(params)
-    result = await conn.backend.load_session(conn.identity, params, replay=None)
-    conn.watch(sid)
-    return result
+
+    # The history goes to this connection only; other watchers already have it.
+    async def replay(update: dict) -> None:
+        await conn.send_notification("session/update", {"sessionId": sid, "update": update})
+
+    return await _open_session(conn, sid, params, replay)
+
+
+async def _session_resume(conn: Connection, params: dict) -> dict:
+    return await _open_session(conn, _sid(params), params, None)
 
 
 async def _session_list(conn: Connection, params: dict) -> dict:
@@ -323,7 +349,14 @@ async def _session_prompt(conn: Connection, params: dict) -> dict:
         raise AcpError(RESOURCE_NOT_FOUND, "session is not open on this connection", "session_not_open")
     blocks = param_list(params.get("prompt"), "prompt")
     meta = (params.get("_meta") or {}).get(NS) or {}
-    return await conn.backend.prompt(conn.identity, sid, blocks, meta)
+    conn.hub.turn_started(sid)
+    try:
+        return await conn.backend.prompt(conn.identity, sid, blocks, meta)
+    finally:
+        conn.hub.turn_ended(sid)
+        # A turn that outlived its connection closes the session it leaves idle.
+        if conn._closed:
+            await conn.close_if_idle(sid)
 
 
 HANDLERS: dict[str, Handler] = {

@@ -1,4 +1,5 @@
-"""Which connections watch which session, fan-out, and first-answer-wins requests."""
+"""Which connections watch which session, which sessions run a turn, fan-out, and
+first-answer-wins requests."""
 
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ class SessionHub:
 
     def __init__(self) -> None:
         self._watchers: dict[str, set[Connection]] = {}
+        # session/prompt requests in flight per session, from any connection.
+        self._turns: dict[str, int] = {}
 
     def attach(self, session_id: str, conn: Connection) -> None:
         self._watchers.setdefault(session_id, set()).add(conn)
@@ -31,9 +34,28 @@ class SessionHub:
             if not conns:
                 del self._watchers[session_id]
 
-    def detach_all(self, conn: Connection) -> None:
+    def detach_all(self, conn: Connection) -> list[str]:
+        """Detach ``conn`` everywhere; returns the sessions it was the last watcher of."""
+        orphaned: list[str] = []
         for sid in [s for s, conns in self._watchers.items() if conn in conns]:
             self.detach(sid, conn)
+            if sid not in self._watchers:
+                orphaned.append(sid)
+        return orphaned
+
+    def turn_started(self, session_id: str) -> None:
+        self._turns[session_id] = self._turns.get(session_id, 0) + 1
+
+    def turn_ended(self, session_id: str) -> None:
+        left = self._turns.get(session_id, 0) - 1
+        if left > 0:
+            self._turns[session_id] = left
+        else:
+            self._turns.pop(session_id, None)
+
+    def idle(self, session_id: str) -> bool:
+        """No connection watches the session and no turn runs on it."""
+        return session_id not in self._watchers and session_id not in self._turns
 
     def watchers(self, session_id: str) -> list[Connection]:
         return list(self._watchers.get(session_id, ()))

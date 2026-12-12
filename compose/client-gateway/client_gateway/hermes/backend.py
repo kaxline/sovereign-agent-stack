@@ -475,7 +475,8 @@ class HermesBackend(Backend):
                     s.turns.remove(turn)
             raise
         except BaseException:
-            # $/cancel_request or a closed socket while prompt.submit was out.
+            # $/cancel_request while prompt.submit was out (a dropped socket
+            # leaves the prompt running; see connection.py).
             if turn in s.turns:
                 self._start_reconcile(s, turn)
             raise
@@ -483,7 +484,7 @@ class HermesBackend(Backend):
         try:
             stop, usage = await asyncio.shield(turn.future)
         except asyncio.CancelledError:
-            # $/cancel_request or a closed socket: Hermes still runs the turn. Stop it
+            # $/cancel_request: Hermes still runs the turn. Stop it
             # if it's running; one that hasn't started is stopped at its
             # message.start. Either way it stays in the FIFO, abandoned, until its
             # message.complete arrives.

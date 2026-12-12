@@ -1576,9 +1576,9 @@ configure_messages_webhook() {
   _cmw_cfg="$(config_path_for "")"
   [ -f "$_cmw_cfg" ] || return 0
   _cmw_on=0
-  case "$MESSAGES_MCP_ENABLED" in
-    1|true|TRUE|yes|YES) [ -n "$MESSAGES_WEBHOOK_SECRET" ] && _cmw_on=1 ;;
-  esac
+  if is_true "$MESSAGES_MCP_ENABLED" && [ -n "$MESSAGES_WEBHOOK_SECRET" ]; then
+    _cmw_on=1
+  fi
   _out="$(MESSAGES_WEBHOOK_SECRET="$MESSAGES_WEBHOOK_SECRET" python3 - "$_cmw_cfg" "$_cmw_on" "$MESSAGES_WEBHOOK_PORT" <<'PY'
 import json
 import os
