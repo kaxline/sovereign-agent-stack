@@ -232,7 +232,12 @@ else
 fi
 rc=0
 "${tmp}/scripts/sync-profiles.sh" --list extra > "${tmp}/out" 2>&1 || rc=$?
-[[ "$rc" == 2 ]] && echo "ok: extra argument is refused" || { echo "FAIL: extra argument is refused (exit ${rc})"; fail=1; }
+if [[ "$rc" == 2 ]]; then
+  echo "ok: extra argument is refused"
+else
+  echo "FAIL: extra argument is refused (exit ${rc})"
+  fail=1
+fi
 if "${tmp}/scripts/sync-profiles.sh" --help > "${tmp}/out" 2>&1 && grep -q -- "--list" "${tmp}/out" &&
   cmp -s "${tmp}/.env" "${tmp}/.env.before"; then
   echo "ok: --help prints usage"
