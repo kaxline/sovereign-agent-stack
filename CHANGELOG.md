@@ -26,6 +26,10 @@ the stack under another app.
   `mcp_lookup_failed`. It used to say `mcp_server_not_registered`, which told
   a client to re-register or drop servers that were fine. A client that only
   knows the old reason should treat any other one as "state unknown".
+- `data-dir.sh migrate` now refuses while any service of the stack is
+  running, not only hermes, hermes-webui, lightrag, n8n and gpt-researcher.
+  hermes-worker, signal-cli and most other services mount the data root
+  too. Stop the stack with `make down`, or pass `--force` as before.
 
 ## v0.3.23 — 2026-12-11
 
