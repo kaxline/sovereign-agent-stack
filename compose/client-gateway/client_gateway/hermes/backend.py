@@ -65,7 +65,7 @@ UPSTREAM_ERRORS = (HermesError, UpstreamDown, asyncio.TimeoutError)
 
 def _raise_acp(exc: Exception, method: str) -> NoReturn:
     if isinstance(exc, HermesError):
-        raise to_acp(method, exc.code, exc.message) from None
+        raise to_acp(method, exc.code) from None
     if isinstance(exc, UpstreamDown):
         raise AcpError(INTERNAL_ERROR, "Hermes is not reachable", "runtime_unavailable") from None
     if isinstance(exc, asyncio.TimeoutError):
@@ -90,7 +90,6 @@ class HSession:
     stored_id: str
     identity: Identity
     runtime_id: str | None = None
-    last_seq: int = 0
     turns: deque = field(default_factory=deque)
     # A turn may still be running in Hermes after an upstream drop.
     dirty: bool = False
@@ -115,7 +114,6 @@ class HermesBackend(Backend):
             on_event=self._on_event,
             on_request=self._on_request,
             on_down=self._on_down,
-            on_up=self._on_up,
         )
         self._sessions: dict[tuple[str, str], HSession] = {}  # (profile, stored id)
         self._by_runtime: dict[str, HSession] = {}
@@ -247,10 +245,6 @@ class HermesBackend(Backend):
                     barrier.set_result(None)
         for task in self._requests.values():
             task.cancel()
-
-    async def _on_up(self) -> None:
-        """Sessions are resumed on their next call; nothing to do eagerly yet (phase 2
-        resumes watched sessions and replays with session.events.since)."""
 
     # -- identities and sessions ----------------------------------------------
 
@@ -591,8 +585,6 @@ class HermesBackend(Backend):
 
     async def _handle_event(self, s: HSession, params: dict) -> None:
         etype = params.get("type")
-        if isinstance(params.get("seq"), int):
-            s.last_seq = max(s.last_seq, params["seq"])
         payload = params.get("payload") or {}
         turn = s.turns[0] if s.turns else None
         if etype == "message.start" and turn is not None:

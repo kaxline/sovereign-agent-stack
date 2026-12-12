@@ -35,9 +35,7 @@ IMAGE_DRIVER = r'''
 import json
 import os
 import sys
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 home = "/tmp/hermes-home"
 orch_home = home + "/profiles/orchestrator"
@@ -56,66 +54,26 @@ turns = []  # (who, request body) for member turns only
 def reply_for(who, messages):
     last = messages[-1]
     if who == "ORCH" and last.get("role") == "user" and "save a note" in str(last.get("content")):
-        return {"role": "assistant", "content": None, "tool_calls": [
+        return {"content": None, "tool_calls": [
             {"id": "call_mem", "type": "function", "function": {"name": "memory", "arguments": json.dumps(
                 {"action": "add", "target": "memory", "content": "ORCH-SAVED-IN-ROOM"})}},
             {"id": "call_kb", "type": "function", "function": {"name": "kanban_list", "arguments": "{}"}}]}
-    return {"role": "assistant", "content": f"{who}-REPLY-{len(turns)}"}
+    return {"content": f"{who}-REPLY-{len(turns)}"}
 
 
-class Fake(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def do_GET(self):
-        self._json({"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
-
-    def _json(self, obj):
-        data = json.dumps(obj).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        messages = body.get("messages") or []
-        system = " ".join(str(m.get("content")) for m in messages if m.get("role") == "system")
-        who = "ORCH" if "ORCH-SOUL" in system else "HELPER" if "HELPER-SOUL" in system else "AUX"
-        if who != "AUX" and body.get("tools"):
-            turns.append((who, body))
-            message = reply_for(who, messages)
-        else:
-            message = {"role": "assistant", "content": "Spike title"}
-        finish = "tool_calls" if message.get("tool_calls") else "stop"
-        usage = {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
-        if not body.get("stream"):
-            self._json({"id": "c1", "object": "chat.completion", "created": 0, "model": "fake-model",
-                        "choices": [{"index": 0, "message": message, "finish_reason": finish}], "usage": usage})
-            return
-        delta = {"role": "assistant", "content": message.get("content")}
-        if message.get("tool_calls"):
-            delta["tool_calls"] = [dict(call, index=i) for i, call in enumerate(message["tool_calls"])]
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for chunk in ({"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                      {"choices": [{"index": 0, "delta": {}, "finish_reason": finish}], "usage": usage}):
-            chunk.update({"id": "c1", "object": "chat.completion.chunk", "model": "fake-model", "created": 0})
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+def pick_reply(body):
+    messages = body.get("messages") or []
+    system = " ".join(str(m.get("content")) for m in messages if m.get("role") == "system")
+    who = "ORCH" if "ORCH-SOUL" in system else "HELPER" if "HELPER-SOUL" in system else "AUX"
+    if who == "AUX" or not body.get("tools"):
+        return {"content": "Spike title"}
+    turns.append((who, body))
+    return reply_for(who, messages)
 
 
-srv = ThreadingHTTPServer(("127.0.0.1", PORT), Fake)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
+serve_fake_model(PORT, pick_reply)
 
-CONFIG = """model:
-  default: fake-model
-  provider: custom
-  base_url: http://127.0.0.1:%d/v1
-  api_key: local-llm
-platform_toolsets:
+CONFIG = """platform_toolsets:
   cli: [%s]
 """
 for path, soul, mem, toolsets in (
@@ -123,7 +81,7 @@ for path, soul, mem, toolsets in (
     (orch_home, "ORCH-SOUL", "ORCH-MEMORY-NOTE", "hermes-cli, kanban"),
 ):
     os.makedirs(path + "/memories", exist_ok=True)
-    open(path + "/config.yaml", "w").write(CONFIG % (PORT, toolsets))
+    open(path + "/config.yaml", "w").write(model_config(PORT, CONFIG % toolsets))
     open(path + "/SOUL.md", "w").write(f"You are {soul}.\n")
     open(path + "/memories/MEMORY.md", "w").write(mem)
 
@@ -266,7 +224,7 @@ os._exit(0)  # the room worker and fake model are daemon threads
 
 
 def main() -> None:
-    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + hermes_image.FAKE_MODEL_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

@@ -42,11 +42,6 @@ def _resolve_workspace(raw: str) -> Path | None:
     if workspace.rstrip("/") == HOME_WORKSPACE:
         return None
 
-    test_root = os.environ.get("TEST_WORKSPACE_ROOT", "").strip()
-    if test_root and workspace.startswith(HOME_WORKSPACE + "/"):
-        rel = workspace[len(HOME_WORKSPACE) + 1 :]
-        return Path(test_root).expanduser().resolve() / rel
-
     return Path(workspace).expanduser().resolve()
 
 

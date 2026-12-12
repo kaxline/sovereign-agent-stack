@@ -125,7 +125,7 @@ TOKENS = {"stack": "a" * 64, "credentials": "c" * 64}
 seen = []
 
 
-async def upstream(ws, path=""):
+async def upstream(ws):
     async for raw in ws:
         msg = json.loads(raw)
         seen.append(msg.get("method"))
@@ -149,13 +149,8 @@ async def status_of(url, **kwargs):
     try:
         async with websockets.connect(url, **kwargs):
             return 101
-    except websockets.InvalidStatusCode as exc:
-        return exc.status_code
-    except Exception as exc:  # the version's name for the same refusal
-        code = getattr(getattr(exc, "response", None), "status_code", None)
-        if code is None:
-            raise
-        return code
+    except websockets.InvalidStatus as exc:
+        return exc.response.status_code
 
 
 async def main():

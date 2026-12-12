@@ -14,7 +14,6 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
-AUTH_REQUIRED = -32000
 RESOURCE_NOT_FOUND = -32002
 REQUEST_CANCELLED = -32800
 
@@ -70,10 +69,3 @@ def param_str(value: object, what: str, default: str = "") -> str:
         raise AcpError(INVALID_PARAMS, f"{what} must be a string", "invalid_params")
     return value
 
-
-def reason_of(error: dict) -> str | None:
-    """The stack reason in an error object, or None."""
-    data = error.get("data")
-    if isinstance(data, dict) and isinstance(data.get(NS), dict):
-        return data[NS].get("reason")
-    return None

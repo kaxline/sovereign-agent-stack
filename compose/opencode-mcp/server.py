@@ -720,5 +720,5 @@ if __name__ == "__main__":
         transport,
         _coding_roots(),
     )
-    # fastmcp 2.x: run SSE server
+    # fastmcp 4.x: run the SSE server
     mcp.run(transport=transport, host=host, port=port)

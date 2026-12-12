@@ -6,8 +6,7 @@ cookie, ``POST /api/auth/ws-ticket`` for a single-use 30 s ticket, then
 then sends ``client.capabilities {server_requests: true}`` (without it Hermes
 withdraws every approval at once). A fresh ticket is minted for every
 connection. On a drop the owner is told (``on_down``) and the client
-reconnects with backoff up to 30 s, telling the owner again when it is back
-(``on_up``).
+reconnects with backoff up to 30 s.
 
 Frames: events arrive as ``{"method": "event", "params": {type, session_id,
 seq?, payload?}}``; server requests as ``{"id": "srq-…", "method": …}``,
@@ -75,18 +74,13 @@ class Upstream:
         on_event: EventHandler,
         on_request: RequestHandler,
         on_down: StateHandler,
-        on_up: StateHandler,
-        provider: str = "basic",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.user = user
         self.password = password
-        self.provider = provider
         self.on_event = on_event
         self.on_request = on_request
         self.on_down = on_down
-        self.on_up = on_up
-        self.replay_epoch: str | None = None
         self.connected = asyncio.Event()
         self._http: aiohttp.ClientSession | None = None
         self._ws: aiohttp.ClientWebSocketResponse | None = None
@@ -129,7 +123,7 @@ class Upstream:
         assert self._http is not None
         async with self._http.post(
             f"{self.base_url}/auth/password-login",
-            json={"provider": self.provider, "username": self.user, "password": self.password, "next": ""},
+            json={"provider": "basic", "username": self.user, "password": self.password, "next": ""},
         ) as r:
             if r.status != 200:
                 raise UpstreamDown(f"dashboard login answered {r.status}")
@@ -157,7 +151,6 @@ class Upstream:
             # The canonical wire; this client speaks legacy (spike 0.6).
             raise UpstreamDown("upstream serves hermes-gateway-v1 (session_authority); this client speaks the "
                                "legacy wire: set dashboard.sessions: legacy in the default profile's config.yaml")
-        self.replay_epoch = payload.get("replay_epoch")
 
     async def _run(self) -> None:
         delay = 0.5
@@ -177,10 +170,6 @@ class Upstream:
                 await self._call_raw("client.capabilities", {"server_requests": True}, timeout=READY_TIMEOUT_S)
                 self.connected.set()
                 log.info("upstream connected")
-                try:
-                    await self.on_up()
-                except Exception:
-                    log.exception("on_up failed")
                 pinger = asyncio.create_task(self._ping())
                 try:
                     await reader

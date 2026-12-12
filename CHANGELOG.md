@@ -33,6 +33,11 @@ the stack under another app.
   created container. Hermes v1.0.0's setup no longer chowns `/opt/data`
   there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
   boot on a new `hermes` container again; move to v1.0.0.
+- `LIGHTRAG_BASE_IMAGE` no longer sets the LightRAG image. It was the
+  v0.2.0 name for `LIGHTRAG_IMAGE`; rename it in `.env` if yours still has it.
+- `scripts/corpus.sh ingest` needs LightRAG v1.5 or later. Against a server
+  without `/documents/scan/status` it now stops with an error naming the
+  version, where it used to wait on the track alone. The stack pins v1.5.8.
 
 ### Fixed
 

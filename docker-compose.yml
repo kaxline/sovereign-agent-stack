@@ -163,9 +163,8 @@ services:
   lightrag:
     profiles: ["rag"]
     container_name: ${CONTAINER_PREFIX:-}lightrag
-    # Published image, unpatched. LIGHTRAG_BASE_IMAGE is the old name, kept so
-    # an existing .env still pins the same tag.
-    image: ${LIGHTRAG_IMAGE:-${LIGHTRAG_BASE_IMAGE:-ghcr.io/hkuds/lightrag:v1.5.8}}
+    # Published image, unpatched.
+    image: ${LIGHTRAG_IMAGE:-ghcr.io/hkuds/lightrag:v1.5.8}
     ports:
       - "127.0.0.1:${PORT:-9621}:9621"
     # Allowlist of what LightRAG reads. Optional storage backends stay unset
@@ -1339,9 +1338,6 @@ services:
       - MCP_HOST=0.0.0.0
       - MCP_PORT=8000
       - TASK_DEFAULT_TIMEOUT_SEC=${OPENCODE_MCP_TASK_TIMEOUT:-600}
-    volumes:
-      # Host coding root so completion checks can read greet.py after edits.
-      - ${OPENCODE_WORKSPACE_HOST}:${OPENCODE_WORKSPACE_HOST}:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
