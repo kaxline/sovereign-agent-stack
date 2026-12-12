@@ -170,6 +170,19 @@ done
   [[ "$failed" -eq 0 ]]
 ) || failed=1
 
+# --- 06-buzz-localhost-proxy.sh: loopback is the URL's host ---------------
+
+proxy_sh="${ROOT}/compose/hermes/06-buzz-localhost-proxy.sh"
+for url in ws://localhost.example.com:3000 wss://relay.example.com/localhost ws://127.0.0.1.example.com; do
+  out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL="$url" bash "$proxy_sh" 2>&1 || true)"
+  check "proxy skips ${url}" "$(grep -c 'is not loopback' <<< "$out")" 1
+done
+for url in ws://localhost:3000 ws://LOCALHOST:4100/path ws://127.0.0.1; do
+  out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL="$url" bash "$proxy_sh" 2>&1 || true)"
+  check "proxy treats ${url} as loopback" "$(grep -c 'is not loopback' <<< "$out")" 0
+done
+check "proxy has no upstream probe" "$(grep -c 'create_connection' "$proxy_sh" "${ROOT}/compose/hermes/buzz-localhost-proxy.py" | awk -F: '{ s += $2 } END { print s }')" 1
+
 # --- agent-attach-buzz.sh: failed ACL add or channel join return 1 ---------
 # The caller turns a 1 into the "NOT ready" summary instead of "ready".
 
