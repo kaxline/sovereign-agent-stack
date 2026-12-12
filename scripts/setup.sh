@@ -512,8 +512,8 @@ elif [[ -z "$(env_get_file .env COMPOSE_PROFILES)" ]]; then
   upsert_env .env COMPOSE_PROFILES core
   log "Set COMPOSE_PROFILES=core"
 else
-  # Ensure core is present, replacing the pre-core hermes and hermes-webui names.
-  current="$(env_get_file .env COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e hermes -e hermes-webui | sed '/^$/d' | paste -sd, - || true)"
+  # Ensure core is present, replacing the pre-core hermes name.
+  current="$(env_get_file .env COMPOSE_PROFILES | tr ',' '\n' | grep -vx hermes | sed '/^$/d' | paste -sd, - || true)"
   if [[ -z "$current" ]]; then
     current=core
   elif [[ ",${current}," != *",core,"* ]]; then

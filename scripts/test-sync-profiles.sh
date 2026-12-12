@@ -131,10 +131,10 @@ printf 'COMPOSE_PROFILES=signal,core,legacy-overlay,custom\nOPENCODE_MCP_ENABLED
 sync
 expect "unflagged profiles kept in order" COMPOSE_PROFILES signal,core,legacy-overlay,custom,coding
 
-# Legacy hermes-webui name and spaces are cleaned.
-printf 'COMPOSE_PROFILES=core, hermes-webui\n' > "${tmp}/.env"
+# Spaces and empty items are cleaned.
+printf 'COMPOSE_PROFILES=core, ,\n' > "${tmp}/.env"
 sync
-expect "legacy name and spaces cleaned" COMPOSE_PROFILES core
+expect "spaces and empty items cleaned" COMPOSE_PROFILES core
 
 # A second run over a synced .env changes nothing.
 printf "COMPOSE_PROFILES=core\nLIGHTRAG_MCP_ENABLED=1\nSEARCH_GATE_ENABLED=1\n%b" "$keys" > "${tmp}/.env"
@@ -215,5 +215,31 @@ else
   fail=1
 fi
 rm -rf "${tmp}/addons/dup"
+
+# An unknown argument exits 2 with the usage and leaves .env alone; --help
+# prints the usage and exits 0.
+printf 'COMPOSE_PROFILES=core\nLIGHTRAG_MCP_ENABLED=1\n%b' "$keys" > "${tmp}/.env"
+cp "${tmp}/.env" "${tmp}/.env.before"
+rc=0
+"${tmp}/scripts/sync-profiles.sh" --tabel > "${tmp}/out" 2>&1 || rc=$?
+if [[ "$rc" == 2 ]] && cmp -s "${tmp}/.env" "${tmp}/.env.before" &&
+  grep -q -- "--addon-table" "${tmp}/out"; then
+  echo "ok: unknown argument is refused"
+else
+  echo "FAIL: unknown argument is refused (exit ${rc})"
+  cat "${tmp}/out"
+  fail=1
+fi
+rc=0
+"${tmp}/scripts/sync-profiles.sh" --list extra > "${tmp}/out" 2>&1 || rc=$?
+[[ "$rc" == 2 ]] && echo "ok: extra argument is refused" || { echo "FAIL: extra argument is refused (exit ${rc})"; fail=1; }
+if "${tmp}/scripts/sync-profiles.sh" --help > "${tmp}/out" 2>&1 && grep -q -- "--list" "${tmp}/out" &&
+  cmp -s "${tmp}/.env" "${tmp}/.env.before"; then
+  echo "ok: --help prints usage"
+else
+  echo "FAIL: --help prints usage"
+  cat "${tmp}/out"
+  fail=1
+fi
 
 exit "$fail"

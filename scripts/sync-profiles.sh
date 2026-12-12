@@ -7,6 +7,7 @@
 #   scripts/sync-profiles.sh --list   print each service's flag and state
 #   scripts/sync-profiles.sh --table  print the flag, profile and seed table
 #   scripts/sync-profiles.sh --addon-table  print only the add-on rows of that table
+#   scripts/sync-profiles.sh --help   print this text
 #
 # A flag set to 1 adds its profile. A flag set to 0 removes the profile only if
 # this script added or adopted it, which it records in COMPOSE_PROFILES_MANAGED.
@@ -25,6 +26,19 @@ source "${ROOT}/scripts/lib/env.sh"
 log() { printf '==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+# One mode per run. Anything else stops here, before the sync rewrites .env.
+mode=sync
+case "$#:${1:-}" in
+  0:) ;;
+  1:--list | 1:--table | 1:--addon-table) mode="$1" ;;
+  1:-h | 1:--help) script_help "${BASH_SOURCE[0]}"; exit 0 ;;
+  *)
+    printf 'error: unknown arguments: %s\n\n' "$*" >&2
+    script_help "${BASH_SOURCE[0]}" >&2
+    exit 2
+    ;;
+esac
 
 # flag profile seed
 # seed=1: the flag is newer than its profile. When the flag is missing from
@@ -114,12 +128,12 @@ SERVICES="$(printf '%s\n%s\n' "$SERVICES_CORE" "$ADDON_ROWS" | sed '/^$/d')"
 dup="$(printf '%s\n' "$SERVICES" | cut -d' ' -f1 | sort | uniq -d | paste -sd, - || true)"
 [[ -z "$dup" ]] || die "flag listed twice (SERVICES_CORE and an add-on manifest?): ${dup}"
 
-if [[ "${1:-}" == "--table" ]]; then
+if [[ "$mode" == "--table" ]]; then
   printf '%s\n' "$SERVICES"
   exit 0
 fi
 
-if [[ "${1:-}" == "--addon-table" ]]; then
+if [[ "$mode" == "--addon-table" ]]; then
   printf '%s\n' "$ADDON_ROWS"
   exit 0
 fi
@@ -141,8 +155,8 @@ csv_remove() {
   printf '%s' "$1" | tr ',' '\n' | grep -vx -- "$2" | sed '/^$/d' | paste -sd, - || true
 }
 csv_clean() {
-  # Strip spaces and empty items, and the pre-core hermes-webui name.
-  printf '%s' "$1" | tr -d ' ' | tr ',' '\n' | grep -vx 'hermes-webui' | sed '/^$/d' | paste -sd, - || true
+  # Strip spaces and empty items.
+  printf '%s' "$1" | tr -d ' ' | tr ',' '\n' | sed '/^$/d' | paste -sd, - || true
 }
 
 [[ -f .env ]] || die ".env missing — run ./scripts/setup.sh first"
@@ -175,7 +189,7 @@ env_set() {
   printf -v "envv_$1" '%s' "$2"
 }
 
-if [[ "${1:-}" == "--list" ]]; then
+if [[ "$mode" == "--list" ]]; then
   env_value COMPOSE_PROFILES core
   profiles="$(csv_clean "$value")"
   printf '%-22s %-14s %s\n' FLAG PROFILE STATE

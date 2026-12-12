@@ -39,8 +39,15 @@ the stack under another app.
   keeps. With those set to other models before, `ollama-pull` fetched them
   while Hermes and LightRAG asked for `qwen2.5:7b-instruct` and
   `nomic-embed-text`.
+- `scripts/sync-profiles.sh` exits 2 with its usage on an unknown or extra
+  argument. A typo such as `--tabel` used to run the full sync, which
+  rewrites `COMPOSE_PROFILES` and flag lines in `.env`. `--help` prints the
+  usage.
 ### Changed
 
+- `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from
+  `COMPOSE_PROFILES`. That was the profile's name before `core`; no compose
+  profile has it now, so a value left in `.env` selects nothing.
 - `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets
   n8n's `SEARXNG_URL` to `http://searxng:8080` as a fixed value. A line
   left in an existing `.env` does nothing; to point the stack's searches
