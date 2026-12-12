@@ -59,6 +59,10 @@ the stack under another app.
   their usage. detector.sh's left out `check` and printed a blank line;
   ssh-listener.sh's left out `setup`. Both, and `addon.sh`, now take the
   usage from the header's command lines rather than a fixed line range.
+- `scripts/tool-eval.sh run` and `score` decide which cases a gate lets run
+  the same way: `core` always, any other gate when that profile is in
+  `COMPOSE_PROFILES`. `run` used to know only `rag`, `coding` and
+  `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from

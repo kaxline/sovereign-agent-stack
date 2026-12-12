@@ -34,6 +34,14 @@ def session_outcome(
     return "api_only" if has_last_run else "no_trace"
 
 
+def gate_ok(gate: Any, profiles: Iterable[str]) -> bool:
+    """Whether a case with GATE runs under COMPOSE_PROFILES PROFILES: core (or no
+    gate) always, any other gate when that profile is on. tool-eval.sh's run and
+    score both ask this."""
+    gate = str(gate or "").strip() or "core"
+    return gate == "core" or gate in {str(p).strip() for p in profiles}
+
+
 def load_cases(path: str | Path) -> dict:
     text = Path(path).read_text(encoding="utf-8")
     try:

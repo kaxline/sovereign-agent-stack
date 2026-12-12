@@ -82,28 +82,6 @@ profiles_csv() {
   echo "${val:-core}"
 }
 
-has_profile() {
-  local want="$1"
-  local p
-  IFS=',' read -r -a arr <<< "$(profiles_csv)"
-  for p in "${arr[@]}"; do
-    p="$(echo "$p" | tr -d '[:space:]')"
-    [[ "$p" == "$want" ]] && return 0
-  done
-  return 1
-}
-
-gate_ok() {
-  local gate="$1"
-  case "$gate" in
-    core|"") return 0 ;;
-    rag) has_profile rag ;;
-    coding) has_profile coding ;;
-    bitwarden) has_profile bitwarden ;;
-    *) return 1 ;;
-  esac
-}
-
 cmd_reset() {
   ensure_eval_dir
   : >"$TRACES"
@@ -124,20 +102,24 @@ for c in data.get("cases") or []:
 PY
 }
 
+# select_cases CASE|all: "id<TAB>gate<TAB>1|0" per case, 1 when its gate is on
+# in COMPOSE_PROFILES (tool_eval_cases.gate_ok, as score decides it).
 select_cases() {
   local want="${1:-all}"
-  python3 - "$CASES_LOADER" "$CASES_FILE" "$want" <<'PY'
+  python3 - "$CASES_LOADER" "$CASES_FILE" "$want" "$(profiles_csv)" <<'PY'
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]).parent))
-from tool_eval_cases import load_cases
+from tool_eval_cases import gate_ok, load_cases
 data = load_cases(sys.argv[2])
 want = sys.argv[3]
+profiles = sys.argv[4].split(",")
 for c in data.get("cases") or []:
     cid = c.get("id") or ""
     if want != "all" and cid != want:
         continue
-    print(f"{cid}\t{c.get('gate', 'core')}")
+    gate = c.get("gate") or "core"
+    print(f"{cid}\t{gate}\t{1 if gate_ok(gate, profiles) else 0}")
 PY
 }
 
@@ -232,9 +214,12 @@ PY
   http_code="$(printf '%s' "$result" | tail -n1)"
   body="$(printf '%s' "$result" | sed '$d')"
 
-  python3 - "$LAST_RUN" "$cid" "$http_code" "$body" "$elapsed" <<'PY'
+  python3 - "$LAST_RUN" "$cid" "$http_code" "$body" "$elapsed" "${ROOT}/compose/hermes" <<'PY'
 import json, sys
 from pathlib import Path
+
+sys.path.insert(0, sys.argv[6])
+from tool_eval_trace import qualified_name  # the WebUI tracer's <tool>.<action> naming
 
 path = Path(sys.argv[1])
 cid, code, body = sys.argv[2], sys.argv[3], sys.argv[4]
@@ -269,15 +254,8 @@ if isinstance(data, dict):
         for tc in msg.get("tool_calls") or []:
             fn = (tc.get("function") or {}) if isinstance(tc, dict) else {}
             name = fn.get("name") or tc.get("name")
-            if name == "browser_vault":  # same <tool>.<action> naming as tool_eval_trace.py
-                try:
-                    args = json.loads(fn.get("arguments") or "{}")
-                except Exception:
-                    args = {}
-                action = str(args.get("action") or "").strip() if isinstance(args, dict) else ""
-                name = f"{name}.{action}" if action else name
             if name:
-                tools.append(name)
+                tools.append(qualified_name(name, fn.get("arguments")))
 
 entry = {
     "id": cid,
@@ -300,11 +278,11 @@ cmd_run() {
   need_cases
   ensure_eval_dir
   local want="${1:-all}"
-  local cid gate
+  local cid gate on
   local ran=0
-  while IFS=$'\t' read -r cid gate; do
+  while IFS=$'\t' read -r cid gate on; do
     [[ -z "$cid" ]] && continue
-    if ! gate_ok "$gate"; then
+    if [[ "$on" != 1 ]]; then
       echo "=== skip ${cid} (gate=${gate} not in COMPOSE_PROFILES) ==="
       continue
     fi
@@ -338,7 +316,7 @@ import json, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(sys.argv[1]).parent))
-from tool_eval_cases import load_cases, session_outcome
+from tool_eval_cases import gate_ok, load_cases, session_outcome
 
 cases_loader, cases_path, traces_path, last_path, profiles = sys.argv[1:6]
 profile_set = {p.strip() for p in profiles.split(",") if p.strip()}
@@ -451,19 +429,13 @@ def out_of_order(names, target: str, after) -> bool:
             return not any(name_matches(names[:i], a) for a in after)
     return False
 
-def gate_ok(gate: str) -> bool:
-    gate = gate or "core"
-    if gate == "core":
-        return True
-    return gate in profile_set
-
 print(f"{'ID':<18} {'RESULT':<8} {'OUTCOME':<24} TOOLS")
 print("-" * 80)
 passed = failed = skipped = 0
 for c in cases:
     cid = c.get("id") or "?"
     gate = c.get("gate") or "core"
-    if not gate_ok(gate):
+    if not gate_ok(gate, profile_set):
         print(f"{cid:<18} {'SKIP':<8} {'gate='+gate:<24} -")
         skipped += 1
         continue

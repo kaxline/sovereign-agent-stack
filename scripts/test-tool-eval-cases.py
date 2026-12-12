@@ -95,4 +95,11 @@ for case in real.get("cases") or []:
             checks.expect(isinstance(case[key], str) and case[key], f"{cid}: {key} {case[key]!r}")
 checks.expect(len(ids) >= 1 and len(ids) == len(set(ids)), f"case ids: {ids}")
 
+# One gate rule for tool-eval.sh's run and score: core always, any other gate
+# when its profile is on, whatever the name.
+profiles = ["core", "rag", " newgate "]
+checks.expect(tc.gate_ok("core", []) and tc.gate_ok(None, []) and tc.gate_ok("", []), "core gate always runs")
+checks.expect(tc.gate_ok("rag", profiles) and not tc.gate_ok("coding", profiles), "a profile gate follows the profile")
+checks.expect(tc.gate_ok("newgate", profiles), "a gate the shell once didn't know runs when its profile is on")
+
 checks.finish("tool_eval_cases: ok")
