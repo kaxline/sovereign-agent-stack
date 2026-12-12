@@ -36,7 +36,6 @@ from atomic_write import write_atomic
 
 SLUG_RE = am.SLUG_RE
 SETTING_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
-SHORT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
 
 
 class InputError(ValueError):
@@ -62,7 +61,7 @@ def addon_dir(data_root: Path, manifest: dict) -> Path:
         sid = am.short_id(manifest["id"])
     except Exception:  # noqa: BLE001
         raise InputError("the manifest id has no usable short id", "id") from None
-    if not (isinstance(sid, str) and SHORT_RE.match(sid)):
+    if not (isinstance(sid, str) and am.SHORT_ID_RE.match(sid)):
         raise InputError("the manifest id has no usable short id", "id")
     base = (Path(data_root) / "addons").resolve()
     target = (base / sid).resolve()

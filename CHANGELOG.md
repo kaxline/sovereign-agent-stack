@@ -26,6 +26,10 @@ the stack under another app.
   rebuilt it.
 - `make clean` prompts on Linux. Its confirmation used `read -p`, which
   dash (Debian and Ubuntu's `/bin/sh`) rejects, so it aborted every time.
+- `scripts/addon-dirs.sh` creates the directories of an add-on whose short
+  id starts with a digit (`x.1foo`), which the manifest validator and the
+  instance store already accept. It skipped them before, so a compose
+  bind source under that add-on's directory was missing.
 ### Changed
 
 - `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets

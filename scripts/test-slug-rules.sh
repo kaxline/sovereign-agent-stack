@@ -109,7 +109,7 @@ echo "ok: Python copies"
 #
 # Known disagreements, as short ids, that this test reports without failing.
 # The list must only shrink.
-addon_dirs_expected_fail=(1foo 9 0-x)
+addon_dirs_expected_fail=()
 
 mkdir -p "${tmp}/addons" "${tmp}/root"
 i=0

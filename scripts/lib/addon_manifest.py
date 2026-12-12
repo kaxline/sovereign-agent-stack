@@ -106,8 +106,8 @@ its sync script when the flags change (_validate_gateway()).
 
 Other modules call share_auth_secrets() (the auth secret map of an
 mcp.instances entry), key_problem() (why a key file can't be used),
-value_fits_type() (whether a value fits a setting type), and, for the instance
-store, SLUG_RE, store_slugs() (the slugs and bad file names under instances/)
+value_fits_type() (whether a value fits a setting type), SHORT_ID_RE (an
+add-on's short id), and, for the instance store, SLUG_RE, store_slugs() (the slugs and bad file names under instances/)
 and read_instance() (one instances/<slug>.json, None when unreadable).
 
 Policy follows docs/private/addon-manifest-spec.md (draft). Only built-in
@@ -169,7 +169,13 @@ STORE_FIELDS = {"dataLeaves"}
 REQUIRED = ("manifestVersion", "id", "version", "title", "tagline", "description",
             "publisher", "minStackVersion", "services", "permissions")
 
-ID_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
+# An add-on id: a lowercase name, then dot-separated parts. The last part is
+# the short id (short_id()), which names the add-on's directory; addon_store,
+# addon_cli and scripts/addon-dirs.sh check it with SHORT_ID_RE's rule, and
+# scripts/test-slug-rules.sh holds the copies to one list.
+ID_PART = r"[a-z0-9][a-z0-9-]*"
+ID_RE = re.compile(rf"^[a-z][a-z0-9-]*(\.{ID_PART})+$")
+SHORT_ID_RE = re.compile(rf"^{ID_PART}\Z")
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 VAULT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
