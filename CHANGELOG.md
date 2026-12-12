@@ -24,6 +24,10 @@ the stack under another app.
   lists `client-gateway`. The gateway is built from the agent image, and
   before this it kept running on the previous Hermes until something else
   rebuilt it.
+- The hermes bootstrap adds the `messages` webhook route for every spelling
+  of `MESSAGES_MCP_ENABLED` that turns the add-on on: `on`, mixed case such as
+  `True`, and values with spaces at either end now count, as they already
+  did for the MCP registration. `1`, `true` and `yes` behave as before.
 - `make clean` prompts on Linux. Its confirmation used `read -p`, which
   dash (Debian and Ubuntu's `/bin/sh`) rejects, so it aborted every time.
 ### Changed

@@ -127,14 +127,29 @@ case "$title_case" in *'1|true|yes|on) TITLE_ENABLED=true'*) ;; *) fail "bootstr
 # shellcheck disable=SC2016 # literal text in the bootstrap
 grep -q '_title="${_title#' "${ROOT}/compose/hermes/bootstrap-api-profile.sh" || fail "bootstrap auto-title: value not trimmed"
 
-# No inline copies of the rule left in doctor, the upgrade hooks or the
-# add-on scripts.
-# agent-create.sh is left out: its WITH=buzz|1|true|yes is an argument, not a
-# .env flag.
-for s in scripts/doctor.sh scripts/lib/doctor-*.sh upgrades/lib.sh scripts/crm.sh scripts/budget.sh scripts/vault.sh \
-  scripts/sync-buzz-profile.sh scripts/sync-signal-profile.sh scripts/mail-triage-cron.sh scripts/messages-triage-cron.sh; do
-  if grep -E -q '1 ?\| ?true ?\| ?(TRUE|yes)' "${ROOT}/${s}"; then fail "${s} spells truthiness inline; use env_true"; fi
-done
+# No inline copies of the rule in any tracked shell file or the Makefile.
+# The allowed lines are the rule itself (env_truthy), the hermes-container
+# copies checked against it above, and agent-create.sh's WITH=, an argument
+# rather than a .env flag. Each entry is path, a tab, then the line trimmed.
+flag_allowed="$(printf '%s\t%s\n' \
+  scripts/lib/env.sh '1 | true | yes | on) return 0 ;;' \
+  compose/hermes/bootstrap-api-profile.sh '1|true|yes|on) return 0 ;;' \
+  compose/hermes/bootstrap-api-profile.sh '1|true|yes|on) TITLE_ENABLED=true ;;' \
+  compose/hermes/06-buzz-localhost-proxy.sh '1|true|yes|on) ;;' \
+  scripts/agent-create.sh 'buzz|1|true|yes) attach_buzz=1 ;;')"
+flag_hits="$(cd "$ROOT" && git grep -nE '1 ?\| ?true ?\| ?(TRUE|yes)' -- '*.sh' Makefile ':!scripts/test-*' || true)"
+while IFS= read -r hit; do
+  [ -n "$hit" ] || continue
+  path="${hit%%:*}"
+  text="${hit#*:}"; lineno="${text%%:*}"; text="${text#*:}"
+  text="${text#"${text%%[![:space:]]*}"}"
+  text="${text%"${text##*[![:space:]]}"}"
+  if ! printf '%s\n' "$flag_allowed" | grep -qxF "$(printf '%s\t%s' "$path" "$text")"; then
+    fail "${path}:${lineno}: spells truthiness inline (${text}); use env_true from scripts/lib/env.sh, or is_true in the hermes bootstrap"
+  fi
+done <<EOF
+${flag_hits}
+EOF
 
 # --- lib/env.sh: has_compose_profile --------------------------------------------
 # Whitespace around entries doesn't hide them; a prefix doesn't match.
