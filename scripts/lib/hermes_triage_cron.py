@@ -2,9 +2,7 @@
 
 Run by scripts/lib/triage-cron.sh (for mail-triage-cron.sh and
 messages-triage-cron.sh) as the hermes user with the venv Python, with one
-JSON argument naming the job and its tool list. A request without them gets
-mail-triage with the mail tools. Uses Hermes's own
-cronjob tool so the job record is exactly what Hermes would write, then reads
+JSON argument naming the job and its tool list. Uses Hermes's own cronjob tool so the job record is exactly what Hermes would write, then reads
 it back and fails if the tool allowlist didn't stick. Prints job settings,
 never prompts of other jobs. See docs/email.md and docs/messages.md.
 
@@ -21,9 +19,6 @@ import sys
 from cron.jobs import get_job
 from hermes_constants import get_hermes_home
 from tools.cronjob_tools import cronjob
-
-NAME = "mail-triage"
-TOOLSETS = ["mail"]
 
 
 # stdout is hashed and shown to the model as the monitor output, so it is the
@@ -64,7 +59,7 @@ def job_id(job: dict) -> str:
     return job.get("job_id") or job.get("id")
 
 
-def mine(name: str = NAME) -> list:
+def mine(name: str) -> list:
     listed = call(action="list", include_disabled=True)
     if not listed.get("success", True):
         raise SystemExit(f"listing cron jobs failed: {listed.get('error')}")
@@ -78,7 +73,7 @@ def summary(job: dict) -> dict:
 
 def main() -> int:
     req = json.loads(sys.argv[1])
-    name, toolsets = req.get("name", NAME), req.get("toolsets", TOOLSETS)
+    name, toolsets = req["name"], req["toolsets"]
     existing = mine(name)
     if req["action"] == "show":
         print(json.dumps([summary(get_job(job_id(j)) or {}) for j in existing], indent=2))
