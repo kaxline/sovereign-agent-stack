@@ -74,7 +74,6 @@ class Connection:
         self.hub = hub
         self.validator = validator
         self.version = version
-        self.client_capabilities: dict = {}
         self._send_lock = asyncio.Lock()
         self._ids = itertools.count(1)
         self._outgoing: dict[int, asyncio.Future] = {}
@@ -269,7 +268,6 @@ class Connection:
 
 
 async def _initialize(conn: Connection, params: dict) -> dict:
-    conn.client_capabilities = params.get("clientCapabilities") or {}
     ident = conn.identity
     return {
         "protocolVersion": PROTOCOL_VERSION,

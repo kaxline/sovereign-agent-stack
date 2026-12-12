@@ -30,7 +30,7 @@ TABLE: dict[tuple[str, int], tuple[int, str]] = {
 }
 
 
-def to_acp(method: str, code: int, message: str = "") -> AcpError:
+def to_acp(method: str, code: int) -> AcpError:
     hit = TABLE.get((method, code)) or TABLE.get(("*", code))
     if hit is None:
         return AcpError(INTERNAL_ERROR, "runtime error", "runtime_error", runtime_code=code)
