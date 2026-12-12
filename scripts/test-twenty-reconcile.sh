@@ -1,8 +1,7 @@
 #!/bin/sh
 # register_addon_instance_servers end to end for Twenty: writes crm-<slug>
 # with a Bearer header that references CRM_<SLUG>_KEY, and its reconcile drops
-# a gone workspace's entry, key and pins, removes the pre-0.3.13
-# TWENTY_<SLUG>_KEY lines, and leaves everything else alone. Uses the real
+# a gone workspace's entry, key and pins, and leaves everything else alone. Uses the real
 # addons/twenty/addon.json and a synthetic store. Runs in the pinned Hermes
 # image, which has the YAML module the writers need. Skips when Docker or the
 # image is missing, unless --image or HERMES_IMAGE_REQUIRED=1 is given.
@@ -49,7 +48,7 @@ mcp_servers:
   crm-main:
     url: http://twenty-server:3000/mcp
     headers:
-      Authorization: Bearer ${TWENTY_MAIN_KEY}
+      Authorization: Bearer stale-header
   crm-old:
     url: https://old.example.com/mcp
   calendar-work:
@@ -66,7 +65,7 @@ tools:
       - mcp__crm-old__learn_tools
       - mcp__calendar_work__caldav_get_events
 EOF2
-  printf 'TWENTY_MAIN_KEY=a\nTWENTY_OLD_KEY=b\nCRM_OLD_KEY=c\nTWENTY_GONE_KEY=e\nOTHER=1\n' > "${tmp}/.env"
+  printf 'CRM_OLD_KEY=c\nOTHER=1\n' > "${tmp}/.env"
   chmod -R a+rwX "$tmp"
 }
 
@@ -92,7 +91,7 @@ grep -q '^  crm-old:' "${tmp}/config.yaml" && fail "crm-old entry dropped"
 grep -q '^  crm-main:' "${tmp}/config.yaml" || fail "crm-main entry kept"
 # shellcheck disable=SC2016 # the literal reference
 grep -qF 'Authorization: Bearer ${CRM_MAIN_KEY}' "${tmp}/config.yaml" || fail "crm-main's header references CRM_MAIN_KEY"
-grep -q 'TWENTY_MAIN_KEY' "${tmp}/config.yaml" && fail "the old header reference is replaced"
+grep -q 'stale-header' "${tmp}/config.yaml" && fail "the old header is replaced"
 grep -q '^  calendar-work:' "${tmp}/config.yaml" || fail "a client's entry is never touched"
 grep -q '^  my-crm:' "${tmp}/config.yaml" || fail "a client's entry at the same URL stays"
 grep -q 'mcp__crm_old__\|mcp__crm-old__' "${tmp}/config.yaml" && fail "crm-old's pins dropped"
@@ -101,9 +100,6 @@ grep -q -- '- get_tool_catalog' "${tmp}/config.yaml" || fail "bare pins kept whi
 grep -q 'mcp__calendar_work__caldav_get_events' "${tmp}/config.yaml" || fail "other pins kept"
 grep -q '^CRM_MAIN_KEY=rw-fake-main$' "${tmp}/.env" || fail "CRM_MAIN_KEY holds the read/write key"
 grep -q '^CRM_OLD_KEY=' "${tmp}/.env" && fail "CRM_OLD_KEY removed"
-grep -q '^TWENTY_MAIN_KEY=' "${tmp}/.env" && fail "legacy TWENTY_MAIN_KEY removed"
-grep -q '^TWENTY_OLD_KEY=' "${tmp}/.env" && fail "legacy TWENTY_OLD_KEY removed"
-grep -q '^TWENTY_GONE_KEY=e$' "${tmp}/.env" || fail "a legacy key with no crm-* entry is left alone"
 grep -q '^OTHER=1$' "${tmp}/.env" || fail "other keys kept"
 no_key_leaks "enabled"
 
@@ -143,7 +139,7 @@ grep -q 'mcp__crm' "${tmp}/config.yaml" && fail "disabled: no crm pin remains"
 grep -q -- '- get_tool_catalog' "${tmp}/config.yaml" && fail "disabled: bare Twenty pins dropped"
 grep -q -- '- session_search' "${tmp}/config.yaml" || fail "disabled: other pins kept"
 grep -q '^  my-crm:' "${tmp}/config.yaml" || fail "disabled: a client's entry stays"
-grep -q '^CRM_\|^TWENTY_MAIN_KEY\|^TWENTY_OLD_KEY' "${tmp}/.env" && fail "disabled: no workspace key remains"
+grep -q '^CRM_' "${tmp}/.env" && fail "disabled: no workspace key remains"
 grep -q '^OTHER=1$' "${tmp}/.env" || fail "disabled: other keys kept"
 no_key_leaks "disabled"
 

@@ -121,7 +121,6 @@ The Hermes bootstraps read the workspaces from the add-on's instance store
 (`data/addons/twenty/instances/<slug>.json` and `secrets/<slug>.key_ro|key_rw`,
 mounted read-only) and write each key into that profile's `.env` under
 `data/hermes/` as `CRM_<SLUG>_KEY` (`crm-sales-eu` uses `CRM_SALES_EU_KEY`).
-Keys stored by earlier versions as `TWENTY_<SLUG>_KEY` are removed.
 `config.yaml` holds only the reference:
 
 ```yaml

@@ -17,6 +17,11 @@ the stack under another app.
   created container. Hermes v1.0.0's setup no longer chowns `/opt/data`
   there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
   boot on a new `hermes` container again; move to v1.0.0.
+- The hermes bootstrap no longer removes `TWENTY_<SLUG>_KEY` lines from the
+  Hermes profile `.env` files. Releases before 0.3.13 stored Twenty keys under
+  that name; 0.3.13 and later use `CRM_<SLUG>_KEY`. An install upgrading
+  from before 0.3.13 keeps the old lines, which nothing reads; delete them by
+  hand.
 
 ### Fixed
 

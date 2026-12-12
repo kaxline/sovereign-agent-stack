@@ -1301,9 +1301,6 @@ PY
 # entries under the prefixes are ours; entries a client added under another
 # name stay, even at the same URL.
 #
-# Twenty only: before 0.3.13 a workspace's key was TWENTY_<SLUG>_KEY; that
-# line is removed for every crm-* entry in the config, kept or dropped.
-#
 # Usage: reconcile_addon_instance_servers <profile> [<prefix>=<pin,pin...>]... [<name>]...
 reconcile_addon_instance_servers() {
   _rais_profile="$1"
@@ -1391,8 +1388,6 @@ for key in removed:
     print("REMOVED " + key)
 if "todos" in replaced:
     print("LEGACY TODOS_KEY")
-for key in ours:
-    print("SEEN " + key)
 PY
 )"
   [ -n "$_out" ] || return 0
@@ -1412,16 +1407,6 @@ PY
         done
         ;;
       LEGACY\ *) remove_env_key "$_rais_env" "${_rais_line#LEGACY }" ;;
-      SEEN\ crm-*)
-        # Twenty only, for the 0.3.13 upgrade: a crm-* entry still in the
-        # config may have its key under the old name. A legacy key whose
-        # entry was already gone stays; there is no wider sweep.
-        _rais_legacy="TWENTY_$(printf '%s' "${_rais_line#SEEN crm-}" | tr '[:lower:]-' '[:upper:]_')_KEY"
-        if grep -q "^${_rais_legacy}=" "$_rais_env" 2>/dev/null; then
-          remove_env_key "$_rais_env" "$_rais_legacy"
-        fi
-        ;;
-      SEEN\ *) ;;
       *) log "$_rais_line" ;;
     esac
   done
