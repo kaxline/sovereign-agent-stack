@@ -93,9 +93,8 @@ EOF
 }
 
 check_slug() {
-  db_slug_ok "$1" && return 0
-  [[ "$1" =~ $DB_SLUG_RE ]] || die "slug must match [a-z][a-z0-9_]{0,57} (it becomes a schema name): $1"
-  die "'$1' is a reserved schema name"
+  local why
+  why="$(db_slug_problem "$1")" || die "$why"
 }
 
 # Runs with postgres-db named explicitly, so it works while no active profile

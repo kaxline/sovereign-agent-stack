@@ -79,9 +79,21 @@ valid_slug() {
 # holds all three to the same list.
 DB_SLUG_RE='^[a-z][a-z0-9_]{0,57}$'
 db_slug_ok() {
-  [[ "$1" =~ $DB_SLUG_RE ]] || return 1
+  db_slug_problem "$1" > /dev/null
+}
+
+# db_slug_problem SLUG: why SLUG is not a db_slug_ok slug, printed, and
+# status 1; nothing and status 0 when it is one.
+db_slug_problem() {
+  if ! [[ "$1" =~ $DB_SLUG_RE ]]; then
+    printf '%s\n' "slug must match [a-z][a-z0-9_]{0,57} (it becomes a schema name): $1"
+    return 1
+  fi
   case "$1" in
-    agent | public | information_schema | pg_*) return 1 ;;
+    agent | public | information_schema | pg_*)
+      printf '%s\n' "'$1' is a reserved schema name"
+      return 1
+      ;;
   esac
 }
 
