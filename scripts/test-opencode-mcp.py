@@ -6,9 +6,8 @@ counts as finished, background subagents, failed turns and the timeout paths).
 
 Stdlib only. fastmcp, httpx and starlette are stubbed so server.py imports
 without the container's dependencies; no tool talks to OpenCode here. The
-fastmcp stub matches 2.x, where @mcp.tool() returns a tool object rather than
-the function, so tests call tools through .fn and a tool calling another tool
-directly fails here as it does in the container.
+fastmcp stub matches 4.x (requirements.txt), where @mcp.tool() returns the
+function itself, so tests call the tools directly.
 """
 
 from __future__ import annotations
@@ -32,19 +31,12 @@ checks = Checks()
 
 
 def install_stubs() -> None:
-    class FunctionTool:
-        def __init__(self, fn):
-            self.fn = fn
-
-        def __call__(self, *args, **kwargs):
-            raise TypeError(f"'FunctionTool' object is not callable ({self.fn.__name__})")
-
     class FastMCP:
         def __init__(self, *args, **kwargs):
             pass
 
         def tool(self, *args, **kwargs):
-            return FunctionTool
+            return lambda fn: fn
 
         def custom_route(self, *args, **kwargs):
             return lambda fn: fn
@@ -95,7 +87,7 @@ def wait_in_thread(mod, task_id: str, timeout_sec: int, limit: float):
     box: dict = {}
 
     def run():
-        box["out"] = mod.coding_wait_for_task.fn(task_id, timeout_sec=timeout_sec)
+        box["out"] = mod.coding_wait_for_task(task_id, timeout_sec=timeout_sec)
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
@@ -115,10 +107,10 @@ def check_tasks(mod) -> None:
             if task["session_id"] is None:
                 task["session_id"] = "ses-" + task_id[:4]
 
-    out = mod.coding_start_task.fn("/Users/you/code/app", "  fix it  ")
+    out = mod.coding_start_task("/Users/you/code/app", "  fix it  ")
     first = out["task_id"]
     checks.expect(started == [first], f"start should launch one worker: {started}")
-    status = mod.coding_get_task_status.fn(first)
+    status = mod.coding_get_task_status(first)
     checks.expect(
         set(status) == {"ok", "task_id", "status", "directory", "session_id"},
         f"status keys while pending: {sorted(status)}",
@@ -137,7 +129,7 @@ def check_tasks(mod) -> None:
     if out:
         checks.expect(out.get("status") == "completed", f"completed wait: {out}")
         checks.expect(out.get("progress") == "done", f"completed wait progress: {out}")
-        checks.expect(out == mod.coding_get_task_status.fn(first), "wait and status should agree")
+        checks.expect(out == mod.coding_get_task_status(first), "wait and status should agree")
     # A hung wait keeps the lock, and every check below would block on it.
     if not checks.expect(mod._tasks_lock.acquire(timeout=1), "task lock left held after wait"):
         return
@@ -146,13 +138,13 @@ def check_tasks(mod) -> None:
     # A follow-up waits until nothing runs on the session.
     with mod._tasks_lock:
         mod._tasks[first]["status"] = "running"
-    out = mod.coding_continue_task.fn(first, "too soon")
+    out = mod.coding_continue_task(first, "too soon")
     checks.expect(out.get("ok") is False and "still running" in out.get("error", ""),
                   f"continue while running: {out}")
     with mod._tasks_lock:
         mod._tasks[first]["status"] = "completed"
 
-    out = mod.coding_continue_task.fn(first, "and the docs")
+    out = mod.coding_continue_task(first, "and the docs")
     child = out.get("task_id")
     checks.expect(out.get("parent_task_id") == first, f"continue: {out}")
     checks.expect(child in mod._tasks, "continue should register a task")
@@ -167,17 +159,17 @@ def check_tasks(mod) -> None:
     out = wait_in_thread(mod, child, timeout_sec=5, limit=3)
     checks.expect(bool(out) and out.get("status") == "failed" and out.get("error") == "boom",
                   f"failed wait: {out}")
-    out = mod.coding_get_task_status.fn("nope")
+    out = mod.coding_get_task_status("nope")
     checks.expect(out == {"ok": False, "error": "unknown task_id: nope"}, f"unknown status: {out}")
 
     # Finished tasks are evicted oldest-first past the cap; running ones stay.
     keep = getattr(mod, "FINISHED_TASKS_KEPT", None)
     checks.expect(isinstance(keep, int) and keep > 0, "FINISHED_TASKS_KEPT should be a positive int")
     if isinstance(keep, int) and keep > 0:
-        running = mod.coding_start_task.fn("/Users/you/code/app", "long job")["task_id"]
+        running = mod.coding_start_task("/Users/you/code/app", "long job")["task_id"]
         for _ in range(keep + 5):
-            finish(mod.coding_start_task.fn("/Users/you/code/app", "short job")["task_id"])
-        mod.coding_start_task.fn("/Users/you/code/app", "one more")
+            finish(mod.coding_start_task("/Users/you/code/app", "short job")["task_id"])
+        mod.coding_start_task("/Users/you/code/app", "one more")
         finished = [t for t in mod._tasks.values() if t["status"] in ("completed", "failed")]
         checks.expect(len(finished) <= keep, f"{len(finished)} finished tasks kept, cap {keep}")
         checks.expect(running in mod._tasks, "a running task was evicted")
@@ -189,9 +181,9 @@ def check_tasks_route(mod) -> None:
     mod._start_worker = lambda task_id: None
     out = asyncio.run(mod.tasks(None))
     checks.expect(out == {"ok": True, "tasks": []}, f"/tasks with no tasks: {out}")
-    pending = mod.coding_start_task.fn("/Users/you/code/app", "secret prompt")["task_id"]
-    running = mod.coding_start_task.fn("/srv/bar", "another")["task_id"]
-    done = mod.coding_start_task.fn("/srv/bar", "finished")["task_id"]
+    pending = mod.coding_start_task("/Users/you/code/app", "secret prompt")["task_id"]
+    running = mod.coding_start_task("/srv/bar", "another")["task_id"]
+    done = mod.coding_start_task("/srv/bar", "finished")["task_id"]
     with mod._tasks_lock:
         mod._tasks[running].update(status="running", progress="secret progress")
         mod._tasks[running]["started_at"] = 0.0
@@ -507,15 +499,15 @@ def check_worker(mod) -> None:
     mod._start_worker = lambda task_id: None
     fake = FakeOpenCode([frame([]), frame([idle("i1"), assistant("a1", "fixed", "stop"), user()])])
     mod._client = lambda: fake
-    task_id = mod.coding_start_task.fn("/Users/you/code/app", "fix it")["task_id"]
+    task_id = mod.coding_start_task("/Users/you/code/app", "fix it")["task_id"]
     mod._worker(task_id)
     create = [c for c in fake.calls if c[:2] == ("POST", "/api/session")]
     checks.expect(len(create) == 1 and create[0][3]["location"] == {"directory": "/Users/you/code/app"},
                   f"session create: {create}")
-    status = mod.coding_get_task_status.fn(task_id)
+    status = mod.coding_get_task_status(task_id)
     checks.expect(status.get("status") == "completed" and status.get("outcome") == "succeeded"
                   and status.get("session_id") == "ses_new", f"worker status: {status}")
-    result = mod.coding_get_task_result.fn(task_id)
+    result = mod.coding_get_task_result(task_id)
     checks.expect(result.get("summary") == "fixed" and result.get("outcome") == "succeeded"
                   and isinstance(result.get("diff"), list) and result["diff"][0]["file"] == "ses_new.py",
                   f"worker result: {result}")
@@ -526,9 +518,9 @@ def check_worker(mod) -> None:
                                           children={"ses_new": [child("ses_kid", False)],
                                                     "ses_kid": [child("ses_gk", False)]})])
     mod._client = lambda: fake
-    task_id = mod.coding_start_task.fn("/Users/you/code/app", "fix it")["task_id"]
+    task_id = mod.coding_start_task("/Users/you/code/app", "fix it")["task_id"]
     mod._worker(task_id)
-    diff = mod.coding_get_task_result.fn(task_id).get("diff") or []
+    diff = mod.coding_get_task_result(task_id).get("diff") or []
     got = [(d.get("file"), d.get("subagent_session_id")) for d in diff]
     checks.expect(got == [("ses_new.py", None), ("shared.py", None),
                           ("ses_kid.py", "ses_kid"), ("ses_gk.py", "ses_gk")],
@@ -537,9 +529,9 @@ def check_worker(mod) -> None:
     # A failed turn still completes, with outcome and error in the result.
     fake = FakeOpenCode([frame([]), frame([idle("i1", "failed", "no model"), user()])])
     mod._client = lambda: fake
-    task_id = mod.coding_start_task.fn("/Users/you/code/app", "fix it")["task_id"]
+    task_id = mod.coding_start_task("/Users/you/code/app", "fix it")["task_id"]
     mod._worker(task_id)
-    result = mod.coding_get_task_result.fn(task_id)
+    result = mod.coding_get_task_result(task_id)
     checks.expect(result.get("ok") is True and result.get("outcome") == "failed"
                   and result.get("error") == "no model", f"failed turn result: {result}")
 
@@ -553,19 +545,19 @@ def main() -> int:
 
     # Default (developer stack): hint names the make target.
     dev = load(base)
-    out = dev.coding_start_task.fn("/Users/you/elsewhere", "run the tests")
+    out = dev.coding_start_task("/Users/you/elsewhere", "run the tests")
     checks.expect(out.get("needs_access") is True, f"dev: expected needs_access, got {out}")
     hint = out.get("hint", "")
     checks.expect("make coding-root-add DIR=/Users/you/elsewhere" in hint, f"dev hint: {hint}")
     checks.expect("hermes-worker" in hint, f"dev hint should name hermes-worker: {hint}")
     # HERMES_WRITE_SAFE_ROOT is on hermes, so the new root needs it recreated too.
     checks.expect("recreate hermes," in hint, f"dev hint should name hermes: {hint}")
-    checks.expect(dev.coding_list_roots.fn()["aliases"] == {}, "dev: aliases should be empty")
+    checks.expect(dev.coding_list_roots()["aliases"] == {}, "dev: aliases should be empty")
 
     # App-managed: no commands, path named.
     for value in ("1", "true"):
         managed = load({**base, "CODING_ROOTS_APP_MANAGED": value})
-        out = managed.coding_start_task.fn("/Users/you/elsewhere", "run the tests")
+        out = managed.coding_start_task("/Users/you/elsewhere", "run the tests")
         hint = out.get("hint", "")
         checks.expect(out.get("needs_access") is True, f"managed={value}: expected needs_access")
         checks.expect("/Users/you/elsewhere" in hint, f"managed={value}: path missing: {hint}")
@@ -597,7 +589,7 @@ def main() -> int:
     for given, want in cases.items():
         got = aliased._resolve_alias(given)
         checks.expect(got == want, f"alias {given!r}: want {want!r}, got {got!r}")
-    roots_out = aliased.coding_list_roots.fn()
+    roots_out = aliased.coding_list_roots()
     checks.expect(
         set(roots_out["aliases"]) == {
             "/opt/projects/foo", "/opt/projects/foo-app",
@@ -609,10 +601,10 @@ def main() -> int:
     # coding_start_task translates before the root check. Stop the worker
     # thread from starting; only the routing is under test.
     aliased._start_worker = lambda task_id: None
-    out = aliased.coding_start_task.fn("/opt/projects/foo", "run the tests")
+    out = aliased.coding_start_task("/opt/projects/foo", "run the tests")
     checks.expect(out.get("ok") is True, f"aliased start: {out}")
     checks.expect(out.get("directory") == "/Users/other/foo", f"aliased start directory: {out}")
-    out = aliased.coding_start_task.fn("/opt/projects/foobar", "run the tests")
+    out = aliased.coding_start_task("/opt/projects/foobar", "run the tests")
     checks.expect(out.get("needs_access") is True, f"unaliased /opt path should need access: {out}")
 
     check_tasks(load(base))

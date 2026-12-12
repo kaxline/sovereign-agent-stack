@@ -1,4 +1,6 @@
-# Thin MCP bridge: Hermes → OpenCode HTTP API
-fastmcp>=2.8.0
-httpx>=0.27.0
-uvicorn>=0.23.2
+# Thin MCP bridge: Hermes → OpenCode HTTP API.
+# Capped below the next major so a rebuild can't pick up a new tool or run()
+# API; checked with fastmcp 4.2.8 and httpx 0.29.0. fastmcp brings uvicorn and
+# starlette (server.py imports starlette for /health).
+fastmcp>=4.2.8,<5
+httpx>=0.29.0,<1

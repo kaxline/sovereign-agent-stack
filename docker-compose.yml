@@ -1339,9 +1339,6 @@ services:
       - MCP_HOST=0.0.0.0
       - MCP_PORT=8000
       - TASK_DEFAULT_TIMEOUT_SEC=${OPENCODE_MCP_TASK_TIMEOUT:-600}
-    volumes:
-      # Host coding root so completion checks can read greet.py after edits.
-      - ${OPENCODE_WORKSPACE_HOST}:${OPENCODE_WORKSPACE_HOST}:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

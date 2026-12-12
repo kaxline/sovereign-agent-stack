@@ -8,8 +8,11 @@
 # owned by root on a Linux host.
 #
 # The container starts as root only to give the user a passwd entry (git and
-# ssh look it up) and to hand it the state folders under HOME. Those are named
-# volumes, so chown works on Docker Desktop too; nothing bind-mounted is touched.
+# ssh look it up) and to hand it the state folders under HOME. .config/opencode
+# and .local/share/opencode are the opencode_config and opencode_data volumes,
+# so chown works on Docker Desktop too; .local/state/opencode and
+# .cache/opencode live in the container layer and are created again on each
+# recreate. Nothing bind-mounted is touched.
 set -eu
 
 TAG="[opencode-entrypoint]"
