@@ -18,6 +18,15 @@ the stack under another app.
   there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
   boot on a new `hermes` container again; move to v1.0.0.
 
+### Changed
+
+- Client gateway: when Hermes does not answer the MCP server lookup on
+  `session/new` or `session/load`, every requested server is now listed in
+  `_meta["io.github.kaxline.stack"].mcpServers.skipped` with the new reason
+  `mcp_lookup_failed`. It used to say `mcp_server_not_registered`, which told
+  a client to re-register or drop servers that were fine. A client that only
+  knows the old reason should treat any other one as "state unknown".
+
 ## v0.3.23 — 2026-12-11
 
 ### Breaking
