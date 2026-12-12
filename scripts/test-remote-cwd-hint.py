@@ -34,8 +34,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import hermes_image  # noqa: E402
 
 PHASE = r'''
-import json, os, sys, threading, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, os, sys, time
 
 home, port, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 dirs = sys.argv[4:]
@@ -45,64 +44,22 @@ turns = []
 LABEL = "Current working directory:"
 
 
-class Fake(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def do_GET(self):
-        self._json({"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
-
-    def _json(self, obj):
-        data = json.dumps(obj).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        if body.get("tools"):
-            msgs = body.get("messages", [])
-            last_user = max(i for i, m in enumerate(msgs) if m.get("role") == "user")
-            tool_msgs = [m for m in msgs[last_user:] if m.get("role") == "tool"]
-            if not tool_msgs:
-                system = next((m.get("content") for m in msgs if m.get("role") == "system"), "")
-                turns.append({"system": system if isinstance(system, str) else json.dumps(system),
-                              "result": None})
-                reply = {"tool_calls": [{"id": f"call_{len(turns)}", "type": "function",
-                                         "function": {"name": "terminal",
-                                                      "arguments": json.dumps({"command": "pwd"})}}]}
-            else:
-                turns[-1]["result"] = str(tool_msgs[-1].get("content"))
-                reply = {"content": "DONE"}
-        else:
-            reply = {"content": "Title"}
-        message = {"role": "assistant", "content": reply.get("content")}
-        if reply.get("tool_calls"):
-            message["tool_calls"] = reply["tool_calls"]
-        finish = "tool_calls" if reply.get("tool_calls") else "stop"
-        usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
-        if not body.get("stream"):
-            self._json({"id": "c", "object": "chat.completion", "created": 0, "model": "fake-model",
-                        "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-                        "usage": usage})
-            return
-        delta = dict(message)
-        if reply.get("tool_calls"):
-            delta["tool_calls"] = [dict(c, index=i) for i, c in enumerate(reply["tool_calls"])]
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for chunk in ({"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                      {"choices": [{"index": 0, "delta": {}, "finish_reason": finish}], "usage": usage}):
-            chunk.update({"id": "c", "object": "chat.completion.chunk", "model": "fake-model", "created": 0})
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+def pick_reply(body):
+    if not body.get("tools"):
+        return {"content": "Title"}
+    msgs = body.get("messages", [])
+    last_user = max(i for i, m in enumerate(msgs) if m.get("role") == "user")
+    tool_msgs = [m for m in msgs[last_user:] if m.get("role") == "tool"]
+    if tool_msgs:
+        turns[-1]["result"] = str(tool_msgs[-1].get("content"))
+        return {"content": "DONE"}
+    system = next((m.get("content") for m in msgs if m.get("role") == "system"), "")
+    turns.append({"system": system if isinstance(system, str) else json.dumps(system), "result": None})
+    return {"tool_calls": [{"id": f"call_{len(turns)}", "type": "function",
+                            "function": {"name": "terminal", "arguments": json.dumps({"command": "pwd"})}}]}
 
 
-srv = ThreadingHTTPServer(("127.0.0.1", port), Fake)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
+serve_fake_model(port, pick_reply)
 
 sys.path.insert(0, "/opt/hermes")
 from tui_gateway import server, server_requests  # noqa: E402
@@ -147,13 +104,7 @@ import json, os, shutil, subprocess, sys
 
 def write_config(home, port, terminal):
     os.makedirs(home, exist_ok=True)
-    open(home + "/config.yaml", "w").write(f"""model:
-  default: fake-model
-  provider: custom
-  base_url: http://127.0.0.1:{port}/v1
-  api_key: local-llm
-terminal:
-{terminal}""")
+    open(home + "/config.yaml", "w").write(model_config(port, "terminal:\n" + terminal))
 
 shutil.copyfile("/probe-key/id_ed25519", "/tmp/worker-key")
 os.chmod("/tmp/worker-key", 0o600)
@@ -206,8 +157,9 @@ print("image ok")
 
 
 def driver(worker: str, patch: bool = True) -> str:
-    return (hermes_image.PATCH_PRELUDE + f"PATCH = {patch!r}\nWORKER = {worker!r}\nPHASE = {PHASE!r}\n"
-            + IMAGE_DRIVER)
+    phase = hermes_image.FAKE_MODEL_PRELUDE + PHASE
+    return (hermes_image.PATCH_PRELUDE + hermes_image.FAKE_MODEL_PRELUDE
+            + f"PATCH = {patch!r}\nWORKER = {worker!r}\nPHASE = {phase!r}\n" + IMAGE_DRIVER)
 
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
