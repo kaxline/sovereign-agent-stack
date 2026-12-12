@@ -586,8 +586,11 @@ scripts/vault.sh restore ~/vault-backup-2026-11-08 [--force]
 `config.json`, `attachments/` and `sends/`, plus `secrets/`, `local/`, `broker/local-account.json`
 and the instance files, into a new, empty folder. The backup holds master passwords and API keys; keep it as safe as the vault.
 `restore` needs Vaultwarden stopped (`docker compose stop vaultwarden vaultwarden-tls`) and refuses
-to overwrite existing data without `--force`. With `--force` it copies the backup over what is
-there; files that exist only in the current data stay.
+to overwrite existing data without `--force`. With `--force` it replaces the Vaultwarden database
+and the files beside it, and merges `secrets/`, `local/` and the instance files: files that exist
+only in the current data stay. An account added after the backup keeps its instance file and
+secrets, so the broker still loads it, though the restored database may not hold its user; remove
+it with `make vault-remove SLUG=...` if it should go.
 
 ## Linux hosts
 

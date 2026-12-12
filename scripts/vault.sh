@@ -762,6 +762,17 @@ add_rollback() {
   return 0
 }
 
+# The public error name for a broker account's error_class, or nothing for none. add --json and
+# status --json both report it (docs/bitwarden.md).
+public_error_code() {
+  case "$1" in
+    auth) printf login_refused ;;
+    network) printf server_unreachable ;;
+    rate_limited) printf rate_limited ;;
+    unknown) printf unknown ;;
+  esac
+}
+
 # add --json: recreate the broker so it signs in with the new key, and keep
 # the account only when it has: unlocked (stored unlock), or locked with
 # logged_in=1 and no error (manual). Anything else rolls back and ends with an
@@ -801,9 +812,11 @@ check_account_json() {
     fi
   fi
   add_rollback "$slug"
-  case "$A_CLASS" in
-    auth) jl_fail login_refused "" "Bitwarden refused the API key or master password for ${slug}; ${kept}" ;;
-    network) jl_fail server_unreachable "" "the broker could not reach the Bitwarden server for ${slug}; ${kept}" ;;
+  # public_error_code's "unknown" is not one of add's error names, so it falls through to
+  # command_failed below, with the class in the message.
+  case "$(public_error_code "$A_CLASS")" in
+    login_refused) jl_fail login_refused "" "Bitwarden refused the API key or master password for ${slug}; ${kept}" ;;
+    server_unreachable) jl_fail server_unreachable "" "the broker could not reach the Bitwarden server for ${slug}; ${kept}" ;;
     rate_limited)
       if [[ "$A_RETRY" =~ $RETRY_RE ]] && (( 10#$A_RETRY > 0 )); then
         jl_fail rate_limited "" "Bitwarden is limiting sign-ins for ${slug}; try again in $((10#$A_RETRY)) s. ${kept_s}" "" ",\"retryAfter\":$((10#$A_RETRY))"
@@ -1116,13 +1129,8 @@ cmd_status() {
     [[ -n "$scope" ]] || scope="folder:Agent"
     if [[ "$up" == 1 ]] && account_row "$slug"; then
       st="$A_STATE"; ec="$A_CLASS"; retry="$A_RETRY"
-      case "$ec" in
-        auth) err='"login_refused"' ;;
-        network) err='"server_unreachable"' ;;
-        rate_limited) err='"rate_limited"' ;;
-        unknown) err='"unknown"' ;;
-        *) err=null ;;
-      esac
+      err="$(public_error_code "$ec")"
+      if [[ -n "$err" ]]; then err="\"${err}\""; else err=null; fi
       if [[ "$retry" =~ $RETRY_RE ]]; then :; else retry=null; fi
     else
       st=offline; retry=null
@@ -1609,7 +1617,7 @@ cmd_restore() {
   [[ -e "$(local_account_file)" ]] && existing="${existing} broker/local-account.json"
   [[ -n "$(ls -A "$(store_dir)/instances" 2>/dev/null)" ]] && existing="${existing} instances/"
   if [[ -n "$existing" && -z "$force" ]]; then
-    jl_die "restoring would overwrite${existing}; pass --force to replace them" exists
+    jl_die "restoring would overwrite${existing}; pass --force to restore anyway: the database is replaced, while secrets/, local/ and instances/ are merged, so accounts added after the backup are kept" exists
   fi
   mkdir -p "$vw"
   if [[ -f "${dir}/vaultwarden/db.sqlite3" ]]; then
@@ -1634,7 +1642,9 @@ cmd_restore() {
     ensure_store_dir
     cp -Rp "${dir}/instances/." "$(store_dir)/instances/"
   fi
-  jl_log "Restored from ${dir}. Next: make up"
+  # secrets/, local/ and instances/ were merged, not replaced: an account added after the backup is
+  # still there, and the broker loads it even though the restored database may not hold its user.
+  jl_log "Restored from ${dir}. Accounts added since the backup are kept. Next: make up"
 }
 
 jl_scan_json "$@"
