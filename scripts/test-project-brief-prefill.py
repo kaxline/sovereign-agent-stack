@@ -45,7 +45,6 @@ def _run_prefill(project: Path, script: Path = PREFILL) -> str:
     with tempfile.TemporaryDirectory() as state:
         Path(state, "last_workspace.txt").write_text(str(project), encoding="utf-8")
         env = dict(os.environ, HERMES_WEBUI_STATE_DIR=state)
-        env.pop("TEST_WORKSPACE_ROOT", None)
         proc = subprocess.run(
             [sys.executable, str(script)],
             capture_output=True,
