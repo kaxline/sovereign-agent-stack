@@ -53,6 +53,19 @@ context cannot be queued: while Hermes still reports a turn running it answers
 `context_unsupported` means Hermes runs the session's turns on an isolated compute host, where it
 takes neither kind of context; the error comes from `session/prompt`.
 
+## Session lifetime
+
+A session stays open while a connection watches it (`session/new`, `session/load` or
+`session/resume` on that connection) or a turn runs on it. `session/close` from its last watcher
+closes it at once and interrupts a running turn. A connection that drops without `session/close`
+(app quit, network loss) does not interrupt its turns: they run to the end with nobody watching,
+Hermes gets a deny for their approval requests and a cancel for their clarify requests, and
+their prompt answers go nowhere. Once a session has no watcher and no running turn, the gateway closes it and its Hermes
+runtime, either at the drop or when its last turn ends. A client that reconnects with
+`session/resume` or `session/load` while the turn still runs gets its remaining updates and
+requests; the client is attached before the gateway calls Hermes, so a request raised during the
+call reaches it. After the session closes, `session/load` or `session/resume` opens it again.
+
 ## Errors
 
 Clients branch on `data["io.github.kaxline.stack"].reason` (`StackErrorData` in

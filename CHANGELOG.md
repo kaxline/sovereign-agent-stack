@@ -38,6 +38,17 @@ the stack under another app.
   `mcp_lookup_failed`. It used to say `mcp_server_not_registered`, which told
   a client to re-register or drop servers that were fine. A client that only
   knows the old reason should treat any other one as "state unknown".
+- Client gateway: a dropped connection no longer interrupts its running
+  turns, and the gateway now closes sessions it leaves behind. Before, a
+  drop without `session/close` cancelled the connection's `session/prompt`,
+  which interrupted the turn, and left the session and its Hermes runtime
+  open until Hermes reaped it or the gateway restarted. Now the turn runs to
+  the end (Hermes gets a deny for its approval requests), and a session
+  closes once no connection watches it and no turn runs on it: at the drop,
+  or when its last turn ends. `session/resume` now attaches the connection
+  before calling Hermes, as `session/load` does, so a client that reconnects
+  during that turn gets its permission requests. See "Session lifetime" in
+  `compose/client-gateway/ACP.md`.
 - `data-dir.sh migrate` now refuses while any service of the stack is
   running, not only hermes, hermes-webui, lightrag, n8n and gpt-researcher.
   hermes-worker, signal-cli and most other services mount the data root

@@ -17,10 +17,15 @@ class FakeBackend(Backend):
         self.identities = {None: DEFAULT, "alpha": AGENT}
         self.sessions: dict[str, dict] = {}
         self.cancelled: list[str] = []
+        self.closed: list[str] = []
         self.permission_answers: list[dict] = []
         self._ids = itertools.count(1)
         self._turns: dict[str, asyncio.Event] = {}
         self.cancel_delay = 0.0  # seconds cancel() takes, like a slow session.interrupt
+        # When set, a "later" prompt waits for it before asking for permission,
+        # and load_session waits for load_gate before answering.
+        self.gate: asyncio.Event | None = None
+        self.load_gate: asyncio.Event | None = None
 
     async def describe_identity(self, slug):
         return self.identities.get(slug)
@@ -47,6 +52,8 @@ class FakeBackend(Backend):
 
     async def load_session(self, identity, params, replay):
         s = self._get(identity, params["sessionId"])
+        if self.load_gate is not None:
+            await self.load_gate.wait()
         if replay is not None:
             for text in s["history"]:
                 await replay({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
@@ -54,6 +61,7 @@ class FakeBackend(Backend):
 
     async def close_session(self, identity, session_id):
         self._get(identity, session_id)
+        self.closed.append(session_id)
 
     async def delete_session(self, identity, session_id):
         self._get(identity, session_id)
@@ -65,7 +73,9 @@ class FakeBackend(Backend):
         stop = asyncio.Event()
         self._turns[session_id] = stop
         try:
-            if text.startswith("ask"):
+            if text.startswith("later") and self.gate is not None:
+                await self.gate.wait()
+            if text.startswith(("ask", "later")):
                 try:
                     answer = await self.sink.request(
                         session_id,
@@ -93,6 +103,15 @@ class FakeBackend(Backend):
             return {"stopReason": "end_turn"}
         finally:
             self._turns.pop(session_id, None)
+
+    def running(self, session_id):
+        return session_id in self._turns
+
+    def finish(self, session_id):
+        """End a "wait" turn without a session/cancel."""
+        ev = self._turns.get(session_id)
+        if ev:
+            ev.set()
 
     async def cancel(self, identity, session_id):
         self.cancelled.append(session_id)
