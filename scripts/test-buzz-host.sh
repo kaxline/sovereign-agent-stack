@@ -170,5 +170,60 @@ done
   [[ "$failed" -eq 0 ]]
 ) || failed=1
 
+# --- agent-attach-buzz.sh: failed ACL add or channel join return 1 ---------
+# The caller turns a 1 into the "NOT ready" summary instead of "ready".
+
+fns=""
+for name in is_hex64 add_relay_member join_default_channel; do
+  fn="$(awk -v n="$name" '$0 ~ "^" n "\\(\\) \\{" { on = 1 } on { print } on && /^\}/ { exit }' \
+    "${ROOT}/scripts/agent-attach-buzz.sh")"
+  [[ -n "$fn" ]] || { echo "FAIL: ${name} not found in agent-attach-buzz.sh"; failed=1; }
+  fns+="${fn}"$'\n'
+done
+(
+  eval "$fns"
+  # shellcheck disable=SC2329  # called by the extracted functions
+  log() { :; }
+  # shellcheck disable=SC2329  # called by the extracted functions
+  warn() { :; }
+  # shellcheck disable=SC2329  # called by join_default_channel
+  env_get() { printf '%s' "${2:-}"; }
+  # shellcheck disable=SC2329  # called by join_default_channel
+  resolve_operator_key() { return 1; }
+  # shellcheck disable=SC2329  # called by join_default_channel
+  normalize_pubkey_hex() { printf '%s' "$1"; }
+  acl="${tmp}/acl"
+  mkdir -p "${acl}/scripts"
+  cd "$acl"
+  pub="$(printf 'a%.0s' {1..64})"
+
+  printf '#!/bin/sh\necho "relay unreachable" >&2\nexit 1\n' > scripts/buzz-admin.sh
+  chmod +x scripts/buzz-admin.sh
+  rc=0; add_relay_member "$pub" || rc=$?
+  check "add_relay_member failure returns 1" "$rc" 1
+  printf '#!/bin/sh\necho "pubkey already exists" >&2\nexit 1\n' > scripts/buzz-admin.sh
+  rc=0; add_relay_member "$pub" || rc=$?
+  check "add_relay_member already a member returns 0" "$rc" 0
+  printf '#!/bin/sh\nexit 0\n' > scripts/buzz-admin.sh
+  rc=0; add_relay_member "$pub" || rc=$?
+  check "add_relay_member success returns 0" "$rc" 0
+
+  # shellcheck disable=SC2329  # called by join_default_channel
+  resolve_channel_id() { return 1; }
+  rc=0; join_default_channel key "$pub" ws://localhost:3000 || rc=$?
+  check "join_default_channel unresolved channel returns 1" "$rc" 1
+  # shellcheck disable=SC2329  # called by join_default_channel
+  resolve_channel_id() { printf '%s' 00000000-0000-0000-0000-000000000000; }
+  # shellcheck disable=SC2329  # called by join_default_channel
+  run_buzz() { echo "channel is private"; return 1; }
+  rc=0; join_default_channel key "$pub" ws://localhost:3000 || rc=$?
+  check "join_default_channel failed join returns 1" "$rc" 1
+  # shellcheck disable=SC2329  # called by join_default_channel
+  run_buzz() { return 0; }
+  rc=0; join_default_channel key "$pub" ws://localhost:3000 || rc=$?
+  check "join_default_channel joined returns 0" "$rc" 0
+  [[ "$failed" -eq 0 ]]
+) || failed=1
+
 [[ "$failed" -eq 0 ]] || exit 1
 echo "ok buzz host scripts"
