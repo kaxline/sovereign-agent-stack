@@ -1406,10 +1406,11 @@ EMBED_MODEL="$(env_get EMBEDDING_MODEL)"
 EMBED_DIM="$(env_get EMBEDDING_DIM)"
 LLM_BINDING="$(env_get LLM_BINDING openai)"
 
-probe_url() {
-  local url="$1"
+# fetch_url URL: URL's body from inside a container, as the stack's services
+# would reach it; fails when the server doesn't answer with a 2xx.
+fetch_url() {
   docker run --rm --add-host=host.docker.internal:host-gateway curlimages/curl:8.5.0 \
-    -sf --max-time 8 "$url" >/dev/null 2>&1
+    -sf --max-time 8 "$1" 2>/dev/null
 }
 
 echo
@@ -1419,15 +1420,13 @@ echo "LLM_BINDING_HOST=${LLM_HOST}"
 if ! docker info >/dev/null 2>&1; then
   warn "Skipping in-container probes (Docker not running)"
 else
-  # Normalize probe endpoints
   if [[ "$LLM_BINDING" == "ollama" ]]; then
     base="${LLM_HOST%/}"
     tags_url="${base}/api/tags"
-    if probe_url "$tags_url"; then
+    if tags="$(fetch_url "$tags_url")"; then
       ok "Ollama reachable at ${base} (from container)"
       if [[ -n "$LLM_MODEL" ]]; then
-        if docker run --rm --add-host=host.docker.internal:host-gateway curlimages/curl:8.5.0 \
-          -sf --max-time 8 "$tags_url" 2>/dev/null | grep -Fq "$LLM_MODEL"; then
+        if printf '%s' "$tags" | grep -Fq "$LLM_MODEL"; then
           ok "chat model '${LLM_MODEL}' present in Ollama tags"
         else
           # Ollama tags use name without always matching full id; soft-warn
@@ -1439,37 +1438,31 @@ else
       echo "       Fix: start Ollama, or enable --ollama, and ensure the URL is correct"
     fi
   else
-    # OpenAI-compatible
+    # OpenAI-compatible: the model list is <LLM_BINDING_HOST>/models.
     models_url="${LLM_HOST%/}/models"
-    # Some servers want /v1/models already in host
-    if [[ "$LLM_HOST" == */v1 ]]; then
-      models_url="${LLM_HOST}/models"
-    elif [[ "$LLM_HOST" == */v1/ ]]; then
-      models_url="${LLM_HOST}models"
-    fi
-    if probe_url "$models_url"; then
+    if models="$(fetch_url "$models_url")"; then
       ok "OpenAI-compatible server reachable (${models_url})"
       if [[ -n "$LLM_MODEL" ]]; then
-        if docker run --rm --add-host=host.docker.internal:host-gateway curlimages/curl:8.5.0 \
-          -sf --max-time 8 "$models_url" 2>/dev/null | grep -Fq "$LLM_MODEL"; then
+        if printf '%s' "$models" | grep -Fq "$LLM_MODEL"; then
           ok "chat model '${LLM_MODEL}' listed by /models"
         else
           warn "chat model '${LLM_MODEL}' not found in /models — load it on your model server / fix LLM_MODEL"
         fi
       fi
       if [[ -n "$EMBED_MODEL" ]]; then
+        # The chat server's list unless the embedder has its own host; an
+        # Ollama embedder without /v1 lists its models at /api/tags.
         emb_models="$models_url"
+        emb_list="$models"
         if [[ "$EMBED_HOST" != "$LLM_HOST" ]]; then
-          if [[ "$EMBED_HOST" == */v1 ]]; then
-            emb_models="${EMBED_HOST}/models"
-          elif [[ "$(env_get EMBEDDING_BINDING openai)" == "ollama" ]]; then
+          if [[ "$EMBED_HOST" != */v1 && "$(env_get EMBEDDING_BINDING openai)" == "ollama" ]]; then
             emb_models="${EMBED_HOST%/}/api/tags"
           else
             emb_models="${EMBED_HOST%/}/models"
           fi
+          emb_list="$(fetch_url "$emb_models")" || emb_list=""
         fi
-        if docker run --rm --add-host=host.docker.internal:host-gateway curlimages/curl:8.5.0 \
-          -sf --max-time 8 "$emb_models" 2>/dev/null | grep -Fq "$EMBED_MODEL"; then
+        if printf '%s' "$emb_list" | grep -Fq "$EMBED_MODEL"; then
           ok "embedding model '${EMBED_MODEL}' listed"
         else
           warn "embedding model '${EMBED_MODEL}' not found — load it or fix EMBEDDING_MODEL"
