@@ -33,7 +33,7 @@ on a bump: [actual-mcp](../../compose/actual-mcp/VENDORED.md),
 
 ## Hermes
 
-`nousresearch/hermes-agent` at `v0.23.6` (`HERMES_AGENT_IMAGE_TAG`), unmodified as an image.
+`nousresearch/hermes-agent` at `v1.0.0` (`HERMES_AGENT_IMAGE_TAG`), unmodified as an image.
 The stack changes it at container start: cont-init scripts in `compose/hermes/` run patch
 scripts that edit files under `/opt/hermes`, copy modules beside them and install the `bwbroker`
 plugin. Each patch anchors on text in the pinned release, so a bump means running the re-test
@@ -132,7 +132,7 @@ add-on plans, is the Hermes adapter rather than an overlay; see [agent](agent.md
 
 ## Hermes WebUI
 
-`ghcr.io/nesquena/hermes-webui` at `0.52.777` (`HERMES_WEBUI_IMAGE_TAG`), unmodified as an image.
+`ghcr.io/nesquena/hermes-webui` at `0.52.786` (`HERMES_WEBUI_IMAGE_TAG`), unmodified as an image.
 At every start `compose/hermes/scripts/hermeswebui-entrypoint.sh` adds a patch step to a copy of
 the image's init script. The container refuses to start if the init script no longer has the line
 that announces the server start. If the patch's own anchor is gone, it logs the miss and WebUI

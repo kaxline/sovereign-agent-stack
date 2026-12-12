@@ -27,10 +27,10 @@ Consumers find the backend through these settings:
 | Setting | Default | Read by |
 |---|---|---|
 | `WEB_SEARCH_URL` | `http://searxng:8080` | `mcp-searxng` (as its `SEARXNG_URL`), GPT Researcher and `gptr-mcp` (as `SEARX_URL`) |
-| `SEARXNG_URL` | `http://searxng:8080` | n8n's environment |
 
-n8n's starter workflows (`n8n/demo-data/workflows/`) call `http://searxng:8080/search`
-directly and ignore both settings.
+n8n does not follow `WEB_SEARCH_URL`. Compose sets `SEARXNG_URL=http://searxng:8080` in n8n's
+environment as a fixed value, not read from `.env`, and the starter workflows
+(`n8n/demo-data/workflows/`) call `http://searxng:8080/search` directly.
 
 ### MCP search server
 

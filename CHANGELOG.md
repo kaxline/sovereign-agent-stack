@@ -18,6 +18,13 @@ the stack under another app.
   there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
   boot on a new `hermes` container again; move to v1.0.0.
 
+### Changed
+
+- `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets
+  n8n's `SEARXNG_URL` to `http://searxng:8080` as a fixed value. A line
+  left in an existing `.env` does nothing; to point the stack's searches
+  elsewhere, set `WEB_SEARCH_URL`.
+
 ## v0.3.23 — 2026-12-11
 
 ### Breaking
