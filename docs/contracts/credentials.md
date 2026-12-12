@@ -82,7 +82,7 @@ running or has written no token yet reads as `cdp_unavailable`. Routes, from
 | `POST /signin/cancel` | `{}` |
 | `POST /release` | `{handle}` |
 | `GET /accounts` | each account's slug, mode, scope, state, error class and retry time |
-| `POST /sync` | sync every account now |
+| `POST /sync` | sync every account now: `{synced: [slugs], busy?: [slugs]}`, where `busy` lists accounts the sync loop was already syncing. A call while another runs answers `{synced: false, reason: "busy"}`, and one soon after the last returns that result with `reason: "recent"` |
 | `GET /health` | status, the signer's state (`ready`, `busy`, `sandbox_unavailable`, `down`), each account's state, and each refused account's file and cause |
 
 The `/signin` routes drive a second container, `bitwarden-signin`, over a Unix socket in the
@@ -91,10 +91,36 @@ at a time (`busy`), one action is bounded, and the session's Chromium and profil
 finish, on cancel, on the idle timeout and on a restart. The signer scrubs every password and code the
 session filled out of the snapshots it returns. The handover writes the item's cookies with
 `Network.setCookies` and the page's storage entries as call arguments, after checking the target
-tab's origin (`handover_refused` otherwise). Codes: `busy`, `no_session`, `stale_ref`,
-`origin_mismatch`, `not_a_secret_field`, `no_totp`, `handover_refused`, `page_error`, `timeout`,
-`signer_unavailable`, `sandbox_unavailable`, `unknown_browser`, `cdp_unavailable` and
-`sign_in_only`, which `/fill` returns for an item with no `agent-in-page-fill` custom field.
+tab's origin (`handover_refused` otherwise).
+
+Error codes from `/fill`, `/release` and the `/signin` routes, from `post_fill` and `post_release`
+in `server.py`, `signin.STATUS` and `bwcli.READ_STATUS`. Every route can also answer
+`bad_request` (400) and `unauthorized` (401). Codes the signer returns pass through the `/signin` routes unchanged, so
+those rows list `/signin/*`.
+
+| Code | Status | Routes | Meaning |
+|---|---|---|---|
+| `invalid_field`, `invalid_base` | 400 | `/fill` | `field` or `base` is not one the broker takes |
+| `unknown_browser` | 400 | `/fill`, `/signin/start`, `/signin/finish` | `browser` is not a provider name |
+| `no_totp` | 400 | `/fill`, `/signin/start`, `/signin/fill` | the item has no authenticator key |
+| `unknown_handle` | 404 | `/fill`, `/release`, `/signin/start`, `/signin/fill` | no such item, or it was released |
+| `sign_in_only` | 409 | `/fill` | the item has no `agent-in-page-fill` custom field; use `/signin/start` |
+| `no_password` | 422 | `/fill`, `/signin/start`, `/signin/fill` | the item has no password the account can read, even after a sync (an empty one counts). Not retryable: the item or its collection's Hide Passwords setting has to change |
+| `account_locked` | 503 | `/fill`, `/signin/start`, `/signin/fill` | the account holding the item is locked or its sign-in was refused |
+| `unavailable` | 503 | `/fill`, `/signin/*` | `bw` failed for another reason |
+| `busy` | 409 | `/signin/*` | another sign-in session is running, or another call is in progress |
+| `no_session` | 409 | `/signin/*` except `start` | no sign-in session is open |
+| `stale_ref` | 409 | `/signin/*` | the ref is from an older snapshot |
+| `handover_refused` | 409 | `/signin/finish` | the target tab is not on the item's origin |
+| `origin_mismatch` | 403 | `/signin/*` | the sign-in page left the item's origins |
+| `not_a_secret_field` | 422 | `/signin/*` | the ref is not a field that text or value may go into |
+| `page_error` | 502 | `/signin/*` | the sign-in page failed, or the handover did; the session is ended |
+| `timeout` | 504 | `/signin/*` | the step took too long; the session is ended |
+| `signer_unavailable`, `sandbox_unavailable` | 503 | `/signin/*` | the signer is not running, or cannot start Chromium on this host |
+
+A `/fill` that reached the page answers 200 with `filled` and an `error` that is null or one of
+`target_not_found`, `origin_mismatch`, `no_field`, `write_unconfirmed`, `page_error` and
+`cdp_unavailable` (from `cdp.py`).
 
 Bodies are JSON objects of at most 64 KiB with no unknown or duplicate keys, and an error body is
 `{"error": "<code>"}` with a fixed code. The access log records method, route, status and handle,
