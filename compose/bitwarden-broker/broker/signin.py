@@ -53,7 +53,7 @@ _SUBMIT = re.compile(r"sign[\s_-]?(in|on)\b|log[\s_-]?in\b|next|continue|submit|
 
 STATUS = {
     "busy": 409, "no_session": 409, "stale_ref": 409, "origin_mismatch": 403,
-    "not_a_secret_field": 422, "no_totp": 400, "handover_refused": 409, "page_error": 502,
+    "not_a_secret_field": 422, "handover_refused": 409, "page_error": 502,
     "timeout": 504, "signer_unavailable": 503, "sandbox_unavailable": 503, "unknown_handle": 404,
     **bwcli.READ_STATUS,
 }
