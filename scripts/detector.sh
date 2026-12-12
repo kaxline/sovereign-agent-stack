@@ -52,7 +52,8 @@ case "${1:-}" in
     case "$out" in *'"error"'*) exit 1 ;; esac
     ;;
   *)
-    sed -n '4,6s/^# *//p' "${BASH_SOURCE[0]}" >&2
+    # The usage is the header's indented command lines.
+    awk 'NR > 1 && !/^#/ { exit } /^#   / { sub(/^# */, ""); print }' "${BASH_SOURCE[0]}" >&2
     exit 2
     ;;
 esac

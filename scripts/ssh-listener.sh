@@ -60,8 +60,9 @@ VOLUME=sovereign-ssh-listener-data
 COMMAND_COPY="${HOME}/.local/bin/sovereign-ssh-listener"
 JSON=0
 
+# usage: the header's indented command lines, on stderr, and exit 2.
 usage() {
-  sed -n '7,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  awk 'NR > 1 && !/^#/ { exit } /^#   / { sub(/^# /, ""); print }' "${BASH_SOURCE[0]}" >&2
   exit 2
 }
 

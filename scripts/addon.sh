@@ -136,8 +136,8 @@ source "${ROOT}/scripts/lib/addon-events.sh"
 # shellcheck source=lib/stack-lock.sh
 source "${ROOT}/scripts/lib/stack-lock.sh"
 
-# usage: the synopsis from the header, on stdout.
-usage() { sed -n '9,20s/^# *//p' "${BASH_SOURCE[0]}"; }
+# usage: the synopsis, the header's indented command lines, on stdout.
+usage() { awk 'NR > 1 && !/^#/ { exit } /^#   / { sub(/^# */, ""); print }' "${BASH_SOURCE[0]}"; }
 # usage_error REASON: `error: usage: REASON` and the synopsis on stderr, exit 2.
 # In JSON mode, a bad_input error line instead.
 usage_error() {

@@ -249,4 +249,15 @@ rc=$?
 set -e
 [ "$rc" = 2 ] || fail "release-ssh-listener.sh took a ref without a digest"
 
+# The usage names every command the dispatch takes, with no blank line.
+set +e
+usage="$(bash "${ROOT}/scripts/ssh-listener.sh" --help 2>&1)"
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "ssh-listener.sh --help exits 2 ($rc)"
+for cmd in setup allow revoke list status start stop remove; do
+  case "$usage" in *"ssh-listener.sh ${cmd}"* | *"ssh-listener.sh start|${cmd}"*) ;; *) fail "usage misses ${cmd}: ${usage}" ;; esac
+done
+if printf '%s\n' "$usage" | grep -q '^ *$'; then fail "usage has a blank line: ${usage}"; fi
+
 echo "ok: ssh-listener.sh"

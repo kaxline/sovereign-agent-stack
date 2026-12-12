@@ -50,6 +50,10 @@ the stack under another app.
   instead of failing with "no workspace 'main'". `--owner-stdin` is now
   refused for any local workspace, not only `main`. `--slug main` behaves as
   before.
+- `scripts/detector.sh` and `scripts/ssh-listener.sh` list every command in
+  their usage. detector.sh's left out `check` and printed a blank line;
+  ssh-listener.sh's left out `setup`. Both, and `addon.sh`, now take the
+  usage from the header's command lines rather than a fixed line range.
 ### Changed
 
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from

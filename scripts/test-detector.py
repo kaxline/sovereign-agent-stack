@@ -288,4 +288,15 @@ c.expect("POST /check 401 unauthorized" in logged, f"the log names method, path,
 for srv in (internal, host):
     srv.shutdown()
     srv.server_close()
+# detector.sh's usage names every command its case statement takes.
+import subprocess  # noqa: E402
+
+usage = subprocess.run(["bash", str(ROOT / "scripts" / "detector.sh"), "bogus"],
+                       capture_output=True, text=True,
+                       env={**os.environ, "ASSISTANT_DATA_ROOT": str(TMP / "usage-root")})
+c.expect(usage.returncode == 2, f"detector.sh with an unknown command exits 2: {usage.returncode}")
+for cmd in ("init", "rotate", "check"):
+    c.expect(f"scripts/detector.sh {cmd} " in usage.stderr, f"detector.sh usage names {cmd}: {usage.stderr!r}")
+c.expect("\n\n" not in usage.stderr.strip(), f"detector.sh usage has no blank line: {usage.stderr!r}")
+
 c.finish("ok detector service")
