@@ -130,15 +130,13 @@ grep -q '_title="${_title#' "${ROOT}/compose/hermes/bootstrap-api-profile.sh" ||
 # No inline copies of the rule in any tracked shell file or the Makefile.
 # The allowed lines are the rule itself (env_truthy), the hermes-container
 # copies checked against it above, and agent-create.sh's WITH=, an argument
-# rather than a .env flag. The webhook case is the last narrow copy (AS-0175),
-# to be replaced by is_true. Each entry is path, a tab, then the line trimmed.
+# rather than a .env flag. Each entry is path, a tab, then the line trimmed.
 flag_allowed="$(printf '%s\t%s\n' \
   scripts/lib/env.sh '1 | true | yes | on) return 0 ;;' \
   compose/hermes/bootstrap-api-profile.sh '1|true|yes|on) return 0 ;;' \
   compose/hermes/bootstrap-api-profile.sh '1|true|yes|on) TITLE_ENABLED=true ;;' \
   compose/hermes/06-buzz-localhost-proxy.sh '1|true|yes|on) ;;' \
-  scripts/agent-create.sh 'buzz|1|true|yes) attach_buzz=1 ;;' \
-  compose/hermes/bootstrap-api-profile.sh '1|true|TRUE|yes|YES) [ -n "$MESSAGES_WEBHOOK_SECRET" ] && _cmw_on=1 ;;')"
+  scripts/agent-create.sh 'buzz|1|true|yes) attach_buzz=1 ;;')"
 flag_hits="$(cd "$ROOT" && git grep -nE '1 ?\| ?true ?\| ?(TRUE|yes)' -- '*.sh' Makefile ':!scripts/test-*' || true)"
 while IFS= read -r hit; do
   [ -n "$hit" ] || continue
