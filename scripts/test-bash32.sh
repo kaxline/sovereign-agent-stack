@@ -47,7 +47,7 @@ check() {
   fi
 }
 
-for script in scripts/*.sh scripts/lib/*.sh; do
+for script in scripts/*.sh scripts/lib/*.sh upgrades/*.sh; do
   head -1 "$script" | grep -q '^#!/bin/sh' && continue
   check "parse ${script}" bash -n "$script"
 done

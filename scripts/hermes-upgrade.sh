@@ -11,8 +11,9 @@
 # HERMES_AGENT_IMAGE_TAG and HERMES_WEBUI_IMAGE_TAG in .env, adding either
 # line when it is missing, pulls both images, re-runs both profile bootstraps
 # (`make hermes-reload`, since a new agent may add config keys the running
-# profiles lack) and recreates hermes-webui. With BITWARDEN_ENABLED on it
-# rebuilds bitwarden-signin, which is built FROM the agent image.
+# profiles lack) and recreates hermes-webui. It rebuilds the services built
+# FROM the agent image: bitwarden-signin with BITWARDEN_ENABLED on, and
+# client-gateway when COMPOSE_PROFILES lists client-gateway.
 #
 # bash 3.2 compatible.
 set -euo pipefail
@@ -54,6 +55,10 @@ docker compose up -d hermes-webui
 # rebuild or its Chromium stops matching the agent's.
 if env_true BITWARDEN_ENABLED; then
   docker compose --profile core --profile bitwarden up -d --no-deps --build bitwarden-signin
+fi
+# client-gateway is built FROM the agent image too and imports its libraries.
+if has_compose_profile client-gateway; then
+  compose_with_profile client-gateway up -d --no-deps --build client-gateway
 fi
 echo
 echo "Upgraded. Now run the verification block in docs/hermes-webui.md:"

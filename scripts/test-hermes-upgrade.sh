@@ -2,7 +2,8 @@
 # scripts/hermes-upgrade.sh on a synthetic stack: the usage text, the refused
 # tag that leaves .env alone, both tag lines set or added, the commands it
 # runs in order, and the bitwarden-signin rebuild for each BITWARDEN_ENABLED
-# value. docker and make are stubs that record their arguments.
+# value, and the client-gateway rebuild when COMPOSE_PROFILES lists it. docker
+# and make are stubs that record their arguments.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -68,5 +69,14 @@ done
 reset 'HERMES_GATEWAY_TOPOLOGY=multiplex'
 run v0.23.2 0.52.702 > /dev/null || fail "upgrade failed without BITWARDEN_ENABLED"
 grep -q bitwarden "${stack}/calls" && fail "rebuilt bitwarden-signin with BITWARDEN_ENABLED unset"
+grep -q client-gateway "${stack}/calls" && fail "rebuilt client-gateway without its profile"
+
+# --- client-gateway profile: rebuilt after bitwarden-signin --------------------
+reset 'COMPOSE_PROFILES=core, client-gateway' 'BITWARDEN_ENABLED=1'
+run v0.23.2 0.52.702 > /dev/null || fail "upgrade failed with the client-gateway profile"
+[ "$(tail -2 "${stack}/calls")" = "$(printf '%s\n' \
+  'docker compose --profile core --profile bitwarden up -d --no-deps --build bitwarden-signin' \
+  'docker compose --profile core --profile client-gateway up -d --no-deps --build client-gateway')" ] \
+  || fail "no client-gateway rebuild after bitwarden-signin: $(cat "${stack}/calls")"
 
 echo "OK hermes-upgrade.sh"

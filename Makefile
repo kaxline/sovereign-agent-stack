@@ -703,7 +703,7 @@ clean:
 	else \
 		echo "ASSISTANT_DATA_ROOT is ./data — user content under it will be deleted with ./data/."; \
 	fi
-	@read -r -p "Type 'yes' to continue: " confirm; \
+	@printf "Type 'yes' to continue: "; read -r confirm; \
 	if [ "$$confirm" = yes ]; then \
 		docker compose down -v; \
 		rm -rf data/; \

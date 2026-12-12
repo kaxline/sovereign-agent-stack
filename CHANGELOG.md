@@ -18,6 +18,15 @@ the stack under another app.
   there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
   boot on a new `hermes` container again; move to v1.0.0.
 
+### Fixed
+
+- `make hermes-upgrade` rebuilds `client-gateway` when `COMPOSE_PROFILES`
+  lists `client-gateway`. The gateway is built from the agent image, and
+  before this it kept running on the previous Hermes until something else
+  rebuilt it.
+- `make clean` prompts on Linux. Its confirmation used `read -p`, which
+  dash (Debian and Ubuntu's `/bin/sh`) rejects, so it aborted every time.
+
 ## v0.3.23 — 2026-12-11
 
 ### Breaking
