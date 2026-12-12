@@ -36,6 +36,21 @@ the stack under another app.
   bind source under that add-on's directory was missing.
 ### Changed
 
+- Bitwarden: an item whose password (or TOTP) comes back empty is refused as
+  `no_password` (or `no_totp`, 422/400) by both the broker's `/fill` and its
+  sign-in routes. `/fill` answered 400 `no_value` and sign-in 503
+  `unavailable` before, so an agent was told to retry what no retry fixes.
+  The agent's `account_locked` sentence from a sign-in now names the account
+  (`make vault-unlock SLUG=<slug>`) when the call carries a handle, as fills
+  already did. `docs/contracts/credentials.md` lists every broker error code
+  with its status and routes.
+- `scripts/vault.sh restore --force` says what it does: the Vaultwarden
+  database is replaced, while `secrets/`, `local/` and the instance files are
+  merged, so accounts added after the backup are kept. The refusal used to
+  say `--force` would replace them. Behaviour is unchanged.
+- `make doctor` no longer warns about `compose/bitwarden/accounts/*.env`
+  files, and `bitwarden-setup local-init` no longer knows the `stack` step
+  or `STACK_COLLECTION` in `local/state`. No current install writes either.
 - `SEARXNG_URL` is gone from `.env.example`. Nothing read it: compose sets
   n8n's `SEARXNG_URL` to `http://searxng:8080` as a fixed value. A line
   left in an existing `.env` does nothing; to point the stack's searches
