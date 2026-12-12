@@ -141,7 +141,6 @@ READ_CLASSES = {"mail", "messages", "contacts", "calendar", "projects", "memory"
 # An add-on reading these may not let a client allow its entries in cron
 # (permissions.cronClientAllow): text from them could steer an unattended job.
 CRON_CLIENT_REFUSED_READS = {"mail", "messages", "credentials"}
-EGRESS_WORDS = {"llm-proxy", "search", "postgres", "internet"}
 STACK_SERVICES = {"llm", "search", "storage", "postgres", "neo4j", "redis", "secrets", "scheduler"}
 SETTING_TYPES = {"string", "int", "bool", "choice", "port", "secret", "url", "path", "list", "date"}
 # Instance fields the stack owns and stores beside an instance's settings
