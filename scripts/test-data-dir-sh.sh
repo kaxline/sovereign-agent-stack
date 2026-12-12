@@ -162,7 +162,15 @@ printf 'ok: migrate <to> honours an exported ASSISTANT_DATA_ROOT\n'
 # --- migrate refusals ---
 printf 'hermes\n' > "${tmp}/running"
 dd_fails migrate '~/moved2' '~/moved3'
-has "migrate refuses while hermes runs" "Stop the stack before migrating (running: hermes"
+has "migrate refuses while hermes runs" "Stop the stack before migrating; it is running (hermes)"
+# Any running service counts, not only the ones that once had a list.
+printf 'hermes-worker\nsignal-cli\n' > "${tmp}/running"
+dd_fails migrate '~/moved2' '~/moved3'
+has "migrate refuses while hermes-worker runs" "it is running (hermes-worker signal-cli)"
+[ ! -e "${home}/moved3" ] || fail "refused migrate created the destination"
+dd migrate --force '~/moved2' '~/moved3'
+has "migrate --force warns" "WARNING: migrating while the stack is running (hermes-worker signal-cli)"
+[ "$(env_root)" = "${home}/moved3" ] || fail "migrate --force did not retarget: $(env_root)"
 : > "${tmp}/running"
 dd_fails migrate '~/moved2' '~/moved2/inner'
 has "migrate refuses nested roots" "must not nest"

@@ -18,6 +18,13 @@ the stack under another app.
   there. A `HERMES_AGENT_IMAGE_TAG` of your own on v0.23.x can fail first
   boot on a new `hermes` container again; move to v1.0.0.
 
+### Changed
+
+- `data-dir.sh migrate` now refuses while any service of the stack is
+  running, not only hermes, hermes-webui, lightrag, n8n and gpt-researcher.
+  hermes-worker, signal-cli and most other services mount the data root
+  too. Stop the stack with `make down`, or pass `--force` as before.
+
 ## v0.3.23 — 2026-12-11
 
 ### Breaking
