@@ -143,80 +143,16 @@ def _is_fully_patched(text: str) -> bool:
     )
 
 
-def _needs_migration(text: str) -> bool:
-    return (
-        MARKER in text
-        and "merge_projects_with_library" in text
-        and "materialize_library_project" in text
-        and not _is_fully_patched(text)
-    )
-
-
-def migrate(text: str) -> str:
-    """Rewrite an older overlay that still imports from /bootstrap or swallows errors."""
-    # Durable import path.
-    text = text.replace(
-        'if "/bootstrap" not in sys.path:\n            sys.path.insert(0, "/bootstrap")',
-        f'if "{IMPORT_DIR}" not in sys.path:\n            sys.path.insert(0, "{IMPORT_DIR}")',
-    )
-    text = text.replace(
-        'if "/bootstrap" not in sys.path:\n                sys.path.insert(0, "/bootstrap")',
-        f'if "{IMPORT_DIR}" not in sys.path:\n                sys.path.insert(0, "{IMPORT_DIR}")',
-    )
-
-    # Silent merge/get failures → stderr.
-    text = text.replace(
-        """    except Exception:
-        pass
-    return {
-        "projects": projects,
-        "active_id": pdb.get_active_id(conn)}""",
-        """    except Exception as e:
-        print(f"[projects-library] merge failed: {e!r}", file=sys.stderr, flush=True)
-    return {
-        "projects": projects,
-        "active_id": pdb.get_active_id(conn)}""",
-    )
-    text = text.replace(
-        """        except Exception:
-            pass
-        active_id = pdb.get_active_id(conn)""",
-        """        except Exception as e:
-            print(f"[projects-library] merge failed: {e!r}", file=sys.stderr, flush=True)
-        active_id = pdb.get_active_id(conn)""",
-    )
-    text = text.replace(
-        """    except Exception:
-        pass
-    return _ok(rid, {"project": _require_project(pdb, conn, params).to_dict()})""",
-        """    except Exception as e:
-        print(f"[projects-library] get failed: {e!r}", file=sys.stderr, flush=True)
-    return _ok(rid, {"project": _require_project(pdb, conn, params).to_dict()})""",
-    )
-    text = text.replace(
-        """        except Exception:
-            pdb.set_active(conn, _require_project(pdb, conn, params).id)""",
-        """        except Exception as e:
-            print(f"[projects-library] set_active failed: {e!r}", file=sys.stderr, flush=True)
-            pdb.set_active(conn, _require_project(pdb, conn, params).id)""",
-    )
-    return text
-
-
 def patch(path: Path) -> str:
     if not path.is_file():
         return f"skip missing {path}"
     text = path.read_text()
 
+    # A container still holding an older version of this overlay (imports from
+    # /bootstrap) is not "already patched": it reports the anchors as missing,
+    # and recreating the container starts it from upstream text again.
     if _is_fully_patched(text):
         return f"already patched {path}"
-
-    if _needs_migration(text):
-        migrated = migrate(text)
-        if migrated == text:
-            return f"migrate noop {path} (unexpected shape)"
-        path.write_text(migrated)
-        return f"migrated {path}"
 
     replacements = (
         (OLD_PAYLOAD, NEW_PAYLOAD, "_projects_payload"),
