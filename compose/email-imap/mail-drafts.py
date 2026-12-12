@@ -27,8 +27,8 @@ if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
 import jxa  # noqa: E402
-import mail_credentials  # noqa: E402
 import mail_drafts as md  # noqa: E402
+import mail_errors  # noqa: E402
 import mail_imap_conn  # noqa: E402
 
 
@@ -76,18 +76,18 @@ def main() -> int:
                 if any(stats.as_dict().values()):
                     print(json.dumps(stats.as_dict()), flush=True)
                 time.sleep(args.interval)
-    except jxa.AutomationDenied:
-        print("mail-drafts: macOS didn't allow this program to control Mail. Allow it under"
-              " System Settings > Privacy & Security > Automation; see docs/email.md.", file=sys.stderr)
-        return 4
-    except (mail_imap_conn.AuthFailed, mail_credentials.MissingPassword) as exc:
-        print(f"mail-drafts: {exc}", file=sys.stderr)
-        return 4
-    except (jxa.ScriptError, mail_imap_conn.ImapError) as exc:
-        print(f"mail-drafts: {exc}", file=sys.stderr)
-        return 5
     except KeyboardInterrupt:
         return 0
+    except Exception as exc:
+        code = mail_errors.failure_code(exc)
+        if code is None:
+            raise
+        if isinstance(exc, jxa.AutomationDenied):
+            print("mail-drafts: macOS didn't allow this program to control Mail. Allow it under"
+                  " System Settings > Privacy & Security > Automation; see docs/email.md.", file=sys.stderr)
+        else:
+            print(f"mail-drafts: {exc}", file=sys.stderr)
+        return code
     return 0
 
 

@@ -37,9 +37,8 @@ _LIB = Path(__file__).resolve().parent / "lib"
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
-import mail_credentials  # noqa: E402
+import mail_errors  # noqa: E402
 import mail_imap  # noqa: E402
-import mail_imap_conn  # noqa: E402
 import mail_index as mi  # noqa: E402
 import mail_script as ms  # noqa: E402
 
@@ -100,20 +99,15 @@ def _classify(exc: BaseException) -> tuple[str, int, str]:
         return "bad_config", 2, f"config: {exc}"
     if isinstance(exc, mi.LayoutError):
         return "bad_layout", 3, str(exc)
-    if isinstance(exc, ms.AutomationDenied):
-        return "permission_denied", 4, ("macOS didn't allow this program to control Mail. Allow it under"
-                                        " System Settings > Privacy & Security > Automation; see docs/email.md.")
+    kind = mail_errors.failure_kind(exc)
+    if kind == "permission_denied":
+        return kind, 4, ("macOS didn't allow this program to control Mail. Allow it under"
+                         " System Settings > Privacy & Security > Automation; see docs/email.md.")
+    if kind is not None:
+        return kind, mail_errors.CODES[kind], str(exc)
     if isinstance(exc, PermissionError):
         return "permission_denied", 4, ("permission denied reading the store. With source = \"store\", macOS needs"
                                         " Full Disk Access for the program running the indexer; see docs/email.md.")
-    if isinstance(exc, mail_credentials.MissingPassword):
-        return "password_missing", 4, str(exc)
-    if isinstance(exc, mail_imap_conn.AuthFailed):
-        return "login_refused", 4, str(exc)
-    if isinstance(exc, mail_imap_conn.Unreachable):
-        return "server_unreachable", 5, str(exc)
-    if isinstance(exc, (ms.ScriptError, mail_imap_conn.ImapError)):
-        return "server_error", 5, str(exc)
     # Type name only: the message or a traceback could carry message content.
     return "failed", 1, f"unexpected {type(exc).__name__}"
 
