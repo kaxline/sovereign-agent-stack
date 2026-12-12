@@ -316,21 +316,16 @@ class Broker:
         if field == "totp" and not meta.has_totp:
             raise HttpError(400, "no_totp")
         bw = self.bws[meta.account]
-        value = failure = None
+        value = None
         try:
             try:
-                value = bwcli.read_value(bw, meta.item_id, field, resync=lambda: self._resync(meta.account))
-            except BwError as exc:
-                failure = exc.error_class
-            if failure is not None:
-                if field == "totp" and failure in ("unknown", "absent"):
-                    raise HttpError(400, "no_totp")
-                if failure == "absent":
-                    # A sync did not reveal it, so this is the item or a permission, not a blip.
-                    raise HttpError(422, "no_password")
-                raise HttpError(503, "account_locked" if failure in ("locked", "auth") else "unavailable")
-            if not value:
-                raise HttpError(400, "no_value")
+                value = bwcli.read_secret(bw, meta.item_id, field, resync=lambda: self._resync(meta.account))
+            except bwcli.SecretUnavailable as exc:
+                code = exc.code
+            else:
+                code = None
+            if code is not None:
+                raise HttpError(bwcli.READ_STATUS[code], code)
             # A release can land while bw ran; it wins.
             if self.vault.get(handle) is None:
                 raise HttpError(404, "unknown_handle")

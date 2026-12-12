@@ -134,6 +134,48 @@ def read_value(bw, item_id: str, field: str, resync=None) -> str:
     return get(item_id)
 
 
+# The codes read_secret raises, with the HTTP status /fill and the sign-in routes answer them with.
+READ_STATUS = {
+    "no_totp": 400,
+    # Not transient: the item yields no value even after a sync, so a retry is pointless.
+    "no_password": 422,
+    "account_locked": 503,
+    "unavailable": 503,
+}
+
+
+class SecretUnavailable(Exception):
+    """read_secret could not return a value; ``code`` is a READ_STATUS key, the text is the code alone."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _read_code(field: str, error_class: str | None) -> str:
+    """The agent-facing code for a failed read: ``error_class`` is the BwError class, None an empty value.
+
+    An unclassified failure on a TOTP read means bw found no authenticator key, as "absent" does.
+    An empty value is as missing as an absent one, and no retry fills it.
+    """
+    if error_class in (None, "absent") or (field == "totp" and error_class == "unknown"):
+        return "no_totp" if field == "totp" else "no_password"
+    return "account_locked" if error_class in ("locked", "auth") else "unavailable"
+
+
+def read_secret(bw, item_id: str, field: str, resync=None) -> str:
+    """``read_value``, with every failure and an empty value raised as ``SecretUnavailable``."""
+    value = failure = None
+    try:
+        value = read_value(bw, item_id, field, resync=resync)
+    except BwError as exc:
+        failure = exc.error_class
+    # Raised here, outside the except block, so the exception carries no __context__.
+    if failure is not None or not value:
+        raise SecretUnavailable(_read_code(field, failure))
+    return value
+
+
 def run_bw(bw_path: str, data_dir: Path | str, args: list[str], secret_env: dict[str, str],
            stdin: str | None = None, extra_env: dict[str, str] | None = None) -> tuple[int, str, str]:
     """Run bw once with an allowlisted environment and return ``(code, stdout, stderr)``.

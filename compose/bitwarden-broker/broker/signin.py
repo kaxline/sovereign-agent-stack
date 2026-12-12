@@ -34,7 +34,6 @@ import threading
 
 from . import bwcli, cdp
 from . import origins as origins_mod
-from .bwcli import BwError
 from .signin_client import HEALTH_TIMEOUT_SECONDS, SignerUnavailable
 
 LOG = logging.getLogger("broker.signin")
@@ -55,10 +54,8 @@ _SUBMIT = re.compile(r"sign[\s_-]?(in|on)\b|log[\s_-]?in\b|next|continue|submit|
 STATUS = {
     "busy": 409, "no_session": 409, "stale_ref": 409, "origin_mismatch": 403,
     "not_a_secret_field": 422, "no_totp": 400, "handover_refused": 409, "page_error": 502,
-    "timeout": 504, "signer_unavailable": 503, "sandbox_unavailable": 503,
-    "account_locked": 503, "unknown_handle": 404, "unavailable": 503,
-    # Not transient: the item yields no password even after a sync, so a retry is pointless.
-    "no_password": 422,
+    "timeout": 504, "signer_unavailable": 503, "sandbox_unavailable": 503, "unknown_handle": 404,
+    **bwcli.READ_STATUS,
 }
 # Codes the signer raises after ending its own session.
 ENDED_BY_SIGNER = ("timeout", "page_error")
@@ -337,19 +334,13 @@ class SignIn:
         return snapshot
 
     def _read(self, bw, item, field: str) -> str:
-        """Read the item's secret through ``bwcli.read_value``, as the agent's codes."""
+        """Read the item's secret through ``bwcli.read_secret``, as the agent's codes."""
         resync = (lambda: self.resync(item.account)) if self.resync is not None else None
         try:
-            return bwcli.read_value(bw, item.item_id, field, resync=resync)
-        except BwError as exc:
-            # An unclassified failure on a TOTP read has always meant "no authenticator key";
-            # "absent" now names the same thing, and both keep the agent's own code.
-            if field == "totp" and exc.error_class in ("unknown", "absent"):
-                raise SignInError("no_totp") from None
-            if exc.error_class == "absent":
-                raise SignInError("no_password") from None
-            raise SignInError("account_locked" if exc.error_class in ("locked", "auth")
-                              else "unavailable") from None
+            return bwcli.read_secret(bw, item.item_id, field, resync=resync)
+        except bwcli.SecretUnavailable as exc:
+            code = exc.code
+        raise SignInError(code)
 
     def _fill(self, item, ref: int, field: str) -> dict:
         if field == "totp" and not item.has_totp:
@@ -360,8 +351,6 @@ class SignIn:
         value = None
         try:
             value = self._read(bw, item, field)
-            if not value:
-                raise SignInError("unavailable")
             if self.vault.get(item.handle) is None:
                 raise SignInError("unknown_handle")  # a release landed while bw ran; it wins
             if self.touch is not None:

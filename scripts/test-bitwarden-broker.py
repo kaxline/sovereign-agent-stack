@@ -889,6 +889,34 @@ def test_absent_is_its_own_class() -> None:
     expect(bwcli.classify("Not found.") == ("unknown", None), "an id bw does not have stays unknown")
 
 
+def test_read_secret_codes() -> None:
+    """/fill and the sign-in routes take their read codes from bwcli: one table, one empty-value rule."""
+    class Stub:
+        def __init__(self, result):
+            self.result = result
+        def get_password(self, _item_id):
+            if self.result in bwcli.ERROR_CLASSES:
+                raise bwcli.BwError(self.result)
+            return self.result
+        get_totp = get_password
+
+    cases = [("password", "absent", "no_password"), ("totp", "absent", "no_totp"),
+             ("totp", "unknown", "no_totp"), ("password", "unknown", "unavailable"),
+             ("password", "", "no_password"), ("totp", "", "no_totp"),
+             ("password", "locked", "account_locked"), ("totp", "auth", "account_locked"),
+             ("password", "network", "unavailable"), ("password", "rate_limited", "unavailable")]
+    for field, result, want in cases:
+        try:
+            bwcli.read_secret(Stub(result), "id", field)
+            fail(f"{field}/{result!r}: no exception")
+        except bwcli.SecretUnavailable as exc:
+            expect(exc.code == want, f"{field}/{result!r}: got {exc.code}, want {want}")
+            expect(exc.__context__ is None, f"{field}/{result!r}: the exception carries a context")
+    expect(bwcli.read_secret(Stub("v"), "id", "password") == "v", "a value is returned")
+    for code, status in bwcli.READ_STATUS.items():
+        expect(signin.STATUS[code] == status, f"signin.STATUS[{code}] differs from bwcli.READ_STATUS")
+
+
 def test_absent_leaves_the_account_alone() -> None:
     """A value one item does not hold says nothing about the account, so neither state nor error_class moves."""
     with tempfile.TemporaryDirectory() as tmp, captured() as out:
@@ -3067,6 +3095,7 @@ def main() -> None:
     test_node_warning_noise()
     test_absent_is_its_own_class()
     test_absent_leaves_the_account_alone()
+    test_read_secret_codes()
     test_manual_unlock_and_lock()
     test_denylist()
     test_write_atomic()

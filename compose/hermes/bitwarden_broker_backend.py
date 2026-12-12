@@ -12,8 +12,8 @@ The bwbroker plugin (compose/hermes/plugins/bwbroker) imports this module from
 beside its __init__.py; 14-install-bwbroker-plugin.sh puts both there. This is
 the one broker client: the fill overlay (patch-bitwarden-broker-fill.py) and the
 sign-in actions (vault_bitwarden_signin.py) import it as
-plugins.bwbroker.bitwarden_broker_backend and use its call(), error_code() and
-PREFIX.
+plugins.bwbroker.bitwarden_broker_backend and use its call(), error_code(),
+error_sentence() and PREFIX.
 
 A broker that is down, or answers with something other than JSON, lists no
 items and gives no metadata rather than raising: a raise would surface in
@@ -99,6 +99,36 @@ def error_code(payload: Any) -> str:
     """The broker's fixed error code from an error body, or "unavailable"."""
     code = payload.get("error") if isinstance(payload, dict) else None
     return code if isinstance(code, str) and ERROR_CODE.fullmatch(code) else "unavailable"
+
+
+# What the agent is told for a broker error code that both the fill overlay and the sign-in
+# actions can get. Each merges its own codes on top and passes the result to error_sentence.
+UNAVAILABLE_SENTENCE = "Bitwarden is unavailable right now. Try again shortly, or ask the user to check make doctor."
+ERROR_SENTENCES = {
+    "unknown_handle": "No Bitwarden login with that handle. Use browser_vault action=list.",
+    "no_totp": "This Bitwarden login has no authenticator key.",
+    "no_password": "This Bitwarden login has no password the agent account can read. Retrying will not help: "
+                   "tell the user to check the item has a password, and that the collection holding it does "
+                   "not hide passwords from the agent's account.",
+    "sign_in_only": "This Bitwarden login is set up for sign_in. Call browser_vault action=sign_in with this handle.",
+    "account_locked": "The Bitwarden account holding this login is locked. Ask the user to run {unlock}.",
+}
+_SLUG = re.compile(r"[a-z0-9-]{1,64}")
+
+
+def handle_slug(handle: Any) -> Optional[str]:
+    """The account slug a bwbroker handle names, or None when it is not one."""
+    if not isinstance(handle, str) or not handle.startswith(PREFIX):
+        return None
+    slug = handle[len(PREFIX):].partition("/")[0]
+    return slug if _SLUG.fullmatch(slug) else None
+
+
+def error_sentence(code: str, sentences: dict, default: str, handle: Any = None, **fields: str) -> str:
+    """``sentences[code]`` (else ``default``) for the agent; {unlock} names the handle's account when it can."""
+    slug = handle_slug(handle)
+    unlock = f"make vault-unlock SLUG={slug}" if slug else "make vault-unlock"
+    return sentences.get(code, default).format(unlock=unlock, **fields)
 
 
 def in_cron_turn() -> bool:

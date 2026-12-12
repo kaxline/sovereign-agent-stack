@@ -75,7 +75,7 @@ META_NONE_ANCHORS = (
 META_NONE = (
     f"    {MARKER} (broker down)\n"
     "    if meta is None and _bwbroker_owns(backend, handle) and _bwbroker_down():\n"
-    "        return json.dumps({\"success\": False, \"error\": _BWBROKER_UNAVAILABLE})\n"
+    "        return json.dumps({\"success\": False, \"error\": _bwbroker().UNAVAILABLE_SENTENCE})\n"
 )
 
 CODE_ANCHOR = (
@@ -115,21 +115,16 @@ HELPERS = f"{MARKER}\n" + r'''# A bwbroker: login is filled by the Bitwarden bro
 _BWBROKER_NAME = "bwbroker"
 _BWBROKER_FILL_TIMEOUT = 30.0  # the broker's own CDP deadline is 10 s, after bw has returned the value
 _BWBROKER_STATUS_TIMEOUT = 2.0
-_BWBROKER_UNAVAILABLE = "Bitwarden is unavailable right now. Try again shortly, or ask the user to check make doctor."
 _BWBROKER_OTHER = "Bitwarden could not fill this login. Try again shortly, or ask the user to check make doctor."
+# Fill-only codes; the backend's ERROR_SENTENCES holds the ones the sign-in actions share.
 _BWBROKER_ERRORS = {
     "target_not_found": "The tab closed before the fill ran. Nothing was written. Open the login page again and retry.",
     "no_field": "No {what} field on the current page. Nothing was written.",
     "write_unconfirmed": "The {what} was written but the page did not confirm it. Check the form before submitting.",
     "page_error": "The page failed while the {what} was being written. Reload the page and retry once.",
     "cdp_unavailable": "Bitwarden could not finish the fill in this tab. Check the form, then retry once.",
-    "unknown_handle": "No Bitwarden login with that handle. Use browser_vault action=list.",
-    "no_totp": "This Bitwarden login has no authenticator key. Call enter_code without a handle so the user is asked.",
-    "sign_in_only": "This Bitwarden login is set up for sign_in. Call browser_vault action=sign_in with this handle.",
-    "no_password": "This Bitwarden login has no password the agent account can read. Retrying will not help: tell the user to check the item has a password, and that the collection holding it does not hide passwords from the agent's account.",
-    "account_locked": "The Bitwarden account holding this login is locked. Ask the user to run "
-                      "make vault-unlock SLUG={slug}.",
 }
+_BWBROKER_NO_TOTP_NEXT = " Call enter_code without a handle so the user is asked."
 _BWBROKER_NEXT = {
     "password": "Submit. If the site then asks for a verification code, call browser_vault action=enter_code with this handle.",
     "totp": "Submit the form (many sites auto-submit when the last digit lands).",
@@ -161,13 +156,6 @@ def _bwbroker_call(method: str, path: str, body: Optional[dict] = None, *,
 
 def _bwbroker_down() -> bool:
     return _bwbroker_call("GET", "/health", timeout=_BWBROKER_STATUS_TIMEOUT) is None
-
-
-def _bwbroker_slug(handle: str) -> str:
-    import re
-
-    slug = handle[len(_bwbroker().PREFIX):].partition("/")[0]
-    return slug if re.fullmatch(r"[a-z0-9-]{1,64}", slug) else "<slug>"
 
 
 def _bwbroker_origin(value: Any) -> Optional[str]:
@@ -245,7 +233,7 @@ def _bwbroker_register(entry: Any) -> None:
 
 def _bwbroker_refusal(code: str, handle: str, meta: Any, found: Optional[str], field: str) -> dict[str, Any]:
     if code == "unavailable":
-        return {"success": False, "error": _BWBROKER_UNAVAILABLE}
+        return {"success": False, "error": _bwbroker().UNAVAILABLE_SENTENCE}
     if code == "origin_mismatch":
         out = {"success": False, "error_type": "origin_mismatch",
                "error": (f"Refused: current page origin ({found or 'unknown'}) does not match the vault item's bound "
@@ -255,7 +243,11 @@ def _bwbroker_refusal(code: str, handle: str, meta: Any, found: Optional[str], f
             out["next"] = _BWBROKER_OTHER_ACCOUNT
         return out
     what = "password" if field == "password" else "one-time-code"
-    text = _BWBROKER_ERRORS.get(code, _BWBROKER_OTHER).format(what=what, slug=_bwbroker_slug(handle))
+    broker = _bwbroker()
+    text = broker.error_sentence(code, {**broker.ERROR_SENTENCES, **_BWBROKER_ERRORS}, _BWBROKER_OTHER,
+                                 handle, what=what)
+    if code == "no_totp":
+        text += _BWBROKER_NO_TOTP_NEXT
     return {"success": False, "error_type": code, "error": text}
 
 
@@ -304,12 +296,12 @@ def _bwbroker_fill(handle: str, meta: Any, page_origin: str, task_id: str, field
     ``page_origin``. Runs where core resolves and writes: after the origin pre-check, inside fill_context.
     PluginLoginBackend.resolve_password is never called."""
     if meta is None:
-        return json.dumps({"success": False, "error": _BWBROKER_UNAVAILABLE})
+        return json.dumps({"success": False, "error": _bwbroker().UNAVAILABLE_SENTENCE})
     try:
         from agent.redact import vault_redaction_base
         base = vault_redaction_base()
     except Exception:  # health: allow BLE001 -- without the digest overlay a filled value could not be scrubbed
-        return json.dumps({"success": False, "error": _BWBROKER_UNAVAILABLE})
+        return json.dumps({"success": False, "error": _bwbroker().UNAVAILABLE_SENTENCE})
     # Before the tab: a sign-in-only item has one way in, and this is the refusal that names it.
     # The tab helper's own refusals read as "retry the fill", which is advice this item can never
     # satisfy, so they must not come first.
@@ -324,7 +316,7 @@ def _bwbroker_fill(handle: str, meta: Any, page_origin: str, task_id: str, field
     reply = _bwbroker_call("POST", "/fill", {"handle": handle, "target_id": target_id, "browser": browser,
                                              "field": field, "base": base})
     if reply is None:
-        return json.dumps({"success": False, "error": _BWBROKER_UNAVAILABLE})
+        return json.dumps({"success": False, "error": _bwbroker().UNAVAILABLE_SENTENCE})
     status, payload = reply
     found = None
     if status == 200 and isinstance(payload, dict):
