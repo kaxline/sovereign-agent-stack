@@ -253,6 +253,22 @@ for s in scripts/doctor.sh scripts/coding-root.sh scripts/context-root.sh \
   fi
 done
 
+# No tracked script, upgrade or Makefile keeps a private `grep ^KEY= | cut -d= -f2-`
+# reader (AS-0170). Named exceptions, each reading something env_get does not:
+# doctor.sh and vault.sh read the Bitwarden config format (spaces around =),
+# scripts/env.sh and upgrades/v0.3.17.sh read the raw line on purpose (quotes
+# kept), and scripts/fixture-prepare.sh is a test stub with no lib on its path.
+env_reader_exceptions="scripts/doctor.sh scripts/vault.sh scripts/env.sh upgrades/v0.3.17.sh scripts/fixture-prepare.sh"
+# shellcheck disable=SC2016  # a regex: $ and {} match those characters
+env_reader_hits="$(cd "$ROOT" && git grep -lE 'grep[^|]*\^[^|]*=[^|]*\|.*cut -d= ?-f ?2-' -- scripts upgrades Makefile \
+  ':!scripts/test-*' ':!scripts/lib/env.sh' || true)"
+for s in $env_reader_hits; do
+  case " ${env_reader_exceptions} " in
+    *" ${s} "*) continue ;;
+  esac
+  fail "${s} reads a .env file with grep | cut; use env_get or env_get_file"
+done
+
 # --- lib/env.sh: upsert_env and remove_env -------------------------------
 
 f="${tmp}/a.env"
