@@ -124,12 +124,14 @@ async def health(_request: Request) -> JSONResponse:
 
 @mcp.custom_route("/watermark", methods=["GET"])
 async def watermark(_request: Request) -> PlainTextResponse:
-    """Content-free: the newest unreported message id, or "none". For a cron
-    monitor that should run the triage job only when something is pending."""
+    """Content-free: the newest unreported message id, or "none". The triage
+    job's monitor script polls it (scripts/lib/triage-cron.sh) and runs the job
+    only when something is pending. 503 when the index can't be opened, as
+    mail-mcp answers, so Hermes skips the tick instead of running the model."""
     try:
         db = mq.connect(INDEX)
     except mq.IndexUnavailable:
-        return PlainTextResponse("unavailable")
+        return PlainTextResponse("index unavailable\n", status_code=503)
     try:
         return PlainTextResponse(mq.watermark(db, TRIAGE_STATE))
     finally:

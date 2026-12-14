@@ -24,11 +24,5 @@ triage_cron_gate() {
   grep -qs 'mail-mcp:8000' data/hermes/config.yaml \
     || die "the default Hermes profile has no mail MCP; re-run hermes-api-bootstrap and hermes-browser-bootstrap"
 }
-# The job's monitor polls this route; an old mail-mcp image doesn't have it,
-# and every tick would then fail and send a failure notice.
-triage_cron_ready() {
-  docker compose exec -T hermes python3 -c 'import urllib.request as u; u.urlopen("http://mail-mcp:8000/watermark", timeout=10)' >/dev/null 2>&1 \
-    || die "hermes can't reach http://mail-mcp:8000/watermark; rebuild mail-mcp with: docker compose up -d --build mail-mcp"
-}
 
 triage_cron mail-triage mail mail-mcp "every 15m" compose/hermes/mail-triage-prompt.md "$@"

@@ -147,8 +147,8 @@ def status(db: sqlite3.Connection) -> dict:
 def watermark(db: sqlite3.Connection) -> str:
     """One stable line that changes only when newer mail is indexed.
 
-    For schedulers that skip work while it's unchanged (Hermes cron
-    --monitor-url). Holds no message content, because a scheduler may paste
+    For schedulers that skip work while it's unchanged (the triage job's
+    monitor script). Holds no message content, because a scheduler may paste
     it straight into a prompt. Ids are the index's own and count up as mail
     is indexed, across every account.
     """

@@ -279,8 +279,8 @@ name is refused with a pointer to `messages_chats`.
 `<events dir>/.triage.json`. It covers the chats named in the watcher's
 `notify.chats`, which the watcher records in the index. Its first call starts
 24 hours back. `GET /watermark` returns the newest unreported message id, or
-`none`. It's content-free, for a scheduler that should run the triage job
-only when something is pending.
+`none`, or 503 when the index can't be opened. It's content-free, for a
+scheduler that should run the triage job only when something is pending.
 
 **Forwarder.** With `MESSAGES_WEBHOOK_URL` and `MESSAGES_WEBHOOK_SECRET` (or
 `_SECRET_FILE`) set, the server also forwards the watcher's outbox

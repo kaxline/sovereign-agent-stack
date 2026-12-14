@@ -1107,11 +1107,12 @@ if has_profile mail || [[ "$mail_on" -eq 1 ]]; then
       ok "mail-mcp container is running"
       # mail-mcp is built locally and `make up` doesn't rebuild it, so code
       # changes can sit unused. The watermark route is the newest addition.
-      if docker compose exec -T hermes python3 -c 'import urllib.request as u; u.urlopen("http://mail-mcp:8000/watermark", timeout=10)' >/dev/null 2>&1; then
-        ok "mail-mcp answers /watermark (image is current)"
-      else
-        bad "mail-mcp has no /watermark route — its image is out of date; run: docker compose up -d --build mail-mcp"
-      fi
+      case "$( (source scripts/lib/triage-cron.sh && triage_watermark_status mail-mcp) )" in
+        200) ok "mail-mcp answers /watermark (image is current)" ;;
+        503) warn "mail-mcp can't open its index, so the mail triage job skips every tick; see the index status above" ;;
+        404) bad "mail-mcp has no /watermark route — its image is out of date; run: docker compose up -d --build mail-mcp" ;;
+        *) bad "hermes can't reach http://mail-mcp:8000/watermark; run: docker compose up -d --build mail-mcp" ;;
+      esac
     elif has_profile mail; then
       warn "mail-mcp not running — make up with mail in COMPOSE_PROFILES"
     fi

@@ -96,7 +96,8 @@ def mail_thread(id: int, limit: int = 50) -> dict:
 @mcp.custom_route("/watermark", methods=["GET"])
 async def watermark(_request: Request) -> PlainTextResponse:
     """`newest_id=<n>`, changing only when newer mail is indexed; no content.
-    Point Hermes cron --monitor-url here so a job runs only on new mail."""
+    The triage job's monitor script polls it (scripts/lib/triage-cron.sh), so
+    the job runs only on new mail. 503 when the index can't be opened."""
     try:
         db = mq.connect(INDEX)
     except mq.IndexUnavailable:

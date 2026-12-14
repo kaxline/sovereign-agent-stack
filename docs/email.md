@@ -1027,7 +1027,8 @@ Re-run it (or schedule it) to pick up new mail. `mail_status` reports the last
 run.
 
 **Watermark.** `GET http://mail-mcp:8000/watermark` returns one line,
-`newest_id=<n>`, which changes only when newer mail is indexed. Schedulers
+`newest_id=<n>`, which changes only when newer mail is indexed, or answers
+503 when the index can't be opened, and Hermes then skips the tick. Schedulers
 that skip work while a source is unchanged can poll it. It never includes
 message content, because a scheduler may paste it into a prompt as is.
 Message ids are the index's own: they count up as mail is indexed, across
