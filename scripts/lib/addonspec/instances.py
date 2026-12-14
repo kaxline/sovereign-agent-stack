@@ -18,7 +18,7 @@ from .rules import (
     ACCESS, INSTANCE_ACCESS_LEVELS, KEY_TEXT_RE, SECRET_REF_RE, SETTING_REF_RE, SLUG_RE,
     UNATTENDED_PROFILE,
 )
-from .model import truthy
+from .model import entry_params, truthy, without_write_tools
 from .validate import endpoint_auth
 
 
@@ -181,10 +181,7 @@ def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile:
     with the reason. The checks run in the order instances_plan() lists them."""
     inst = mcp["instances"]
     title = mcp.get("title", manifest["title"])
-    env = mcp.get("env", {})
-    timeout = environ.get(env.get("timeout", ""), "") or str(mcp["timeout"])
-    connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
-    flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
+    timeout, connect, flag = entry_params(manifest, mcp, environ)
     flag_on = truthy(environ.get(flag))
     auth = inst.get("auth")
     header_secret = instance_header_secret(inst)
@@ -287,8 +284,6 @@ def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile:
             return replace(off, reason=f"key {secret} is {problem}; {why}")
     pins, tools = mcp.get("pin", []), mcp["tools"]
     if use == "ro":
-        write = set(mcp.get("writeTools", []))
-        pins = [t for t in pins if t not in write]
-        tools = [t for t in tools if t not in write]
+        pins, tools = without_write_tools(mcp, pins), without_write_tools(mcp, tools)
     return replace(off, on=True, keyfile=str(keyfile) if keyfile else "", pins=tuple(pins),
                    tools=tuple(tools), headers=filled)

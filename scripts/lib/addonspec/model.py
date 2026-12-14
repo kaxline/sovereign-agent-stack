@@ -127,3 +127,20 @@ def raw_instance_template(entry) -> str | None:
             and NAME_RE.match(name.replace("{slug}", "x"))):
         return None
     return name
+
+
+def entry_params(manifest: dict, mcp: dict, environ) -> tuple[str, str, str]:
+    """(timeout, connect timeout, flag) of MCP, an entry of valid MANIFEST: the
+    timeouts from the env vars its mcp.env names when ENVIRON sets them, else
+    its own; the flag is its when.gate, else builtin.flag."""
+    env = mcp.get("env", {})
+    timeout = environ.get(env.get("timeout", ""), "") or str(mcp["timeout"])
+    connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
+    flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
+    return timeout, connect, flag
+
+
+def without_write_tools(mcp: dict, names: list[str]) -> list[str]:
+    """NAMES less the entry's writeTools: what a read-only profile may list or pin."""
+    write = set(mcp.get("writeTools", []))
+    return [t for t in names if t not in write]

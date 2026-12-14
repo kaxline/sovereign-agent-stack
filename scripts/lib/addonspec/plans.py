@@ -15,7 +15,8 @@ from .rules import (
     SLUG_RE, TOOL_RE,
 )
 from .model import (
-    is_str_list, mcp_entries, raw_instance_template, raw_mcp_list, truthy,
+    entry_params, is_str_list, mcp_entries, raw_instance_template, raw_mcp_list, truthy,
+    without_write_tools,
 )
 from .validate import (
     checked_dir,
@@ -25,6 +26,17 @@ from .instances import (
     is_endpoint, resolve_instance, store_slugs,
 )
 
+
+
+def _plan_line(fields: list[str], where: str | None) -> str | None:
+    """FIELDS joined with |, or None when a value holds | or a newline, which
+    would split the line. WHERE names what is skipped in a warning on stderr;
+    None skips without one."""
+    if any("|" in f or "\n" in f for f in fields):
+        if where is not None:
+            print(f"warning: skipping {where}: a value contains | or a newline", file=sys.stderr)
+        return None
+    return "|".join(fields)
 
 def _mcp_url(manifest: dict, mcp: dict, environ) -> str:
     """The entry's service URL, which mcp.env.url may override."""
@@ -41,10 +53,9 @@ def _raw_mcp_urls(manifest, environ) -> list[tuple[dict, list[str]]]:
     if not isinstance(manifest, dict):
         return out
     services = manifest.get("services")
-    raw = manifest.get("mcp")
     if not isinstance(services, dict):
         return out
-    for entry in raw if isinstance(raw, list) else [raw]:
+    for entry in raw_mcp_list(manifest):
         if not isinstance(entry, dict):
             continue
         try:
@@ -84,8 +95,7 @@ def cron_fence(addons_dir: Path, environ=os.environ,
     names, urls = [], []
     for path, manifest, errors in checked_dir(addons_dir):
         if errors:
-            raw = manifest.get("mcp") if isinstance(manifest, dict) else None
-            for entry in raw if isinstance(raw, list) else [raw]:
+            for entry in raw_mcp_list(manifest):
                 name = entry.get("name") if isinstance(entry, dict) else None
                 if isinstance(name, str) and name:
                     names.append(name)
@@ -202,35 +212,30 @@ def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
         for mcp in mcp_entries(manifest):
             if "instances" in mcp:
                 continue  # instances_plan lists these, one line per instance
-            env = mcp.get("env", {})
             url = _mcp_url(manifest, mcp, environ)
-            timeout = environ.get(env.get("timeout", ""), "") or str(mcp["timeout"])
-            connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
-            flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
+            timeout, connect, flag = entry_params(manifest, mcp, environ)
             enabled = "1" if truthy(environ.get(flag)) else "0"
             access = mcp["profiles"].get(profile, "")
             tools, pins = mcp["tools"], mcp.get("pin", [])
             if access == "ro":
                 # A read-only profile never sees a write tool, listed or pinned.
-                write = set(mcp.get("writeTools", []))
-                tools = [t for t in tools if t not in write]
-                pins = [t for t in pins if t not in write]
+                tools, pins = without_write_tools(mcp, tools), without_write_tools(mcp, pins)
             fields = [mcp["name"], mcp.get("title", manifest["title"]), enabled, access, url, timeout, connect,
                       mcp["transport"], " ".join(tools), " ".join(pins), url]
-            if any("|" in f or "\n" in f for f in fields):
-                print(f"warning: skipping {path.parent.name}: a value contains | or a newline",
-                      file=sys.stderr)
+            line = _plan_line(fields, path.parent.name)
+            if line is None:
                 continue
             managed.add(url.rstrip("/"))
-            lines.append("|".join(fields))
+            lines.append(line)
     # An invalid manifest's drop-only line must not undo a valid add-on's
     # registration at the same URL: leave out the URLs a valid manifest manages.
     for pos, name, title, urls in drops:
         urls = [u for u in urls if u.rstrip("/") not in managed]
         if urls:
             fields = [name, title, "0", "", urls[0], "0", "0", "http", "", "", " ".join(urls)]
-            if not any("|" in f or "\n" in f for f in fields):
-                lines[pos] = "|".join(fields)
+            line = _plan_line(fields, None)
+            if line is not None:
+                lines[pos] = line
     return [l for l in lines if l is not None]
 
 
@@ -329,10 +334,9 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
     lines = []
 
     def emit(fields: list[str], where: str) -> None:
-        if any("|" in f or "\n" in f for f in fields):
-            print(f"warning: skipping {where}: a value contains | or a newline", file=sys.stderr)
-            return
-        lines.append("|".join(fields))
+        line = _plan_line(fields, where)
+        if line is not None:
+            lines.append(line)
 
     for path, manifest, errors in checked_dir(addons_dir):
         sid_dir = path.parent.name
@@ -353,10 +357,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             inst = mcp["instances"]
             template = inst["name"]
             title = mcp.get("title", manifest["title"])
-            env = mcp.get("env", {})
-            timeout = environ.get(env.get("timeout", ""), "") or str(mcp["timeout"])
-            connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
-            flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
+            timeout, connect, flag = entry_params(manifest, mcp, environ)
             flag_on = truthy(environ.get(flag))
             auth = inst.get("auth")
             header_secret = instance_header_secret(inst)
@@ -396,9 +397,7 @@ def vault_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
         enabled = "1" if truthy(environ.get(manifest["builtin"]["flag"])) else "0"
         fields = [vb["name"], enabled, vb["profiles"].get(profile, ""), vb["plugin"],
                   " ".join(vb["tools"])]
-        if any("|" in f or "\n" in f for f in fields):
-            print(f"warning: skipping {path.parent.name}: a value contains | or a newline",
-                  file=sys.stderr)
-            continue
-        lines.append("|".join(fields))
+        line = _plan_line(fields, path.parent.name)
+        if line is not None:
+            lines.append(line)
     return lines
