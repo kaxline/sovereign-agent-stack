@@ -13,6 +13,8 @@ include:
     project_directory: .
   - path: ./addons/email-local/compose.yml
     project_directory: .
+  - path: ./addons/lightrag/compose.yml
+    project_directory: .
   - path: ./addons/messages/compose.yml
     project_directory: .
   - path: ./addons/signal/compose.yml
@@ -147,111 +149,6 @@ services:
       timeout: 5s
       retries: 6
       start_period: 5s
-
-  # ----------------------------------------------------------------------
-  # LightRAG API server + Web UI (document upload, graph view, retrieval)
-  # Profile: rag
-  # WebUI:  http://localhost:9621/webui/
-  # ----------------------------------------------------------------------
-  lightrag:
-    profiles: ["rag"]
-    container_name: ${CONTAINER_PREFIX:-}lightrag
-    # Published image, unpatched.
-    image: ${LIGHTRAG_IMAGE:-ghcr.io/hkuds/lightrag:v1.5.8}
-    ports:
-      - "127.0.0.1:${PORT:-9621}:9621"
-    # Allowlist of what LightRAG reads. Optional storage backends stay unset
-    # so an empty string does not override the image default.
-    environment:
-      - HOST=${HOST:-0.0.0.0}
-      - PORT=${PORT:-9621}
-      - WORKSPACE=${WORKSPACE:-my-kb}
-      - "WEBUI_TITLE=${WEBUI_TITLE:-My Knowledge Base}"
-      - "WEBUI_DESCRIPTION=${WEBUI_DESCRIPTION:-Local GraphRAG knowledge base}"
-      # Model calls go to llm-proxy. The real upstreams stay in .env for the
-      # proxy. Native Ollama (no /v1) sets LIGHTRAG_LLM_CLIENT_HOST and
-      # EMBEDDING_CLIENT_HOST so those bindings skip the proxy.
-      - LLM_BINDING=${LIGHTRAG_LLM_BINDING:-openai}
-      - LLM_MODEL=${LIGHTRAG_LLM_MODEL:-your-extraction-model}
-      - LLM_BINDING_HOST=${LIGHTRAG_LLM_CLIENT_HOST:-http://llm-proxy:4000/lightrag/v1}
-      - LLM_BINDING_API_KEY=local-llm
-      - LLM_TIMEOUT=${LLM_TIMEOUT:-600}
-      - MAX_ASYNC=${MAX_ASYNC:-1}
-      - OPENAI_LLM_MAX_TOKENS=${OPENAI_LLM_MAX_TOKENS:-9000}
-      - EMBEDDING_BINDING=${EMBEDDING_BINDING:-openai}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-your-embedding-model}
-      - EMBEDDING_DIM=${EMBEDDING_DIM:-768}
-      - EMBEDDING_BINDING_HOST=${EMBEDDING_CLIENT_HOST:-http://llm-proxy:4000/embed/v1}
-      - EMBEDDING_BINDING_API_KEY=local-llm
-      - LIGHTRAG_GRAPH_STORAGE=${LIGHTRAG_GRAPH_STORAGE:-Neo4JStorage}
-      - NEO4J_URI=${NEO4J_URI:-bolt://neo4j:7687}
-      - NEO4J_USERNAME=${NEO4J_USERNAME:-neo4j}
-      # No ${VAR:?} on these two: compose interpolates every service, so it
-      # would make them mandatory on installs without rag.
-      # scripts/sync-profiles.sh (make ensure-local) refuses to go on when
-      # rag or neo4j is on and a key they need is empty.
-      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-}
-      - LIGHTRAG_API_KEY=${LIGHTRAG_API_KEY:-}
-      - "WHITELIST_PATHS=${WHITELIST_PATHS:-/health,/api/*}"
-      # WebUI sign-in. Since v1.5.8 the WebUI takes no API key and shows only a
-      # setup page until an account exists. Empty password: no account.
-      - "AUTH_ACCOUNTS=${LIGHTRAG_WEBUI_PASSWORD:+admin:${LIGHTRAG_WEBUI_PASSWORD}}"
-      - TOKEN_SECRET=${LIGHTRAG_TOKEN_SECRET:-}
-    volumes:
-      - ${ASSISTANT_DATA_ROOT:-./data}/rag_storage:/app/data/rag_storage   # graph/vector/kv persistence
-      - ${ASSISTANT_DATA_ROOT:-./data}/inputs:/app/data/inputs             # drop files here to bulk-ingest
-    depends_on:
-      llm-proxy:
-        condition: service_healthy
-      neo4j:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9621/health')\""]
-      interval: 15s
-      timeout: 10s
-      retries: 6
-      start_period: 30s
-    restart: unless-stopped
-
-  # ----------------------------------------------------------------------
-  # lightrag-mcp — MCP adapter for LightRAG Knowledge Base queries
-  # Profile: rag
-  # MCP:     http://lightrag-mcp:8000/mcp   (compose-internal only)
-  # Upstream: https://github.com/shemhamforash23/lightrag-mcp
-  # ----------------------------------------------------------------------
-  lightrag-mcp:
-    profiles: ["rag"]
-    container_name: ${CONTAINER_PREFIX:-}lightrag-mcp
-    build:
-      context: ./compose/lightrag-mcp
-    restart: unless-stopped
-    environment:
-      - LIGHTRAG_MCP_PORT=${LIGHTRAG_MCP_PORT:-8000}
-      - LIGHTRAG_MCP_PATH=${LIGHTRAG_MCP_PATH:-/mcp}
-    command:
-      - --mcp-transport
-      - streamable-http
-      - --mcp-host
-      - 0.0.0.0
-      - --mcp-port
-      - "${LIGHTRAG_MCP_PORT:-8000}"
-      - --mcp-streamable-http-path
-      - "${LIGHTRAG_MCP_PATH:-/mcp}"
-      - --host
-      - lightrag
-      - --port
-      - "9621"
-      - --api-key
-      - "${LIGHTRAG_API_KEY}"
-    depends_on:
-      lightrag:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import os, socket; s = socket.create_connection(('127.0.0.1', int(os.getenv('LIGHTRAG_MCP_PORT', '8000'))), 5); s.close()\""]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
 
   # ----------------------------------------------------------------------
   # Neo4j — the knowledge graph store
