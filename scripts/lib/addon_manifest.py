@@ -158,7 +158,7 @@ def canonical(manifest: dict) -> str:
     return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
 
 
-def _is_str_list(value) -> bool:
+def is_str_list(value) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
@@ -288,7 +288,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
         services = {}
 
     uses = manifest.get("uses", [])
-    if not _is_str_list(uses):
+    if not is_str_list(uses):
         err("uses must be a list of stack service names")
         uses = []
     for u in uses:
@@ -300,13 +300,13 @@ def validate(manifest, repo=_AUTO) -> list[str]:
         err("permissions must be an object")
     perms = perms if isinstance(perms, dict) else {}
     reads = perms.get("reads", [])
-    if not _is_str_list(reads):
+    if not is_str_list(reads):
         err("permissions.reads must be a list")
         reads = []
     for r in reads:
         if r not in READ_CLASSES:
             err(f"permissions.reads: unknown class {r!r}")
-    if not _is_str_list(perms.get("writes", [])):
+    if not is_str_list(perms.get("writes", [])):
         err("permissions.writes must be a list")
     else:
         for w in perms.get("writes", []):
@@ -329,12 +329,12 @@ def validate(manifest, repo=_AUTO) -> list[str]:
             if unsafe:
                 err(f"permissions.cronClientAllow is refused on an add-on that reads {', '.join(unsafe)}")
     egress = perms.get("egress", [])
-    if not _is_str_list(egress):
+    if not is_str_list(egress):
         err("permissions.egress must be a list")
     sends = perms.get("sends", False) is True
     cron = perms.get("cron", False) in (True, "ro")
     errors.extend(_validate_store(manifest.get("store"),
-                                  internet=_is_str_list(egress) and "internet" in egress))
+                                  internet=is_str_list(egress) and "internet" in egress))
 
     gateway = manifest.get("gateway")
     if gateway is not None:
@@ -426,7 +426,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
                 err("instances.connect and instances.disconnect come as a pair")
             if "errors" in instances:
                 names = instances["errors"]
-                if not (_is_str_list(names) and all(ERROR_NAME_RE.match(n) for n in names)
+                if not (is_str_list(names) and all(ERROR_NAME_RE.match(n) for n in names)
                         and len(set(names)) == len(names)):
                     err("instances.errors must be a list of distinct names of lowercase letters, "
                         "digits, _ and -")
@@ -467,7 +467,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
             if not isinstance(cmd.get("instance"), bool):
                 err(f"commands.{cname}.instance must be true or false")
             argv = cmd.get("argv")
-            if not (_is_str_list(argv) and argv):
+            if not (is_str_list(argv) and argv):
                 err(f"commands.{cname}.argv must be a non-empty list of strings")
             errors.extend(_unknown(cmd, {"service", "instance", "argv"}, f"commands.{cname}"))
 
@@ -624,23 +624,23 @@ def _validate_share_listen(listen, services, settings) -> list[str]:
             errors.append(f"share.listen.{level} must be a key of services")
     if errors:
         return errors
-    gates = {_service_gate(services[key]) for key in listen.values()}
+    gates = {service_gate(services[key]) for key in listen.values()}
     if None in gates or len(gates) != 1:
         return ["share.listen services must all be gated on one flag (when.gate), "
                 "so one setting turns the listeners on"]
-    if _listen_setting(settings, gates.pop()) is None:
+    if setting_for_flag(settings, gates.pop()) is None:
         errors.append("share.listen services' gate flag must be the flag of a bool setting, "
                       "the setting that turns the listeners on")
     return errors
 
 
-def _service_gate(spec):
+def service_gate(spec):
     when = spec.get("when") if isinstance(spec, dict) else None
     gate = when.get("gate") if isinstance(when, dict) else None
     return gate if isinstance(gate, str) else None
 
 
-def _listen_setting(settings, flag) -> str | None:
+def setting_for_flag(settings, flag) -> str | None:
     """The bool setting whose flag is FLAG, or None."""
     for name, spec in sorted((settings or {}).items() if isinstance(settings, dict) else []):
         if isinstance(spec, dict) and spec.get("type") == "bool" and spec.get("flag") == flag:
@@ -656,7 +656,7 @@ def listen_setting(manifest: dict) -> str | None:
     listen = share.get("listen") if share else None
     if not listen:
         return None
-    return _listen_setting(manifest.get("settings"), _service_gate(manifest["services"][next(iter(listen.values()))]))
+    return setting_for_flag(manifest.get("settings"), service_gate(manifest["services"][next(iter(listen.values()))]))
 
 
 def _validate_share_forward(forward) -> list[str]:
@@ -666,7 +666,7 @@ def _validate_share_forward(forward) -> list[str]:
     err = errors.append
     errors.extend(_unknown(forward, {"methods", "path", "query", "headers"}, "share.forward"))
     methods = forward.get("methods")
-    if not (_is_str_list(methods) and methods):
+    if not (is_str_list(methods) and methods):
         err("share.forward.methods must be a non-empty list")
     else:
         if set(methods) - SHARE_METHODS:
@@ -681,7 +681,7 @@ def _validate_share_forward(forward) -> list[str]:
         err("share.forward.path must be empty or a path from / under the MCP endpoint, "
             "without .. segments")
     query = forward.get("query")
-    if not (_is_str_list(query) and all(QUERY_NAME_RE.match(q) for q in query)):
+    if not (is_str_list(query) and all(QUERY_NAME_RE.match(q) for q in query)):
         err("share.forward.query must be a list of query parameter names")
     headers = forward.get("headers")
     if not (isinstance(headers, dict) and set(headers) == {"request", "response"}):
@@ -689,7 +689,7 @@ def _validate_share_forward(forward) -> list[str]:
     else:
         for side in ("request", "response"):
             names = headers[side]
-            if not (_is_str_list(names) and all(HEADER_RE.match(h) for h in names)):
+            if not (is_str_list(names) and all(HEADER_RE.match(h) for h in names)):
                 err(f"share.forward.headers.{side} must be a list of HTTP header names")
     return errors
 
@@ -737,7 +737,7 @@ def _validate_host(host) -> list[str]:
         if key in host and not (isinstance(host[key], str) and host[key].strip()):
             errors.append(f"host.{key} must be a non-empty string")
     grants = host.get("grants")
-    if "grants" in host and not (_is_str_list(grants) and all(g.strip() for g in grants)):
+    if "grants" in host and not (is_str_list(grants) and all(g.strip() for g in grants)):
         errors.append("host.grants must be a list of non-empty strings")
     return errors
 
@@ -762,7 +762,7 @@ def _validate_store(store, *, internet: bool) -> list[str]:
 
 def _validate_script(argv, where: str, repo) -> list[str]:
     """A repo-relative host script and its arguments."""
-    if not (_is_str_list(argv) and argv):
+    if not (is_str_list(argv) and argv):
         return [f"{where} must be a non-empty list of strings"]
     errors: list[str] = []
     if not HOOK_SCRIPT_RE.match(argv[0]):
@@ -809,7 +809,7 @@ def _validate_hook(hook_, where: str, commands: dict, repo) -> list[str]:
     return []
 
 
-def _bind_sources(compose_text: str) -> set[str]:
+def bind_sources(compose_text: str) -> set[str]:
     """Sources of the short-syntax volume entries (`- SRC:DEST[:mode]`) in a compose file."""
     found = set()
     for m in re.finditer(r"^\s+-\s+[\"']?((?:\$\{[^}]*\}|[^:\s$\"'])+):", compose_text, re.M):
@@ -825,12 +825,12 @@ def _validate_data(data, repo) -> list[str]:
     errors.extend(_unknown(data, {"paths", "volumes", "schemas"}, "data"))
     if "volumes" in data:
         vols = data["volumes"]
-        if not (_is_str_list(vols) and vols and all(COMPOSE_NAME_RE.match(v) for v in vols)
+        if not (is_str_list(vols) and vols and all(COMPOSE_NAME_RE.match(v) for v in vols)
                 and len(set(vols)) == len(vols)):
             err("data.volumes must be a non-empty list of distinct compose volume names")
     if "schemas" in data:
         schemas = data["schemas"]
-        if not (_is_str_list(schemas) and schemas and len(set(schemas)) == len(schemas)
+        if not (is_str_list(schemas) and schemas and len(set(schemas)) == len(schemas)
                 and all(SCHEMA_RE.match(v) and v not in RESERVED_SCHEMAS
                         and not v.startswith("pg_") for v in schemas)):
             err("data.schemas must be a non-empty list of distinct schema names "
@@ -844,7 +844,7 @@ def _validate_data(data, repo) -> list[str]:
         if repo is not None:
             compose = Path(repo) / "docker-compose.yml"
             if compose.is_file():
-                bound = _bind_sources(compose.read_text(encoding="utf-8"))
+                bound = bind_sources(compose.read_text(encoding="utf-8"))
             else:
                 err("data.paths: the repo has no docker-compose.yml to check against")
         for i, p in enumerate(paths):
@@ -907,7 +907,7 @@ def _validate_backup(backup) -> list[str]:
         return ["backup must be an object {secrets, recommended}"]
     errors: list[str] = []
     for key in ("secrets", "recommended"):
-        if key in backup and not (_is_str_list(backup[key])
+        if key in backup and not (is_str_list(backup[key])
                                   and all(ENV_RE.match(v) for v in backup[key])):
             errors.append(f"backup.{key} must be a list of env var names")
     errors.extend(_unknown(backup, {"secrets", "recommended"}, "backup"))
@@ -935,7 +935,7 @@ def _validate_web(web, services) -> list[str]:
 def data_schemas(manifest: dict) -> list[str]:
     """Shared-Postgres schemas the add-on's data lives in (data.schemas)."""
     data = manifest.get("data")
-    if isinstance(data, dict) and _is_str_list(data.get("schemas")):
+    if isinstance(data, dict) and is_str_list(data.get("schemas")):
         return list(data["schemas"])
     return []
 
@@ -1052,7 +1052,7 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
             err(f"{at}.optional must be true or false")
         if t == "choice":
             opts = s.get("options")
-            if not (_is_str_list(opts) and opts):
+            if not (is_str_list(opts) and opts):
                 err(f"{at}.options must be a non-empty list")
             elif "default" in s and s["default"] not in opts:
                 err(f"{at}.default is not one of its options")
@@ -1092,7 +1092,7 @@ def value_fits_type(t: str, value) -> bool:
     if t == "bool":
         return isinstance(value, bool)
     if t == "list":
-        return _is_str_list(value)
+        return is_str_list(value)
     if t == "date":
         if not (isinstance(value, str) and DATE_RE.match(value)):
             return False
@@ -1133,7 +1133,7 @@ def _validate_mcp_keywords(keywords, tools: list[str]) -> list[str]:
             errors.append(f"mcp.keywords glob {glob!r} may hold only tool-name characters, * and ?")
         elif not any(fnmatch.fnmatchcase(t, glob) for t in tools):
             errors.append(f"mcp.keywords glob {glob!r} matches none of mcp.tools")
-        if not (_is_str_list(words) and words and all(KEYWORD_RE.match(w) for w in words)):
+        if not (is_str_list(words) and words and all(KEYWORD_RE.match(w) for w in words)):
             errors.append(f"mcp.keywords.{glob} must list lowercase words (letters, digits, -)")
     return errors
 
@@ -1188,12 +1188,12 @@ def _validate_mcp(mcp, services: dict, reads: bool,
         if not (isinstance(mcp.get(key), int) and mcp[key] > 0):
             err(f"mcp.{key} must be a positive number of seconds")
     tools = mcp.get("tools")
-    if not (_is_str_list(tools) and tools and all(TOOL_RE.match(t) for t in tools)):
+    if not (is_str_list(tools) and tools and all(TOOL_RE.match(t) for t in tools)):
         err("mcp.tools must list the tools Hermes may use")
         tools = []
     for key in ("pin", "writeTools"):
         value = mcp.get(key, [])
-        if not _is_str_list(value):
+        if not is_str_list(value):
             err(f"mcp.{key} must be a list")
             continue
         stray = [t for t in value if t not in tools]
@@ -1371,7 +1371,7 @@ def _validate_vault_backend(vb, reads: bool) -> list[str]:
     if not (isinstance(toolset, str) and VAULT_NAME_RE.match(toolset)):
         err("vaultBackend.toolset must name the plugin's toolset in lowercase letters, digits and _")
     tools = vb.get("tools")
-    if not (_is_str_list(tools) and tools and all(TOOL_RE.match(t) for t in tools)):
+    if not (is_str_list(tools) and tools and all(TOOL_RE.match(t) for t in tools)):
         err("vaultBackend.tools must list the tools the plugin registers")
     profiles = vb.get("profiles")
     if not (isinstance(profiles, dict) and profiles):
@@ -1397,7 +1397,7 @@ def load_dir(addons_dir: Path) -> list[tuple[Path, object, str | None]]:
     return out
 
 
-def _raw_mcp_list(manifest) -> list:
+def raw_mcp_list(manifest) -> list:
     raw = manifest.get("mcp") if isinstance(manifest, dict) else None
     return raw if isinstance(raw, list) else [raw]
 
@@ -1417,11 +1417,11 @@ def dir_conflicts(loaded) -> dict[Path, list[str]]:
         if isinstance(manifest, dict):
             for schema in data_schemas(manifest):
                 schemas.setdefault(schema, []).append(path)
-        for entry in _raw_mcp_list(manifest):
+        for entry in raw_mcp_list(manifest):
             name = entry.get("name") if isinstance(entry, dict) else None
             if isinstance(name, str) and name:
                 names.append((path, name))
-            template = _raw_instance_template(entry)
+            template = raw_instance_template(entry)
             if template:
                 prefixes.append((path, template.split("{slug}")[0]))
     out: dict[Path, list[str]] = {}
@@ -1552,7 +1552,7 @@ def cron_fence(addons_dir: Path, environ=os.environ,
                 name = entry.get("name") if isinstance(entry, dict) else None
                 if isinstance(name, str) and name:
                     names.append(name)
-                template = _raw_instance_template(entry)
+                template = raw_instance_template(entry)
                 if template and data_dir is not None:
                     names.extend(template.replace("{slug}", s)
                                  for s in store_slugs(Path(data_dir) / path.parent.name)[0])
@@ -1566,7 +1566,7 @@ def cron_fence(addons_dir: Path, environ=os.environ,
                     continue
                 store = Path(data_dir) / path.parent.name
                 for s in store_slugs(store)[0]:
-                    stored = _instance_with_defaults(store, s, manifest["instances"]["settings"])
+                    stored = instance_with_defaults(store, s, manifest["instances"]["settings"])
                     if is_endpoint(stored):
                         names.append(mcp["instances"]["name"].replace("{slug}", s))
                         urls.append(endpoint_url(stored["endpoint"], mcp["instances"]["url"]))
@@ -1596,14 +1596,14 @@ def cron_fence(addons_dir: Path, environ=os.environ,
                     if "{" in inst["url"]:
                         schema = manifest["instances"]["settings"]
                         for s in store_slugs(store)[0]:
-                            values = _instance_with_defaults(store, s, schema) or {}
-                            urls.extend(_instance_url(inst["url"], values, schema, level, s)
+                            values = instance_with_defaults(store, s, schema) or {}
+                            urls.extend(instance_url(inst["url"], values, schema, level, s)
                                         for level in ("ro", "rw"))
                 elif "{access}" in inst["url"]:
                     schema = manifest["instances"]["settings"]
                     for s in store_slugs(store)[0]:
-                        values = _instance_with_defaults(store, s, schema) or {}
-                        urls.append(_instance_url(inst["url"], values, schema, "rw", s))
+                        values = instance_with_defaults(store, s, schema) or {}
+                        urls.append(instance_url(inst["url"], values, schema, "rw", s))
                 continue
             urls.append(_mcp_url(manifest, mcp, environ))
             if cron != "ro":
@@ -1750,7 +1750,7 @@ def mcp_urls(addons_dir: Path, environ=os.environ) -> list[str]:
     return urls
 
 
-def _raw_instance_template(entry) -> str | None:
+def raw_instance_template(entry) -> str | None:
     """mcp.instances.name of an entry in a manifest that may be invalid, when it
     has the {slug}-after-a-prefix shape."""
     inst = entry.get("instances") if isinstance(entry, dict) else None
@@ -1782,7 +1782,7 @@ def instance_key_env(name: str, suffix: str = "KEY") -> str:
     return re.sub(r"[^A-Za-z0-9]", "_", f"{name}_{suffix}").upper()
 
 
-def _header_secret(inst: dict) -> str | None:
+def instance_header_secret(inst: dict) -> str | None:
     """The secret setting an mcp.instances.headers block names, if any."""
     for template in (inst.get("headers") or {}).values():
         m = SECRET_REF_RE.search(template)
@@ -1808,7 +1808,7 @@ def is_endpoint(values) -> bool:
     return isinstance(values, dict) and isinstance(values.get("endpoint"), str)
 
 
-def _instance_with_defaults(store: Path, slug: str, schema: dict) -> dict | None:
+def instance_with_defaults(store: Path, slug: str, schema: dict) -> dict | None:
     """read_instance() over the schema's defaults, or None as read_instance gives it."""
     stored = read_instance(store, slug)
     if stored is None:
@@ -1818,7 +1818,7 @@ def _instance_with_defaults(store: Path, slug: str, schema: dict) -> dict | None
     return values
 
 
-def _fill_url(template: str, values: dict, schema: dict) -> str:
+def fill_url(template: str, values: dict, schema: dict) -> str:
     """Fill {setting:<name>} refs. A url setting loses trailing slashes, and
     the literal text after its ref when it already ends with it, so a stored
     https://crm.example.com/mcp in "{setting:url}/mcp" stays .../mcp. When that
@@ -1846,9 +1846,9 @@ def _fill_url(template: str, values: dict, schema: dict) -> str:
     return "".join(out)
 
 
-def _instance_url(template: str, values: dict, schema: dict, level: str, slug: str) -> str:
-    """_fill_url, then {access} as LEVEL (ro or rw) and {slug}."""
-    return _fill_url(template, values, schema).replace("{access}", level).replace("{slug}", slug)
+def instance_url(template: str, values: dict, schema: dict, level: str, slug: str) -> str:
+    """fill_url, then {access} as LEVEL (ro or rw) and {slug}."""
+    return fill_url(template, values, schema).replace("{access}", level).replace("{slug}", slug)
 
 
 def endpoint_url(endpoint: str, template: str) -> str:
@@ -1943,11 +1943,11 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
         if errors:
             for e in errors:
                 print(f"warning: skipping {sid_dir}: {e}", file=sys.stderr)
-            for entry in _raw_mcp_list(manifest):
-                template = _raw_instance_template(entry)
+            for entry in raw_mcp_list(manifest):
+                template = raw_instance_template(entry)
                 if template:
                     pins = entry.get("pin") if isinstance(entry, dict) else None
-                    pins = [p for p in pins if TOOL_RE.match(p)] if _is_str_list(pins) else []
+                    pins = [p for p in pins if TOOL_RE.match(p)] if is_str_list(pins) else []
                     emit([template.split("{slug}")[0] + "*", sid_dir, "0", "", "", "", "", "",
                           " ".join(pins), "invalid manifest", "", "", "", "", ""], sid_dir)
             continue
@@ -1964,7 +1964,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             flag_on = truthy(environ.get(flag))
             default_level = mcp["profiles"].get(profile, "")
             auth = inst.get("auth")
-            header_secret = _header_secret(inst)
+            header_secret = instance_header_secret(inst)
             key_suffix = "KEY" if auth else (header_secret.upper() if header_secret else "")
             reads = bool(manifest.get("permissions", {}).get("reads"))
             emit([template.split("{slug}")[0] + "*", title, "1" if flag_on else "0", "",
@@ -1983,7 +1983,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             for slug in slugs:
                 name = template.replace("{slug}", slug)
 
-                values = _instance_with_defaults(store, slug, schema)
+                values = instance_with_defaults(store, slug, schema)
                 # An endpoint instance registers whether or not the add-on is
                 # enabled; disconnect is its off switch. It sends the
                 # credential endpoint_auth names, which for an add-on with
@@ -2040,7 +2040,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                 if endpoint_inst:
                     url = endpoint_url(values["endpoint"], inst["url"])
                 else:
-                    url = _instance_url(inst["url"], values, schema, use, slug)
+                    url = instance_url(inst["url"], values, schema, use, slug)
                 if not re.match(r"^https?://[^\s|]+\Z", url):
                     line("0", reason="url must start with http:// or https://")
                     continue
@@ -2171,7 +2171,7 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
         fields = rows.get(inst["name"].replace("{slug}", slug))
         if fields is None:
             continue
-        values = _instance_with_defaults(store, slug, schema) or {}
+        values = instance_with_defaults(store, slug, schema) or {}
         endpoint_inst = is_endpoint(values)
         access = values.get("access" if endpoint_inst else access_setting) \
             if (endpoint_inst or access_setting) else None
@@ -2233,13 +2233,13 @@ def _listener_on(manifest, listen, level, environ) -> bool:
     key = (listen or {}).get(level)
     if key is None:
         return True
-    gate = _service_gate(manifest["services"][key])
+    gate = service_gate(manifest["services"][key])
     return not gate or truthy(environ.get(gate))
 
 
 def _level_url(template, values, schema, level, slug, published, manifest, listen) -> str | None:
     """One level's host-reachable URL of an instance whose url has {access}."""
-    url = _instance_url(template, values, schema, level, slug)
+    url = instance_url(template, values, schema, level, slug)
     key = (listen or {}).get(level)
     if key is None:
         return client_url(url, published)

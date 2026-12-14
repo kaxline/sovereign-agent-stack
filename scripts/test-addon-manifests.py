@@ -990,8 +990,8 @@ with tempfile.TemporaryDirectory() as tmp:
                          ("https://x.example.com/mcp/", "https://x.example.com/mcp?mode=meta"),
                          ("https://x.example.com/mcp?mode=meta", "https://x.example.com/mcp?mode=meta"),
                          ("https://x.example.com/base/mcp", "https://x.example.com/base/mcp?mode=meta")):
-        got = am._fill_url("{setting:url}/mcp?mode=meta", {"url": stored}, url_schema)
-        check(f"_fill_url keeps one /mcp and the query for {stored}", got == want, got)
+        got = am.fill_url("{setting:url}/mcp?mode=meta", {"url": stored}, url_schema)
+        check(f"fill_url keeps one /mcp and the query for {stored}", got == want, got)
     c = rows.get("crm-creds", [])
     check("a url with a user name or password is off, and the reason holds no URL",
           c[2:4] == ["0", ""] and c[9].startswith("url ") and "example" not in c[9] and "pw" not in c[9], str(c))
