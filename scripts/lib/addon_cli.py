@@ -187,6 +187,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import addon_manifest as am  # noqa: E402
 import addon_store as store  # noqa: E402
+import compose_text  # noqa: E402
 
 FLAG_VALUE = {"1", "0"}
 # Manifest `uses` names are abstract stack services. Only these have a compose
@@ -422,18 +423,18 @@ COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.y
 
 def _hermes_user() -> set[str]:
     """The compose services in docker-compose.yml that run as HERMES_UID
-    (addon_manifest.compose_hermes_user); none when the file is missing."""
+    (compose_text.compose_hermes_user); none when the file is missing."""
     try:
-        return am.compose_hermes_user(COMPOSE_FILE.read_text(encoding="utf-8"))
+        return compose_text.compose_hermes_user(COMPOSE_FILE.read_text(encoding="utf-8"))
     except OSError:
         return set()
 
 
 def _oneshots() -> set[str]:
     """The compose services in docker-compose.yml that run to completion
-    (addon_manifest.compose_oneshots); none when the file is missing."""
+    (compose_text.compose_oneshots); none when the file is missing."""
     try:
-        return am.compose_oneshots(COMPOSE_FILE.read_text(encoding="utf-8"))
+        return compose_text.compose_oneshots(COMPOSE_FILE.read_text(encoding="utf-8"))
     except OSError:
         return set()
 

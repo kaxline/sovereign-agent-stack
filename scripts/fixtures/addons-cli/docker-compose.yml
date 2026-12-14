@@ -6,13 +6,13 @@ services:
     profiles: ["fixture"]
     volumes:
       - ${FIXTURE_DATA_DIR:-./data/fixture}:/data
-    # Makes fixture-seed a one-shot for addon.sh (addon_manifest.compose_oneshots).
+    # Makes fixture-seed a one-shot for addon.sh (compose_text.compose_oneshots).
     depends_on:
       fixture-seed:
         condition: service_completed_successfully
   fixture-seed:
     profiles: ["fixture"]
-  # Runs as the Hermes user with no manifest mounts (addon_manifest.compose_hermes_user).
+  # Runs as the Hermes user with no manifest mounts (compose_text.compose_hermes_user).
   toggled-worker:
     profiles: ["toggled"]
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"

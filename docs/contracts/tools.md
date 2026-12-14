@@ -71,7 +71,7 @@ A one-shot service is no longer marked in the manifest. A service is a
 one-shot when another compose service lists it in `depends_on` with
 `condition: service_completed_successfully`, written out in that service
 rather than through a YAML merge key (`compose_oneshots()` in
-`addon_manifest.py`). `addon.sh enable` runs it to completion first.
+`scripts/lib/compose_text.py`). `addon.sh enable` runs it to completion first.
 
 ## Instance store
 

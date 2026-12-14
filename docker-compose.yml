@@ -74,7 +74,7 @@ x-gptr: &gptr-env
 # Hardening shared by the add-on sidecars: no writable root filesystem, no
 # capabilities, no privilege gain, and a tmpfs /tmp. Merge it with
 # `<<: *hardened`. Keep `user:` and `depends_on` written out in each service:
-# addon_manifest.compose_hermes_user and compose_oneshots read the raw text
+# compose_text.compose_hermes_user and compose_oneshots read the raw text
 # and do not see merge keys.
 x-hardened: &hardened
   read_only: true
