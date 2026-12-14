@@ -15,6 +15,8 @@ include:
     project_directory: .
   - path: ./addons/email-local/compose.yml
     project_directory: .
+  - path: ./addons/gptr/compose.yml
+    project_directory: .
   - path: ./addons/lightrag/compose.yml
     project_directory: .
   - path: ./addons/messages/compose.yml
@@ -75,23 +77,6 @@ x-sql-mcp: &service-sql-mcp
     timeout: 5s
     retries: 6
     start_period: 15s
-
-x-gptr: &gptr-env
-  RETRIEVER: searx
-  SEARX_URL: ${WEB_SEARCH_URL:-http://searxng:8080}/
-  # Placeholder only. The real key stays on llm-proxy.
-  OPENAI_API_KEY: local-llm
-  OPENAI_BASE_URL: http://llm-proxy:4000/v1
-  FAST_LLM: openai:${LLM_MODEL}
-  SMART_LLM: openai:${LLM_MODEL}
-  STRATEGIC_LLM: openai:${LLM_MODEL}
-  EMBEDDING: openai:${EMBEDDING_MODEL}
-  MAX_SCRAPER_WORKERS: ${GPTR_MAX_SCRAPER_WORKERS:-2}
-  DEEP_RESEARCH_BREADTH: ${GPTR_DEEP_RESEARCH_BREADTH:-2}
-  DEEP_RESEARCH_DEPTH: ${GPTR_DEEP_RESEARCH_DEPTH:-1}
-  DEEP_RESEARCH_CONCURRENCY: ${GPTR_DEEP_RESEARCH_CONCURRENCY:-1}
-  MAX_ITERATIONS: ${GPTR_MAX_ITERATIONS:-2}
-  LOGGING_LEVEL: INFO
 
 services:
   # ----------------------------------------------------------------------
@@ -309,75 +294,6 @@ services:
       timeout: 5s
       retries: 6
       start_period: 15s
-
-  # ----------------------------------------------------------------------
-  # GPT Researcher — deep web research API (n8n/Hermes REST)
-  # Profile: automation
-  # API:     http://localhost:8000/report/   (localhost-bound)
-  # Uses SearXNG for retrieval; LLM via llm-proxy (OPENAI_BASE_URL)
-  # ----------------------------------------------------------------------
-  gpt-researcher:
-    profiles: ["automation"]
-    container_name: ${CONTAINER_PREFIX:-}gpt-researcher
-    image: ${GPTR_IMAGE:-gptresearcher/gpt-researcher:0.8.1}
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${GPTR_PORT:-8000}:8000"
-    environment:
-      <<: *gptr-env
-      DOC_PATH: /usr/src/app/my-docs
-    volumes:
-      - gptr_outputs:/usr/src/app/outputs
-      - ${ASSISTANT_DATA_ROOT:-./data}/inputs:/usr/src/app/my-docs:ro
-    depends_on:
-      llm-proxy:
-        condition: service_healthy
-      searxng:
-        condition: service_healthy
-        required: false
-      search-gate:
-        condition: service_healthy
-        required: false
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/ >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 6
-      start_period: 30s
-
-  # ----------------------------------------------------------------------
-  # gptr-mcp — MCP adapter for OpenCode/Hermes deep research
-  # Profiles: research (GPTR_MCP_ENABLED), automation
-  # MCP:     http://gptr-mcp:8000/sse   (compose-internal only)
-  # Runs GPT Researcher in-process; it does not call the gpt-researcher
-  # REST service above, which only n8n uses.
-  # Vendored from https://github.com/assafelovic/gptr-mcp
-  # ----------------------------------------------------------------------
-  gptr-mcp:
-    profiles: ["research", "automation"]
-    container_name: ${CONTAINER_PREFIX:-}gptr-mcp
-    build:
-      context: ./compose/gptr-mcp
-    restart: unless-stopped
-    environment:
-      <<: *gptr-env
-      MCP_TRANSPORT: sse
-      DOCKER_CONTAINER: "true"
-    depends_on:
-      llm-proxy:
-        condition: service_healthy
-      searxng:
-        condition: service_healthy
-        required: false
-      search-gate:
-        condition: service_healthy
-        required: false
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8000/health || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 6
-      start_period: 40s
 
   # ----------------------------------------------------------------------
   # postgres-db — shared Postgres for integrations and the agent
@@ -1740,7 +1656,6 @@ volumes:
   n8n_storage:
   valkey_data:
   search_gate_data:
-  gptr_outputs:
   ollama_data:
   hermes_uv_cache:
   # Chromium's profile in the web-browser service: cookies and logins for the
