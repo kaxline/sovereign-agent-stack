@@ -1,6 +1,8 @@
-"""Readers of docker-compose.yml's raw text for the add-on code on the host.
+"""Readers of the compose files' raw text for the add-on code on the host.
 
-Host only: the Hermes bootstraps neither mount nor import it. addon_cli
+compose_files lists the files that define the stack's services:
+docker-compose.yml and each addons/<id>/compose.yml it includes. The readers
+take one file's text or read_all's, which joins them. Host only: the Hermes bootstraps neither mount nor import it. addon_cli
 imports it, and addonspec.validate only when it finds the repo root, to check
 data.paths against the compose binds. They read the text line by line, so
 they do not see values that come in through a YAML merge key."""
@@ -8,6 +10,22 @@ they do not see values that come in through a YAML merge key."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
+
+
+def compose_files(root: Path | str) -> list[Path]:
+    """docker-compose.yml under ROOT, then each addons/<id>/compose.yml in id
+    order. docker-compose.yml includes every one of them (test-addon-manifests
+    checks the list). The terminal fragments under compose/hermes/ are left out:
+    they define hermes-worker only."""
+    root = Path(root)
+    return [root / "docker-compose.yml", *sorted(root.glob("addons/*/compose.yml"))]
+
+
+def read_all(root: Path | str) -> str:
+    """The text of every file in compose_files(ROOT), joined. Raises OSError
+    when docker-compose.yml is missing."""
+    return "\n".join(f.read_text(encoding="utf-8") for f in compose_files(root))
 
 
 def bind_sources(compose_text: str) -> set[str]:

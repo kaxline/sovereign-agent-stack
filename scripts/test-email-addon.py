@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 sys.path.insert(0, str(ROOT / "compose" / "email-imap" / "lib"))
+from compose_text import read_all  # noqa: E402
 import addon_store as st  # noqa: E402
 import email_addon as ea  # noqa: E402
 import mail_index as mi  # noqa: E402
@@ -352,7 +353,7 @@ sources = [w for line in (IMAGE / "Dockerfile").read_text().splitlines() if line
            for w in line.split()[1:-1] if not w.startswith("--")]
 check("the email-imap Dockerfile copies only files from its own directory",
       sources and all(not w.startswith(("/", "..")) and (IMAGE / w).exists() for w in sources), str(sources))
-compose_text = (ROOT / "docker-compose.yml").read_text()
+compose_text = read_all(ROOT)
 for svc in ("email-indexer", "email-outbox"):
     block = re.search(rf"^  {svc}:\n(.*?)(?=^  \S|\Z)", compose_text, re.M | re.S)
     build = re.search(r"^    build:\n((?:      .*\n)+)", block.group(1) if block else "", re.M)

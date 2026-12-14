@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 from testkit import expect  # noqa: E402
 
+import compose_text  # noqa: E402
 import hermes_image  # noqa: E402
 
 BROKER_SRC = ROOT / "compose" / "bitwarden-broker"
@@ -55,7 +56,7 @@ def test_overlay_order() -> None:
         expect(name in patch, f"NEEDED names {name}")
     expect(order.index("patch-bitwarden-broker-fill.py") < order.index("patch-bitwarden-signin.py"),
            "the sign-in overlay runs after the fill overlay")
-    compose = (ROOT / "docker-compose.yml").read_text()
+    compose = compose_text.read_all(ROOT)
     for name in ("patch-bitwarden-signin.py", "vault_bitwarden_signin.py"):
         expect(f"./compose/hermes/{name}:/bootstrap/{name}:ro" in compose, f"{name} is mounted under /bootstrap")
 
@@ -71,7 +72,7 @@ def test_signin_patch_touches_one_upstream_file() -> None:
 
 def test_the_broker_is_addressed_by_service_name_with_its_token() -> None:
     """The broker is a container of its own now, reached over the credentials network."""
-    compose = (ROOT / "docker-compose.yml").read_text()
+    compose = compose_text.read_all(ROOT)
     backend = (ROOT / "compose" / "hermes" / "bitwarden_broker_backend.py").read_text()
     expect("http://bitwarden-broker:8099" in backend, "the backend calls the service by name")
     expect("127.0.0.1:8099" not in backend, "the backend does not call loopback")

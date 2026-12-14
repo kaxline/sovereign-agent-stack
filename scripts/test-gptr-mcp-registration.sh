@@ -10,11 +10,12 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/testkit.sh
 . "${ROOT}/scripts/lib/testkit.sh"
-compose="${ROOT}/docker-compose.yml"
 # Only GPT Researcher's manifest: other add-ons add their own drop calls.
 registration_harness gptr
 addons="$ADDONS_DIR"
 trap 'rm -rf "$REG_TMP"' EXIT
+compose="${REG_TMP}/compose.yml"
+compose_cat "$ROOT" > "$compose"
 
 URL="http://gptr-mcp:8000/sse"
 TOOLS="deep_research quick_search write_report get_research_sources get_research_context"
