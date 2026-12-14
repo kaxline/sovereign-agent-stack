@@ -604,11 +604,9 @@ cmd_add() {
   if [[ "$unlock" == stored && "$scope" != collection:* ]]; then
     jl_log "Warning: ${UNLOCK_WARNING}"
   fi
-  if [[ "$JL_JSON" == 1 ]]; then
-    require_broker_json
-    empty_bw_dir "$slug"
-    jl_setup write running ',"message":"writing the instance file and secrets"'
-  fi
+  [[ "$JL_JSON" != 1 ]] || require_broker_json
+  empty_bw_dir "$slug"
+  [[ "$JL_JSON" != 1 ]] || jl_setup write running ',"message":"writing the instance file and secrets"'
 
   local data sdir new
   data="$(data_dir)"
@@ -671,7 +669,7 @@ ADD_NEW_SDIR=""
 # 1 from the start of the instance file write: a run stopped during it may
 # have written the file.
 ADD_WRITING=0
-# add --json: 1 once the broker was recreated with the new instance file.
+# 1 once add recreated the broker with the new instance file.
 ADD_RESTARTED=0
 
 # add --force keeps the old instance file here until the check passes. A dot
@@ -734,7 +732,7 @@ remove_bw_dir() {
   [[ ! -e "$d" && ! -L "$d" ]]
 }
 
-# add --json failed or was stopped: the instance file, secrets/<slug>/ and
+# add failed its check (or, with --json, was stopped): the instance file, secrets/<slug>/ and
 # bw/<slug>/ go (with --replace, the old instance file and secrets come back
 # instead), and a broker that loaded the account is recreated without it.
 # bw/<slug>/ goes last: until the recreate, the old broker may still write
@@ -879,6 +877,7 @@ check_account() {
     return 0
   fi
   jl_log "Restarting the broker so it loads ${slug}"
+  ADD_RESTARTED=1
   restart_broker
   wait_for_account "$slug" "$unlock" || true
   # The row's own "-" for no error class, as these messages have always shown it.
@@ -896,17 +895,10 @@ check_account() {
       ;;
     error)
       if [[ "$class" == auth ]]; then
-        if [[ "$ADD_STAGE" == replaced ]]; then
-          restore_backup "$slug"
-          ADD_STAGE=finished
-          restart_broker
-          jl_die "Bitwarden refused the API key or master password for ${slug} (auth); the previous instance file and secrets are back"
-        fi
-        rm -f "$(instance_file "$slug")"
-        remove_secrets "$slug"
-        ADD_STAGE=finished
-        restart_broker
-        jl_die "Bitwarden refused the API key or master password for ${slug} (auth); nothing was kept"
+        local kept="nothing was kept"
+        [[ "$ADD_STAGE" != replaced ]] || kept="the previous instance file and secrets are back"
+        add_rollback "$slug"
+        jl_die "Bitwarden refused the API key or master password for ${slug} (auth); ${kept}"
       fi
       jl_log "${slug}: the broker reports an error (${class}); make doctor"
       ;;

@@ -72,6 +72,13 @@ the stack under another app.
   done when an item on a different address ends with it: an item on
   `10.0.0.1` used to close a request for `0.0.1`. An address now matches only
   itself, as `bitwarden-setup seed` already did.
+- `make vault-add` (the interactive `vault.sh add`) empties
+  `bw/<slug>/` before writing, as `--json` already did. A `FORCE=1` run with
+  a new API key for the same account used to keep the old `bw` login, so the
+  broker reported the account signed in without trying the new key. An add
+  whose check fails with `auth` now removes `bw/<slug>/` too. When
+  `bw/<slug>/` belongs to another user, the add stops and prints the `chown`
+  command to run.
 - `make hermes-upgrade` rebuilds `client-gateway` when `COMPOSE_PROFILES`
   lists `client-gateway`. The gateway is built from the agent image, and
   before this it kept running on the previous Hermes until something else

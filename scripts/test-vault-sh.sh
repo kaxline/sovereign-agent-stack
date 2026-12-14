@@ -52,7 +52,9 @@ case " $* " in
     for f in "$ASSISTANT_DATA_ROOT"/addons/bitwarden/instances/*.json; do
       [ -e "$f" ] && echo "stub: instance ${f##*/} at up" >> "$STUB/log"
     done
-    [ -e "$STUB_DATA/bw/jm/stale" ] && echo "stub: stale bw login at up" >> "$STUB/log"
+    for f in "$STUB_DATA"/bw/*/stale; do
+      [ -e "$f" ] && echo "stub: stale bw login at up" >> "$STUB/log"
+    done
     # The broker writing a sign-in into bw/<slug>/ while it is replaced.
     if [ -f "$STUB/bw-at-up" ]; then mkdir -p "$STUB_DATA/bw/$(cat "$STUB/bw-at-up")" && touch "$STUB_DATA/bw/$(cat "$STUB/bw-at-up")/login"; fi
     if [ -d "$STUB_DATA/local/tls/server" ] && [ -d "$STUB_DATA/local/vaultwarden" ] \
@@ -256,10 +258,13 @@ said "checked: signed in" || fail "add reports the broker's unlock"
 said "home is locked after the restart: make vault-unlock SLUG=home" || fail "add lists manual accounts to unlock again"
 no_secret "add checked"
 printf 'refused\tcloud\tfolder\terror\tauth\n' > "$STUB/accounts"
+echo refused > "$STUB/bw-at-up"
 run_in "user.r"$'\n'"$SECRET"$'\n'"$PW"$'\n' add --slug refused --mode cloud && fail "an auth error must fail add"
+rm -f "$STUB/bw-at-up"
 said "auth" || fail "the auth failure names the error class"
 [ ! -e "$INST/refused.json" ] || fail "an auth error keeps the instance file"
 [ ! -e "$BITWARDEN_HOST_DATA_DIR/secrets/refused" ] || fail "an auth error keeps the secrets"
+[ ! -e "$BITWARDEN_HOST_DATA_DIR/bw/refused" ] || fail "an auth error keeps bw/refused/"
 
 # --force keeps the old file and secrets as .bak until the check passes, and
 # puts them back on an auth error.
@@ -277,8 +282,13 @@ cs="$BITWARDEN_HOST_DATA_DIR/secrets/checked"
   || fail "auth error after --force left .bak files"
 said "previous instance file and secrets are back" || fail "the --force auth error says what was restored"
 printf 'checked\tcloud\tfolder\tunlocked\t-\n' > "$STUB/accounts"
+# A login of the old key left in bw/checked/ would let the new key pass unchecked.
+mkdir -p "$BITWARDEN_HOST_DATA_DIR/bw/checked" && touch "$BITWARDEN_HOST_DATA_DIR/bw/checked/stale"
+: > "$STUB/log"
 run_in "user.new"$'\n'"new-$SECRET"$'\n' add --slug checked --mode cloud --unlock manual --force \
   || fail "add --force that passes the check"
+logged "stub: stale bw login at up" && fail "add --force started the broker with the old bw login"
+[ ! -e "$BITWARDEN_HOST_DATA_DIR/bw/checked/stale" ] || fail "add --force left the old bw login"
 [ "$(cat "$cs/client_id")" = user.new ] || fail "--force writes the new client_id"
 [ "$(jget "$INST/checked.json" unlock)" = manual ] || fail "--force writes the new instance file"
 [ ! -e "$cs/master_password" ] || fail "--force to manual removes the stored master password"
