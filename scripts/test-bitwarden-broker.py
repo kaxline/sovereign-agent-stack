@@ -422,6 +422,24 @@ def test_provider_hosts() -> None:
             fail("a fixed url outside its own hosts must be refused at start")
 
 
+def test_bad_providers_refuse_start() -> None:
+    """A BROWSER_PROVIDERS the broker can't read stops it with "not starting"
+    and exit 2, like any other bad setting, not a traceback."""
+    from broker import server
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"BITWARDEN_INSTANCES_DIR": tmp, "BITWARDEN_DATA_DIR": tmp, "BITWARDEN_SECRETS_DIR": tmp,
+               "BROWSER_PROVIDERS": "[not json"}
+        saved = dict(os.environ)
+        os.environ.update(env)
+        try:
+            rc = server.main()
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+    expect(rc == 2, f"a malformed BROWSER_PROVIDERS exits 2, got {rc}")
+
+
 def test_normalize_origin() -> None:
     for url, want in ORIGIN_CASES.items():
         got = origins.normalize_origin(url)
@@ -3073,6 +3091,7 @@ def main() -> None:
     test_mixed_uris()
     test_no_uri_items_hidden()
     test_provider_hosts()
+    test_bad_providers_refuse_start()
     test_fill_syncs_once_when_the_password_is_not_readable()
     test_fill_refuses_a_password_a_sync_does_not_reveal()
     test_fill_does_not_sync_without_a_hook()

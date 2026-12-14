@@ -89,6 +89,15 @@ class ConfigError(Exception):
     pass
 
 
+def _browsers(raw: str | None) -> dict:
+    """browsers.load, with its refusal as a ConfigError so main() says "not
+    starting" and exits 2 instead of printing a traceback."""
+    try:
+        return browsers.load(raw)
+    except browsers.ProviderError as exc:
+        raise ConfigError(str(exc)) from None
+
+
 class HttpError(Exception):
     def __init__(self, status: int, code: str):
         super().__init__(code)
@@ -130,7 +139,7 @@ class Config:
             idle_seconds=_minutes(env, "BITWARDEN_IDLE_LOCK_MINUTES", "0", allow_zero=True),
             listen=_listen(env.get("BITWARDEN_LISTEN") or DEFAULT_LISTEN),
             api_token=_api_token(env.get("BITWARDEN_API_TOKEN_FILE") or ""),
-            browsers=browsers.load(env.get("BROWSER_PROVIDERS")),
+            browsers=_browsers(env.get("BROWSER_PROVIDERS")),
             socket_path=Path(env.get("BITWARDEN_SYNC_SOCKET") or DEFAULT_SOCKET),
             signin_socket=Path(env.get("BITWARDEN_SIGNIN_SOCKET") or DEFAULT_SIGNIN_SOCKET),
             bw_path=env.get("BITWARDEN_BW") or "bw",
