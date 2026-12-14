@@ -156,6 +156,7 @@ from addonspec.validate import (  # noqa: E402
 from addonspec.instances import (  # noqa: E402
     store_slugs, instance_key_env, instance_header_secret, read_instance, is_endpoint,
     instance_with_defaults, fill_url, instance_url, endpoint_url, bind_problem, key_problem,
+    InstanceRow, resolve_instance,
 )
 
 
@@ -491,140 +492,29 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
             flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
             flag_on = truthy(environ.get(flag))
-            default_level = mcp["profiles"].get(profile, "")
             auth = inst.get("auth")
             header_secret = instance_header_secret(inst)
             key_suffix = "KEY" if auth else (header_secret.upper() if header_secret else "")
-            reads = bool(manifest.get("permissions", {}).get("reads"))
             emit([template.split("{slug}")[0] + "*", title, "1" if flag_on else "0", "",
                   re.sub(r"[^A-Za-z0-9]", "_", key_suffix) if header_secret else "", "", timeout,
                   connect, " ".join(mcp.get("pin", [])), flag, "", "", "", "", ""], sid_dir)
 
-            schema = manifest["instances"]["settings"]
             store = data_dir / sid_dir
             slugs, bad = store_slugs(store)
             for f in bad:
                 print(f"warning: {sid_dir}: skipping instance file {f}: a slug is lowercase letters, "
                       "digits and -, starting with a letter", file=sys.stderr)
-            access_setting = (SETTING_REF_RE.fullmatch(inst["access"]).group(1)
-                              if "access" in inst else None)
-            gate = inst.get("gate")
             for slug in slugs:
-                name = template.replace("{slug}", slug)
-
-                values = instance_with_defaults(store, slug, schema)
-                # An endpoint instance registers whether or not the add-on is
-                # enabled; disconnect is its off switch. It sends the
-                # credential endpoint_auth names, which for an add-on with
-                # share.auth (Actual) is not its own instances' auth.
-                endpoint_inst = is_endpoint(values)
-                i_auth = endpoint_auth(manifest, inst) if endpoint_inst else auth
-                i_header, i_scheme = (i_auth["header"], i_auth["scheme"]) if i_auth else ("", "")
-                i_suffix = "KEY" if i_auth else key_suffix
-                keyenv = instance_key_env(name, i_suffix) if i_suffix else ""
-
-                def line(on: str, url="", keyfile="", pins="", reason="", tools="", headers="") -> None:
-                    emit([name, title, on, url, keyenv, keyfile,
-                          timeout, connect, pins, reason, i_header, i_scheme, tools, headers,
-                          "untrusted" if values and values.get("trust") == "untrusted" else ""],
-                         f"{sid_dir}/{slug}")
-
-                if not flag_on and not endpoint_inst:
-                    line("0", reason=f"flag {flag} is off")
-                    continue
-                if values is None:
-                    line("0", reason=f"file instances/{slug}.json is not a JSON object")
-                    continue
-                if (endpoint_inst and profile == UNATTENDED_PROFILE
-                        and not (isinstance(values.get("bind"), dict) and profile in values["bind"])):
-                    line("0", reason=f"profile {profile} is not served by a shared instance "
-                                     "unless its bind names it")
-                    continue
-                if "bind" in values:
-                    problem = bind_problem(values["bind"], mcp["profiles"], reads)
-                    if problem:
-                        line("0", reason=f"bind {problem}")
-                        continue
-                    level = values["bind"].get(profile, "")
-                    if not level:
-                        line("0", reason="profile not in the instance's bind")
-                        continue
-                else:
-                    level = default_level
-                    if not level:
-                        line("0", reason="profile not in the manifest's mcp.profiles")
-                        continue
-
-                use = level
-                # An endpoint instance's own `access` is what the share allows
-                # (connect --endpoint stores it), whatever the add-on's setting.
-                access_field = "access" if endpoint_inst else access_setting
-                if access_field is not None:
-                    access = values.get(access_field)
-                    if not isinstance(access, str) or access not in INSTANCE_ACCESS_LEVELS:
-                        line("0", reason=f"access {access_field} must be read or write")
-                        continue
-                    if access == "read":
-                        use = "ro"
-                if endpoint_inst:
-                    url = endpoint_url(values["endpoint"], inst["url"])
-                else:
-                    url = instance_url(inst["url"], values, schema, use, slug)
-                if not re.match(r"^https?://[^\s|]+\Z", url):
-                    line("0", reason="url must start with http:// or https://")
-                    continue
-                if "@" in url.split("://", 1)[1].split("/", 1)[0]:
-                    line("0", reason="url must not carry a user name or password")
-                    continue
-                if gate and not endpoint_inst:
-                    gated = values.get(gate["setting"])
-                    if not isinstance(gated, bool):
-                        line("0", url=url, reason=f"gate {gate['setting']} must be true or false")
-                        continue
-                    if gated and not truthy(environ.get(gate["flag"])):
-                        line("0", url=url, reason=f"gate {gate['setting']} is set and {gate['flag']} is off")
-                        continue
-                filled = ""
-                if "headers" in inst and not endpoint_inst:
-                    filled_map, empty = {}, ""
-                    for hname, htemplate in inst["headers"].items():
-                        value = SETTING_REF_RE.sub(
-                            lambda m: values.get(m.group(1)) if isinstance(values.get(m.group(1)), str) else "",
-                            htemplate)
-                        value = SECRET_REF_RE.sub(lambda m: "${" + keyenv + "}", value)
-                        if not value or not KEY_TEXT_RE.match(value):
-                            empty = hname
-                            break
-                        filled_map[hname] = value
-                    if empty:
-                        line("0", url=url, reason=f"header {empty} is empty or holds a control character")
-                        continue
-                    filled = json.dumps(filled_map, ensure_ascii=False, separators=(",", ":"))
-                keyfile = ""
-                if header_secret and not endpoint_inst:
-                    keyfile = store / "secrets" / f"{slug}.{header_secret}"
-                    problem = key_problem(keyfile)
-                    if problem:
-                        line("0", url=url, reason=f"key {header_secret} is {problem}")
-                        continue
-                if i_auth:
-                    secret = i_auth["secret"][use]
-                    keyfile = store / "secrets" / f"{slug}.{secret}"
-                    problem = key_problem(keyfile)
-                    if problem:
-                        why = (f"{access_field} is {values.get(access_field)}"
-                               if level == "rw" and access_field is not None
-                               else "this profile is read-only")
-                        line("0", url=url, reason=f"key {secret} is {problem}; {why}")
-                        continue
-                pins, tools = mcp.get("pin", []), mcp["tools"]
-                if use == "ro":
-                    write = set(mcp.get("writeTools", []))
-                    pins = [t for t in pins if t not in write]
-                    tools = [t for t in tools if t not in write]
-                line("1", url=url, keyfile=str(keyfile) if keyfile else "", pins=" ".join(pins),
-                     tools=" ".join(tools), headers=filled)
+                emit(_row_fields(resolve_instance(manifest, mcp, store, slug, profile, environ)),
+                     f"{sid_dir}/{slug}")
     return lines
+
+
+def _row_fields(row: InstanceRow) -> list[str]:
+    """ROW as the fields of an instances-plan line, in the documented order."""
+    return [row.name, row.title, "1" if row.on else "0", row.url, row.keyenv, row.keyfile,
+            row.timeout, row.connect, " ".join(row.pins), row.reason, row.header, row.scheme,
+            " ".join(row.tools), row.headers, row.trust]
 
 
 def client_url(url: str, published: dict | None) -> str | None:

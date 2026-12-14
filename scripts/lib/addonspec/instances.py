@@ -1,19 +1,25 @@
 """The add-on instance store under <data_dir>/<short-id>/ and the URLs of its
 instances: slugs and files (store_slugs, read_instance), key files
 (instance_key_env, key_problem), URL templates (fill_url, instance_url,
-endpoint_url) and the per-instance profile binding (bind_problem). The
-bootstrap reads the store through here; addon_store writes it on the host.
-Imports rules only."""
+endpoint_url), the per-instance profile binding (bind_problem), and
+resolve_instance(), which decides one instance's registration for a profile.
+The bootstrap reads the store through here; addon_store writes it on the host.
+Imports rules, model and validate."""
 
 from __future__ import annotations
 
 import json
+import os
 import re
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .rules import (
-    ACCESS, KEY_TEXT_RE, SECRET_REF_RE, SETTING_REF_RE, SLUG_RE, UNATTENDED_PROFILE,
+    ACCESS, INSTANCE_ACCESS_LEVELS, KEY_TEXT_RE, SECRET_REF_RE, SETTING_REF_RE, SLUG_RE,
+    UNATTENDED_PROFILE,
 )
+from .model import truthy
+from .validate import endpoint_auth
 
 
 def store_slugs(store: Path) -> tuple[list[str], list[str]]:
@@ -144,3 +150,145 @@ def key_problem(path: Path) -> str:
     if not KEY_TEXT_RE.match(text):
         return "holds a line break or control character"
     return ""
+
+
+@dataclass(frozen=True)
+class InstanceRow:
+    """One instance as instances-plan resolves it for a profile. The fields are
+    the plan line's (instances_plan() describes them), with `on` a bool and
+    pins and tools as tuples."""
+    name: str
+    title: str
+    on: bool
+    url: str = ""
+    keyenv: str = ""
+    keyfile: str = ""
+    timeout: str = ""
+    connect: str = ""
+    pins: tuple[str, ...] = ()
+    reason: str = ""
+    header: str = ""
+    scheme: str = ""
+    tools: tuple[str, ...] = ()
+    headers: str = ""
+    trust: str = ""
+
+
+def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile: str,
+                     environ=os.environ) -> InstanceRow:
+    """Instance SLUG of the mcp.instances entry MCP of valid MANIFEST, whose
+    store is STORE, as PROFILE gets it: on with its url, key and tools, or off
+    with the reason. The checks run in the order instances_plan() lists them."""
+    inst = mcp["instances"]
+    title = mcp.get("title", manifest["title"])
+    env = mcp.get("env", {})
+    timeout = environ.get(env.get("timeout", ""), "") or str(mcp["timeout"])
+    connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
+    flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
+    flag_on = truthy(environ.get(flag))
+    auth = inst.get("auth")
+    header_secret = instance_header_secret(inst)
+    key_suffix = "KEY" if auth else (header_secret.upper() if header_secret else "")
+    reads = bool(manifest.get("permissions", {}).get("reads"))
+    schema = manifest["instances"]["settings"]
+    access_setting = (SETTING_REF_RE.fullmatch(inst["access"]).group(1)
+                      if "access" in inst else None)
+    gate = inst.get("gate")
+    name = inst["name"].replace("{slug}", slug)
+
+    values = instance_with_defaults(store, slug, schema)
+    # An endpoint instance registers whether or not the add-on is
+    # enabled; disconnect is its off switch. It sends the
+    # credential endpoint_auth names, which for an add-on with
+    # share.auth (Actual) is not its own instances' auth.
+    endpoint_inst = is_endpoint(values)
+    i_auth = endpoint_auth(manifest, inst) if endpoint_inst else auth
+    i_header, i_scheme = (i_auth["header"], i_auth["scheme"]) if i_auth else ("", "")
+    i_suffix = "KEY" if i_auth else key_suffix
+    keyenv = instance_key_env(name, i_suffix) if i_suffix else ""
+    off = InstanceRow(name, title, False, keyenv=keyenv, timeout=timeout, connect=connect,
+                      header=i_header, scheme=i_scheme,
+                      trust="untrusted" if values and values.get("trust") == "untrusted" else "")
+
+    if not flag_on and not endpoint_inst:
+        return replace(off, reason=f"flag {flag} is off")
+    if values is None:
+        return replace(off, reason=f"file instances/{slug}.json is not a JSON object")
+    if (endpoint_inst and profile == UNATTENDED_PROFILE
+            and not (isinstance(values.get("bind"), dict) and profile in values["bind"])):
+        return replace(off, reason=f"profile {profile} is not served by a shared instance "
+                                    "unless its bind names it")
+    if "bind" in values:
+        problem = bind_problem(values["bind"], mcp["profiles"], reads)
+        if problem:
+            return replace(off, reason=f"bind {problem}")
+        level = values["bind"].get(profile, "")
+        if not level:
+            return replace(off, reason="profile not in the instance's bind")
+    else:
+        level = mcp["profiles"].get(profile, "")
+        if not level:
+            return replace(off, reason="profile not in the manifest's mcp.profiles")
+
+    use = level
+    # An endpoint instance's own `access` is what the share allows
+    # (connect --endpoint stores it), whatever the add-on's setting.
+    access_field = "access" if endpoint_inst else access_setting
+    if access_field is not None:
+        access = values.get(access_field)
+        if not isinstance(access, str) or access not in INSTANCE_ACCESS_LEVELS:
+            return replace(off, reason=f"access {access_field} must be read or write")
+        if access == "read":
+            use = "ro"
+    if endpoint_inst:
+        url = endpoint_url(values["endpoint"], inst["url"])
+    else:
+        url = instance_url(inst["url"], values, schema, use, slug)
+    if not re.match(r"^https?://[^\s|]+\Z", url):
+        return replace(off, reason="url must start with http:// or https://")
+    if "@" in url.split("://", 1)[1].split("/", 1)[0]:
+        return replace(off, reason="url must not carry a user name or password")
+    off = replace(off, url=url)
+    if gate and not endpoint_inst:
+        gated = values.get(gate["setting"])
+        if not isinstance(gated, bool):
+            return replace(off, reason=f"gate {gate['setting']} must be true or false")
+        if gated and not truthy(environ.get(gate["flag"])):
+            return replace(off, reason=f"gate {gate['setting']} is set and {gate['flag']} is off")
+    filled = ""
+    if "headers" in inst and not endpoint_inst:
+        filled_map, empty = {}, ""
+        for hname, htemplate in inst["headers"].items():
+            value = SETTING_REF_RE.sub(
+                lambda m: values.get(m.group(1)) if isinstance(values.get(m.group(1)), str) else "",
+                htemplate)
+            value = SECRET_REF_RE.sub(lambda m: "${" + keyenv + "}", value)
+            if not value or not KEY_TEXT_RE.match(value):
+                empty = hname
+                break
+            filled_map[hname] = value
+        if empty:
+            return replace(off, reason=f"header {empty} is empty or holds a control character")
+        filled = json.dumps(filled_map, ensure_ascii=False, separators=(",", ":"))
+    keyfile = ""
+    if header_secret and not endpoint_inst:
+        keyfile = store / "secrets" / f"{slug}.{header_secret}"
+        problem = key_problem(keyfile)
+        if problem:
+            return replace(off, reason=f"key {header_secret} is {problem}")
+    if i_auth:
+        secret = i_auth["secret"][use]
+        keyfile = store / "secrets" / f"{slug}.{secret}"
+        problem = key_problem(keyfile)
+        if problem:
+            why = (f"{access_field} is {values.get(access_field)}"
+                   if level == "rw" and access_field is not None
+                   else "this profile is read-only")
+            return replace(off, reason=f"key {secret} is {problem}; {why}")
+    pins, tools = mcp.get("pin", []), mcp["tools"]
+    if use == "ro":
+        write = set(mcp.get("writeTools", []))
+        pins = [t for t in pins if t not in write]
+        tools = [t for t in tools if t not in write]
+    return replace(off, on=True, keyfile=str(keyfile) if keyfile else "", pins=tuple(pins),
+                   tools=tuple(tools), headers=filled)
