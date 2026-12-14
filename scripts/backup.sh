@@ -408,7 +408,8 @@ cmd_restore() {
   root_now="${root_now%/}"
 
   # First pass: where each part goes now, and whether to restore it.
-  plan="$(mktemp)"
+  plan="$(mktemp "${TMPDIR:-/tmp}/backup-restore-plan.XXXXXX")"
+  jl_on_exit "rm -f $(printf '%q' "$plan")"
   while IFS=$'\t' read -r kind name src file; do
     case "$name" in
       stack) continue ;;
@@ -475,7 +476,7 @@ cmd_restore() {
     fi
     n=$((n + 1))
   done < "$plan"
-  rm -f "$plan" "${FROM}/.log"
+  rm -f "${FROM}/.log"
   STEP=""
   FAIL_LOG=""
   jl_done "\"from\":$(jl_str "$FROM"),\"parts\":${n}"

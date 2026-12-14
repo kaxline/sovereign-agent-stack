@@ -208,12 +208,15 @@ grep -q 'volume create --label com.docker.compose.project=proj --label com.docke
 # A backup stored inside data/ is refused before anything moves.
 inner="$(run --dest data/backups --json | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')"
 [ -n "$inner" ] || fail "no backup inside data/"
+# Its plan file is removed on the way out, as on success.
+mkdir -p "${tmp}/restore-tmp"
 set +e
-out="$(run restore --from "$inner" --json 2> /dev/null)"
+out="$(TMPDIR="${tmp}/restore-tmp" run restore --from "$inner" --json 2> /dev/null)"
 rc=$?
 set -e
 [ "$rc" = 2 ] || fail "backup inside data/: exit $rc ($out)"
 [ -f "${stack}/data/hermes/state.txt" ] || fail "refused restore moved data/"
+[ -z "$(ls -A "${tmp}/restore-tmp")" ] || fail "refused restore left $(ls -A "${tmp}/restore-tmp") in TMPDIR"
 rm -rf "${stack}/data/backups"
 
 # A stack moved after the backup restores into its new place.
