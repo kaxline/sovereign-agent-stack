@@ -14,9 +14,12 @@ last turn ends.
 
 Every frame to the client, responses and notifications alike, goes through one
 bounded queue per connection that a writer task drains, so frames keep their
-order and fan-out from one session never waits on a client's socket. A client
-that falls ``OUTBOX_LIMIT`` frames behind is closed with ``CLOSE_TOO_SLOW`` and
-dropped from every session it watched, as if its socket had dropped.
+order. Frames a connection sends in answer to its own requests (responses,
+error replies, a load's replay) wait for room in the queue. Fan-out from a
+session (``SessionHub.notify`` and ``request``) never waits: when it finds the
+queue holding ``OUTBOX_LIMIT`` frames, the client is closed with
+``CLOSE_TOO_SLOW`` and dropped from every session it watched, as if its socket
+had dropped.
 """
 
 from __future__ import annotations
@@ -99,6 +102,9 @@ class Connection:
         # The close of a socket whose client fell behind, which can take the
         # websocket close timeout; run() waits for it.
         self._closer: asyncio.Task | None = None
+        # Set when the writer takes a frame or the connection closes; wakes
+        # senders waiting for room.
+        self._room = asyncio.Event()
         # Sessions a too-slow close left with no watcher; run() closes the idle ones.
         self._orphaned: set[str] = set()
         self._ids = itertools.count(1)
@@ -111,24 +117,38 @@ class Connection:
 
     # -- sending -----------------------------------------------------------
 
-    async def _send(self, frame: dict) -> None:
-        """Queue a frame for the writer. Never waits on the socket."""
+    async def _send(self, frame: dict, wait: bool = True) -> None:
+        """Queue a frame for the writer. With ``wait`` (a frame in answer to this
+        client's own request), wait while the queue is full; without it
+        (fan-out), close the connection instead. Returns at once once closed."""
         if self._closed:
             return
         if self._writer is None:
             self._writer = asyncio.create_task(self._write())
-        try:
-            self._outbox.put_nowait(json.dumps(frame, separators=(",", ":")))
-        except asyncio.QueueFull:
-            self._too_slow()
+        text = json.dumps(frame, separators=(",", ":"))
+        while not self._closed:
+            try:
+                self._outbox.put_nowait(text)
+                return
+            except asyncio.QueueFull:
+                if not wait:
+                    self._too_slow()
+                    return
+            self._room.clear()
+            await self._room.wait()
+
+    def _mark_closed(self) -> None:
+        self._closed = True
+        self._room.set()
 
     async def _write(self) -> None:
         while True:
             text = await self._outbox.get()
+            self._room.set()
             try:
                 await self.transport.send_text(text)
             except Exception:
-                self._closed = True
+                self._mark_closed()
                 self._fail_outgoing()
                 return
 
@@ -140,7 +160,7 @@ class Connection:
 
     def _too_slow(self) -> None:
         log.warning("conn %s closing: client too slow, %d frames unsent", self.id, self._outbox.qsize())
-        self._closed = True
+        self._mark_closed()
         self._fail_outgoing()
         self._orphaned.update(self.hub.detach_all(self))
         if self._writer is not None:
@@ -153,8 +173,10 @@ class Connection:
         except Exception as exc:
             log.info("conn %s close failed: %s", self.id, type(exc).__name__)
 
-    async def send_notification(self, method: str, params: dict) -> None:
-        await self._send({"jsonrpc": "2.0", "method": method, "params": params})
+    async def send_notification(self, method: str, params: dict, wait: bool = False) -> None:
+        """Fan-out by default: a full queue closes the connection. ``wait=True``
+        for notifications that answer this client's own request."""
+        await self._send({"jsonrpc": "2.0", "method": method, "params": params}, wait=wait)
 
     async def send_request(self, method: str, params: dict) -> dict:
         """Send a request to the client and wait for its result. Cancelling the
@@ -167,7 +189,7 @@ class Connection:
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._outgoing[rid] = fut
         try:
-            await self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+            await self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}, wait=False)
             if self._closed:
                 raise ConnectionError(f"conn {self.id} closed while sending {method}")
             return await fut
@@ -192,7 +214,7 @@ class Connection:
                 except Exception:
                     log.exception("conn %s frame handling failed", self.id)
         finally:
-            self._closed = True
+            self._mark_closed()
             for task in [*self._incoming.values(), *self._notifications]:
                 if task not in self._turns:
                     task.cancel()
@@ -381,7 +403,7 @@ async def _session_load(conn: Connection, params: dict) -> dict:
 
     # The history goes to this connection only; other watchers already have it.
     async def replay(update: dict) -> None:
-        await conn.send_notification("session/update", {"sessionId": sid, "update": update})
+        await conn.send_notification("session/update", {"sessionId": sid, "update": update}, wait=True)
 
     return await _open_session(conn, sid, params, replay)
 

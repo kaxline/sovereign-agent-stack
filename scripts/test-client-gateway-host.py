@@ -4,7 +4,11 @@ the in-memory backend: initialize reports the gateway build and ACP pin as
 agentInfo.version (never "dev"), and ACP.md's pin table names the same schema
 version; a client that stops reading is closed with 1008 once OUTBOX_LIMIT
 frames wait for it, while another watcher of the same session gets every update
-and its turn completes; the closed connection leaves no task running."""
+and its turn completes; the closed connection leaves no task running. A
+session/load whose replay is longer than OUTBOX_LIMIT reaches the loading client
+whole and in order, and does not close it: only fan-out to other watchers
+counts toward the close. Replies waiting for room on a client that stopped
+reading end when its socket drops, a running turn's included, and leave no task."""
 
 from __future__ import annotations
 
@@ -160,10 +164,77 @@ async def slow_client(c: Checks) -> None:
     c.expect(not left, f"no task left running: {left}")
 
 
+async def long_replay(c: Checks) -> None:
+    count = connection.OUTBOX_LIMIT * 2 + 88
+    backend = FakeBackend()
+    hub = SessionHub()
+    backend.bind(hub)
+    sock = FakeSocket()
+    conn = Connection(sock, DEFAULT, backend, hub)
+    run = asyncio.create_task(conn.run())
+    sock.request(1, "session/new", {"cwd": "/tmp", "mcpServers": []})
+    sid = (await sock.answer(1))["result"]["sessionId"]
+    backend.sessions[sid]["history"] = [str(i) for i in range(count)]
+    sock.request(2, "session/load", {"sessionId": sid, "cwd": "/tmp", "mcpServers": []})
+    try:
+        r = await sock.answer(2)
+        c.expect("result" in r, f"session/load answers: {r}")
+    except asyncio.TimeoutError:
+        c.fail("session/load with a long replay got no answer")
+    texts = [u["params"]["update"]["content"]["text"] for u in sock.updates()]
+    c.expect(texts == [str(i) for i in range(count)], f"the replay arrives whole and in order ({len(texts)} of {count})")
+    c.expect(sock.close_code is None, f"a long replay does not close the loading client: {sock.close_code}")
+    sock.inbox.put_nowait(_CLOSED)
+    await asyncio.wait_for(run, 2)
+
+
+async def waiting_replies(c: Checks) -> None:
+    limit = connection.OUTBOX_LIMIT
+    backend = FakeBackend()
+    hub = SessionHub()
+    backend.bind(hub)
+    sock = FakeSocket(stalled=True)
+    conn = Connection(sock, DEFAULT, backend, hub)
+    run = asyncio.create_task(conn.run())
+    sock.request(1, "session/new", {"cwd": "/tmp", "mcpServers": []})
+    for _ in range(100):
+        if backend.sessions:
+            break
+        await asyncio.sleep(0.01)
+    sid = next(iter(backend.sessions))
+    sock.request(2, "session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "wait"}]})
+    for i in range(limit + 20):
+        sock.request(100 + i, "session/list", {})
+    for _ in range(200):
+        if conn._outbox.full() and backend.running(sid):
+            break
+        await asyncio.sleep(0.01)
+    c.expect(conn._outbox.full(), "own replies filled the queue")
+    c.expect(sock.close_code is None, "own replies alone don't close the client")
+    # The turn ends while the queue is full, so its reply waits for room.
+    backend.finish(sid)
+    await asyncio.sleep(0.1)
+    c.expect(len(conn._turns) == 1, "the turn's reply waits for room")
+    sock.inbox.put_nowait(_CLOSED)
+    try:
+        await asyncio.wait_for(run, 2)
+    except asyncio.TimeoutError:
+        c.fail("run() hung on replies waiting for room")
+    for _ in range(100):
+        if not conn._turns:
+            break
+        await asyncio.sleep(0.01)
+    c.expect(not conn._turns, "the turn's reply did not wait on the dropped socket")
+    left = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    c.expect(not left, f"no task left running: {left}")
+
+
 def main() -> None:
     c = Checks()
     asyncio.run(version(c))
     asyncio.run(slow_client(c))
+    asyncio.run(long_replay(c))
+    asyncio.run(waiting_replies(c))
     c.finish("ok client-gateway host checks")
 
 

@@ -184,9 +184,11 @@ the stack under another app.
 - Client gateway: a client that stops reading its socket no longer holds up
   the other clients watching the same session, or the turn, until the
   websocket ping closes it (about 40 s). Each connection now has its own
-  queue of outgoing frames; when 256 frames wait in it, the gateway closes
-  that socket with code 1008 and reason `client too slow` and handles it as
-  a dropped connection. See "Slow clients" in `compose/client-gateway/ACP.md`.
+  queue of outgoing frames. When a session's update or request finds 256
+  frames waiting in it, the gateway closes that socket with code 1008 and
+  reason `client too slow` and handles it as a dropped connection. Replies
+  to the client's own requests, including a `session/load` replay, wait for
+  room instead. See "Slow clients" in `compose/client-gateway/ACP.md`.
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from
   `COMPOSE_PROFILES`. That was the profile's name before `core`; no compose
   profile has it now, so a value left in `.env` selects nothing.
