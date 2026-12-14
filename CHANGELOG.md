@@ -79,6 +79,10 @@ the stack under another app.
   whose check fails with `auth` now removes `bw/<slug>/` too. When
   `bw/<slug>/` belongs to another user, the add stops and prints the `chown`
   command to run.
+- `make dashboard-open` signs its link with the handoff secret trimmed, as
+  the dashboard reads it. A `.env` line for
+  `HERMES_DASHBOARD_HANDOFF_SECRET` with a trailing space or a CRLF ending
+  made every link land on the login page.
 - `make hermes-upgrade` rebuilds `client-gateway` when `COMPOSE_PROFILES`
   lists `client-gateway`. The gateway is built from the agent image, and
   before this it kept running on the previous Hermes until something else

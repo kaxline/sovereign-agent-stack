@@ -65,7 +65,26 @@ def host_checks() -> None:
             pass
         else:
             raise AssertionError(f"mint_code accepted {bad!r}")
+    dashboard_open_checks()
     print("host ok")
+
+
+def dashboard_open_checks() -> None:
+    """scripts/dashboard-open.py signs with the secret as the server reads it (handoff_secret strips it)."""
+    from urllib.parse import parse_qs, urlsplit
+    secret = secrets.token_hex(32)
+    script = str(ROOT / "scripts" / "dashboard-open.py")
+    # env_get keeps a trailing space or a CRLF ending; compose trims an unquoted value.
+    for raw in (secret, f" {secret} ", f"{secret}\r"):
+        env = {**os.environ, dh.SECRET_ENV: raw, "HERMES_DASHBOARD_PORT": "9119"}
+        out = subprocess.run([sys.executable, script, "/kanban", "--print"], env=env,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        code = parse_qs(urlsplit(out).query)["code"][0]
+        assert dh.check_code(code, secret) == ("ok", "/kanban"), f"dashboard-open signed with {raw!r} unstripped"
+    for bad in ("", "   ", "change-me-x" * 8):
+        env = {**os.environ, dh.SECRET_ENV: bad}
+        out = subprocess.run([sys.executable, script, "--print"], env=env, capture_output=True, text=True)
+        assert out.returncode != 0 and dh.SECRET_ENV in out.stderr, (bad, out.returncode, out.stderr)
 
 
 IMAGE_DRIVER = r'''

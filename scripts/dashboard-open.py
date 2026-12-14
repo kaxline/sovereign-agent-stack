@@ -30,8 +30,9 @@ def main() -> None:
     target = args[0] if args else "/"
     if not target.startswith("/"):
         target = f"/{target}"
-    secret = os.environ.get(dashboard_handoff.SECRET_ENV, "")
-    if not dashboard_handoff.usable_secret(secret):
+    # The secret as the server reads it: stripped, and "" when unset or a placeholder.
+    secret = dashboard_handoff.handoff_secret()
+    if not secret:
         sys.exit(f"error: {dashboard_handoff.SECRET_ENV} is not set in .env. "
                  "Run ./scripts/setup.sh, then recreate hermes: docker compose up -d hermes")
     port = os.environ.get("HERMES_DASHBOARD_PORT") or "9119"
