@@ -23,14 +23,14 @@ for.
 
 | Field | For |
 |---|---|
-| `manifestVersion`, `id`, `version`, `title`, `tagline`, `description`, `publisher`, `minStackVersion`, `maxStackVersion` | Naming, versioning and catalog text. `id` is reverse-domain; its last segment is the short id and the directory name |
+| `manifestVersion`, `id`, `version`, `title`, `tagline`, `description` | Naming, versioning and catalog text. `id` is reverse-domain; its last segment is the short id and the directory name |
 | `postInstallMessage` | Markdown passed through by `addon.sh list --json` |
 | `builtin` | `{flag, profile, seed}`: the `.env` flag that turns the add-on on and the compose profile it switches |
 | `gates` | More `{flag, profile, seed}` rows, so a second flag can switch on part of an add-on |
 | `services` | One entry per compose service: `compose` (the service name), `port`, `when: {gate}`, and `mounts` for the instance store (below) |
 | `uses` | Stack services the add-on needs (`llm`, `search`, `storage`, `postgres`, `neo4j`, `redis`, `secrets`, `scheduler`) |
 | `permissions` | `reads` (personal-data classes), `writes`, `sends`, `exposesToAgent`, `egress`, `cron` (`true`, `false` or `"ro"`), and `cronClientAllow` (`true` lets a client's entry at the add-on's address be marked `cron_fence: allowed`; needs `cron` false, refused on an add-on that sends or reads `mail`, `messages` or `credentials`) |
-| `mcp` | One server entry or a list: `name`, `title`, `service`, `path`, `transport`, `timeout`, `connectTimeout`, `tools`, `pin`, `writeTools`, `keywords`, `profiles`, `env`, `when` and `instances` (below) |
+| `mcp` | One server entry or a list: `name`, `title`, `service`, `path`, `transport`, `timeout`, `connectTimeout` (optional), `tools`, `pin`, `writeTools`, `keywords`, `profiles`, `env`, `when` and `instances` (below) |
 | `mcp.instances` | In place of `service`, `path` and `name`: one server per stored instance, with `name` (`<prefix>{slug}`), a `url` template (`{setting:...}`, `{access}`, `{slug}`), and optional `access`, `auth` or `headers` (extra request headers filled from instance settings and secrets, not with `auth`), and `gate` |
 | `vaultBackend` | A login backend for the agent's browser vault: `name`, `plugin`, `toolset`, `tools`, `profiles` |
 | `settings` | The add-on's settings schema, each with a `type`, optional `default`, `label`, `optional` and, for a `bool`, a gate `flag` |
@@ -130,9 +130,8 @@ fixed `mcp` entry:
 name|title|enabled|access|url|timeout|connect_timeout|transport|tools|pins|all_urls
 ```
 
-The Hermes adapter (`compose/hermes/bootstrap-api-profile.sh`) reads
-`connect_timeout` and doesn't write it: Hermes v1.0.0 deprecated the key and
-connects within its built-in 60 s.
+`connect_timeout` is empty when the entry sets no `connectTimeout`, which no
+built-in add-on does. An adapter may ignore the field.
 
 `enabled` is `1` or `0` from the entry's `when.gate` flag, else
 `builtin.flag`. `access` is `rw`, `ro`, or empty when the identity gets no

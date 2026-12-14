@@ -107,9 +107,9 @@ if want and json.loads(lines[-1])["phase"] != want:
 # folder; the test removes it in its own EXIT trap.
 #
 # Each stubbed call is recorded on its own line, an empty profile as default:
-#   register:PROFILE:KEY:TITLE:URL:TIMEOUT:CONNECT_TIMEOUT:TOOLS
-#   bearer:PROFILE:KEY:URL:ENV_KEY:TIMEOUT:CONNECT_TIMEOUT:HEADER SCHEME
-#   headers:PROFILE:KEY:URL:TIMEOUT:CONNECT_TIMEOUT:HEADERS:TOOLS
+#   register:PROFILE:KEY:TITLE:URL:TIMEOUT:TOOLS
+#   bearer:PROFILE:KEY:URL:ENV_KEY:TIMEOUT:HEADER SCHEME
+#   headers:PROFILE:KEY:URL:TIMEOUT:HEADERS:TOOLS
 #   drop:PROFILE:KEY:URL                (KEY empty: any entry at URL)
 #   set:PROFILE:PATH=VALUE
 #   pin:PROFILE:KEY:TOOLS
@@ -143,13 +143,13 @@ registration_harness() {
   profile_env_file() { printf '%s/env/%s.env\n' "$REG_TMP" "${1:-default}"; }
   caldav_profile_env_file() { profile_env_file "$@"; }
   register_mcp_server() {
-    _tk_rec "register:${1:-default}:$2:$3:$4:$5:$6:$(shift 6; echo "$*")"
+    _tk_rec "register:${1:-default}:$2:$3:$4:$5:$(shift 5; echo "$*")"
   }
   write_bearer_mcp_entry() {
-    _tk_rec "bearer:${1:-default}:$2:$3:$4:$5:$6:${7:-} ${8:-}"
+    _tk_rec "bearer:${1:-default}:$2:$3:$4:$5:${6:-} ${7:-}"
   }
   write_headers_mcp_entry() {
-    _tk_rec "headers:${1:-default}:$2:$3:$4:$5:$6:$(shift 6; echo "$*")"
+    _tk_rec "headers:${1:-default}:$2:$3:$4:$5:$(shift 5; echo "$*")"
   }
   drop_mcp_entries_for_url() { _tk_rec "drop:${1:-default}:$2:$3"; }
   hermes_config_set() { _tk_rec "set:${1:-default}:$2=$3"; }

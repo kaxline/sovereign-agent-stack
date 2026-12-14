@@ -5,11 +5,6 @@
   "title": "Pguser",
   "tagline": "Test add-on that uses postgres, which disable never stops",
   "description": "Not a real add-on. scripts/test-addon-cli.sh disables it to check that a uses name without a compose mapping is never stopped, and removes it to check that data.schemas are dropped, against stub docker, make and db.sh.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.12",
   "builtin": {
     "flag": "PGUSER_ADDON_ENABLED",
     "profile": "pguser",

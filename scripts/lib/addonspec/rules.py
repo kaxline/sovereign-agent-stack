@@ -47,10 +47,10 @@ STORE_FIELDS = {"dataLeaves"}
 GENERATE_ENCODINGS = {"hex", "base64"}
 
 REQUIRED = ("manifestVersion", "id", "version", "title", "tagline", "description",
-            "publisher", "minStackVersion", "services", "permissions")
+            "services", "permissions")
 # Every top-level key validate() knows. REMOVED_FIELDS keys get their own error.
 TOP_LEVEL_FIELDS = set(REQUIRED) | {
-    "maxStackVersion", "postInstallMessage", "builtin", "gates", "uses", "mcp", "vaultBackend",
+    "postInstallMessage", "builtin", "gates", "uses", "mcp", "vaultBackend",
     "settings", "instances", "commands", "hooks", "data", "web", "backup", "generate", "share",
     "store", "gateway", "host"}
 SERVICE_FIELDS = {"compose", "image", "when", "port", "mounts"}

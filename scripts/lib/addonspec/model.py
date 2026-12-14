@@ -135,7 +135,7 @@ def entry_params(manifest: dict, mcp: dict, environ) -> tuple[str, str, str]:
     its own; the flag is its when.gate, else builtin.flag."""
     env = mcp.get("env", {})
     timeout = environ.get(env.get("timeout", ""), "") or str(mcp["timeout"])
-    connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
+    connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp.get("connectTimeout", ""))
     flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
     return timeout, connect, flag
 

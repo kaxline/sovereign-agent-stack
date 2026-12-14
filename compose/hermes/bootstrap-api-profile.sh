@@ -802,19 +802,19 @@ reconcile_stack_eager_tools() {
 # verbatim and cannot produce a YAML list (see the comment above it). The
 # allowlist is written exactly (--exact), so a hand-edited list is replaced.
 #
-# <connect_timeout> comes from the add-on plan and is not written: Hermes
-# v1.0.0 deprecated mcp_servers.<key>.connect_timeout (a warning per server on
-# every start) and its built-in 60 s is what the parked-server retry needs
-# (docs/extending.md). An existing key is removed.
+# connect_timeout is not written: Hermes v1.0.0 deprecated
+# mcp_servers.<key>.connect_timeout (a warning per server on every start) and
+# its built-in 60 s is what the parked-server retry needs (docs/extending.md).
+# An existing key is removed.
 #
-# Usage: register_mcp_server <profile> <key> <display> <url> <timeout> <connect_timeout> [tool...]
+# Usage: register_mcp_server <profile> <key> <display> <url> <timeout> [tool...]
 register_mcp_server() {
   _rms_profile="$1"
   _rms_key="$2"
   _rms_display="$3"
   _rms_url="$4"
   _rms_timeout="$5"
-  shift 6
+  shift 5
   log "Registering ${_rms_display} MCP server for profile '${_rms_profile:-default}' at ${_rms_url}"
   hermes_config_set "$_rms_profile" "mcp_servers.${_rms_key}.url" "$_rms_url"
   hermes_config_set "$_rms_profile" "mcp_servers.${_rms_key}.timeout" "$_rms_timeout"
@@ -832,7 +832,7 @@ register_mcp_server() {
 register_web_mcp_servers() {
   _rwms_profile="$1"
   register_mcp_server "$_rwms_profile" searxng SearXNG \
-    "$SEARXNG_MCP_URL" "$SEARXNG_MCP_TIMEOUT" "" \
+    "$SEARXNG_MCP_URL" "$SEARXNG_MCP_TIMEOUT" \
     web_url_read searxng_web_search
   pin_mcp_tools "$_rwms_profile" searxng web_url_read searxng_web_search
 }
@@ -900,7 +900,7 @@ addon_mcp_urls() {
 # for reconcile_stack_eager_tools.
 addon_mcp_pin_args() {
   addon_mcp_plan "$1" 2>/dev/null | while IFS='|' read -r _amp_name _amp_title _amp_on _amp_access \
-      _amp_url _amp_timeout _amp_connect _amp_transport _amp_tools _amp_pins _amp_all_urls; do
+      _amp_url _amp_timeout _ _amp_transport _amp_tools _amp_pins _amp_all_urls; do
     { [ "$_amp_on" = 1 ] && [ -n "$_amp_access" ]; } || continue
     for _amp_t in $_amp_pins; do
       printf ' %s %s' "$_amp_t" "$(mcp_tool_name "$_amp_name" "$_amp_t")"
@@ -918,7 +918,7 @@ register_addon_mcp_servers() {
   fi
   [ -n "$_ram_plan" ] || return 0
   printf '%s\n' "$_ram_plan" | while IFS='|' read -r _ram_name _ram_title _ram_on _ram_access \
-      _ram_url _ram_timeout _ram_connect _ram_transport _ram_tools _ram_pins _ram_all_urls; do
+      _ram_url _ram_timeout _ _ram_transport _ram_tools _ram_pins _ram_all_urls; do
     _ram_skip=""
     if [ "$_ram_on" != 1 ]; then
       _ram_skip="Skipping ${_ram_title} MCP registration (add-on flag is off)"
@@ -939,7 +939,7 @@ register_addon_mcp_servers() {
     done
     # shellcheck disable=SC2086
     register_mcp_server "$_ram_profile" "$_ram_name" "$_ram_title" \
-      "$_ram_url" "$_ram_timeout" "$_ram_connect" $_ram_tools
+      "$_ram_url" "$_ram_timeout" $_ram_tools
     # A profile cloned from default can carry another key at this URL, with
     # its own (unfiltered) tool list.
     drop_mcp_entries_for_url "$_ram_profile" "$_ram_name" "$_ram_url"
@@ -1147,7 +1147,7 @@ addon_instance_urls() {
 # for reconcile_stack_eager_tools.
 addon_instance_pin_args() {
   addon_instances_plan "$1" 2>/dev/null | while IFS='|' read -r _aip_name _aip_title _aip_on _aip_url \
-      _aip_keyenv _aip_keyfile _aip_timeout _aip_connect _aip_pins _aip_rest; do
+      _aip_keyenv _aip_keyfile _aip_timeout _ _aip_pins _aip_rest; do
     [ "$_aip_on" = 1 ] || continue
     case "$_aip_name" in *'*') continue ;; esac
     for _aip_t in $_aip_pins; do
@@ -1159,17 +1159,17 @@ addon_instance_pin_args() {
 
 # Write mcp_servers.<key> with a header that references the profile's env key,
 # "<scheme> ${<env-key>}". hermes config set cannot write a header map.
-# <connect-timeout> is not written, as in register_mcp_server.
+# connect_timeout is not written, as in register_mcp_server.
 #
-# Usage: write_bearer_mcp_entry <profile> <key> <url> <env-key> <timeout> <connect-timeout> [header] [scheme]
+# Usage: write_bearer_mcp_entry <profile> <key> <url> <env-key> <timeout> [header] [scheme]
 write_bearer_mcp_entry() {
-  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" "$4" "$5" "$6" \
-    "${7:-Authorization}" "${8:-Bearer}" <<'PY'
+  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" "$4" "$5" \
+    "${6:-Authorization}" "${7:-Bearer}" <<'PY'
 import sys
 sys.path.insert(0, "/bootstrap")
 from profile_config import load, save
 
-cfg_path, key, url, env_key, timeout, _connect_timeout, header, scheme = sys.argv[1:9]
+cfg_path, key, url, env_key, timeout, header, scheme = sys.argv[1:8]
 try:
     config = load(cfg_path)
 except FileNotFoundError:
@@ -1202,27 +1202,26 @@ PY
 # Write mcp_servers.<key> with the headers an mcp.instances.headers block
 # filled in (a JSON object; a secret is already a ${<env-key>} reference),
 # replacing any headers the entry had, and the tool allowlist. hermes config
-# set cannot write a header map. <connect-timeout> is not written, as in
+# set cannot write a header map. connect_timeout is not written, as in
 # register_mcp_server.
 #
-# Usage: write_headers_mcp_entry <profile> <key> <url> <timeout> <connect-timeout> <headers-json> [tool...]
+# Usage: write_headers_mcp_entry <profile> <key> <url> <timeout> <headers-json> [tool...]
 write_headers_mcp_entry() {
   _whm_cfg="$(config_path_for "$1")"
   _whm_key="$2"
   _whm_url="$3"
   _whm_timeout="$4"
-  _whm_connect="$5"
-  _whm_headers="$6"
-  shift 6
-  _out="$(python3 - "$_whm_cfg" "$_whm_key" "$_whm_url" "$_whm_timeout" "$_whm_connect" \
+  _whm_headers="$5"
+  shift 5
+  _out="$(python3 - "$_whm_cfg" "$_whm_key" "$_whm_url" "$_whm_timeout" \
     "$_whm_headers" "$@" <<'PY'
 import json
 import sys
 sys.path.insert(0, "/bootstrap")
 from profile_config import load, save
 
-cfg_path, key, url, timeout, _connect_timeout, headers = sys.argv[1:7]
-tools = sys.argv[7:]
+cfg_path, key, url, timeout, headers = sys.argv[1:6]
+tools = sys.argv[6:]
 try:
     config = load(cfg_path)
 except FileNotFoundError:
@@ -1443,7 +1442,7 @@ register_addon_instance_servers() {
   _rai_title=""
   _rai_skip_log=""
   while IFS='|' read -r _rai_name _rai_t _rai_on _rai_url _rai_keyenv _rai_keyfile \
-      _rai_timeout _rai_connect _rai_pins _rai_reason _rai_header _rai_scheme _rai_tools \
+      _rai_timeout _ _rai_pins _rai_reason _rai_header _rai_scheme _rai_tools \
       _rai_headers _rai_trust; do
     case "$_rai_name" in
       '') continue ;;
@@ -1512,11 +1511,11 @@ register_addon_instance_servers() {
       log "Registering ${_rai_t} MCP server '${_rai_name}' for profile '${_rai_profile:-default}' at ${_rai_url}"
       # shellcheck disable=SC2086
       write_headers_mcp_entry "$_rai_profile" "$_rai_name" "$_rai_url" "$_rai_timeout" \
-        "$_rai_connect" "$_rai_headers" $_rai_tools
+        "$_rai_headers" $_rai_tools
     elif [ -z "$_rai_keyfile" ]; then
       # shellcheck disable=SC2086
       register_mcp_server "$_rai_profile" "$_rai_name" "$_rai_t" \
-        "$_rai_url" "$_rai_timeout" "$_rai_connect" $_rai_tools
+        "$_rai_url" "$_rai_timeout" $_rai_tools
     else
       _rai_key="$(cat "$_rai_keyfile" 2>/dev/null)" || _rai_key=""
       if [ -z "$_rai_key" ]; then
@@ -1528,7 +1527,7 @@ register_addon_instance_servers() {
       _rai_key=""
       log "Registering ${_rai_t} MCP server '${_rai_name}' for profile '${_rai_profile:-default}' at ${_rai_url}"
       write_bearer_mcp_entry "$_rai_profile" "$_rai_name" "$_rai_url" "$_rai_keyenv" \
-        "$_rai_timeout" "$_rai_connect" "$_rai_header" "$_rai_scheme"
+        "$_rai_timeout" "$_rai_header" "$_rai_scheme"
     fi
     # An untrusted instance (another member's shared one) makes Hermes ask
     # before each call (v1.0.0 ignores readOnlyHint there); a trusted one

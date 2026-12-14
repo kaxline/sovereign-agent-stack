@@ -5,11 +5,6 @@
   "title": "Actual Budget",
   "tagline": "Read and edit an Actual Budget file from chat",
   "description": "Connects Hermes to Actual Budget files, one MCP entry per connected budget, served by actual-mcp-ro (read-only) and actual-mcp-rw (write). A budget is read-only on every profile until its bind gives the default and browser profiles rw (scripts/budget.sh access SLUG write); api-server and cron get only the read-only server. The host_ports setting publishes each server on a loopback port behind a bearer token, and an instance's share field set to rw serves it on the read-write server for sharing without giving any profile write access. The budget is financial data. permissions.reads stays empty because the manifest's finance read class has not shipped. run-bank-sync is not exposed. See docs/budget.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.12",
   "builtin": {
     "flag": "ACTUAL_MCP_ENABLED",
     "profile": "budget",
@@ -53,7 +48,6 @@
     },
     "transport": "http",
     "timeout": 120,
-    "connectTimeout": 60,
     "tools": [
       "get-transactions",
       "spending-by-category",

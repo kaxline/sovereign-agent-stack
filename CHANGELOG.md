@@ -10,6 +10,23 @@ the stack under another app.
 
 ### Breaking
 
+- The add-on manifest no longer has `publisher`, `minStackVersion` or
+  `maxStackVersion`, and `mcp.connectTimeout` (with `mcp.env.connectTimeout`)
+  is optional. The validator refuses the three removed keys like any unknown
+  top-level field (`manifest has unknown fields: ...`), so a third-party
+  manifest that still sets them is skipped until they are deleted. No built-in
+  add-on sets `connectTimeout` any more, so the `mcp-plan` and
+  `instances-plan` `connect_timeout` and `connect` fields are empty; the
+  fields stay in place for parsers. The Hermes bootstrap's
+  `register_mcp_server`, `write_bearer_mcp_entry` and `write_headers_mcp_entry`
+  lost their connect-timeout argument (it was never written). The
+  `hermes` service no longer sets `LIGHTRAG_MCP_CONNECT_TIMEOUT`,
+  `CALDAV_MCP_CONNECT_TIMEOUT`, `TWENTY_MCP_CONNECT_TIMEOUT`,
+  `OPENCODE_MCP_CONNECT_TIMEOUT`, `SQL_MCP_CONNECT_TIMEOUT`,
+  `VIKUNJA_MCP_CONNECT_TIMEOUT`, `MAIL_MCP_CONNECT_TIMEOUT`,
+  `MAIL_DRAFTS_MCP_CONNECT_TIMEOUT`, `GPTR_MCP_CONNECT_TIMEOUT` or
+  `MESSAGES_MCP_CONNECT_TIMEOUT`; setting them in `.env` has no effect (they
+  had none on Hermes v1.0.0). `LLM_CONNECT_TIMEOUT` is unchanged.
 - The add-on manifest validator refuses a setting name, in `settings` or
   `instances.settings`, that does not start with a letter or holds anything
   but letters, digits, `-` and `_`, with `settings.<name>: name must start

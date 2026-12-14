@@ -5,11 +5,6 @@
   "title": "GPT Researcher",
   "tagline": "Researched reports from the web, written by the local model",
   "description": "Runs GPT Researcher in-process behind an MCP server (gptr-mcp). deep_research crawls the web through the stack's search and sends dozens of model calls to llm-proxy, so it is offered to chats a person is watching and not to unattended api-server sessions. See docs/gpt-researcher.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.12",
   "builtin": {
     "flag": "GPTR_MCP_ENABLED",
     "profile": "research",
@@ -31,11 +26,9 @@
     "path": "/sse",
     "name": "gptr",
     "timeout": 900,
-    "connectTimeout": 30,
     "env": {
       "url": "GPTR_MCP_URL",
-      "timeout": "GPTR_MCP_TIMEOUT",
-      "connectTimeout": "GPTR_MCP_CONNECT_TIMEOUT"
+      "timeout": "GPTR_MCP_TIMEOUT"
     },
     "tools": [
       "deep_research",

@@ -16,7 +16,7 @@ bootstrap="${ROOT}/compose/hermes/bootstrap-api-profile.sh"
 registration_harness lightrag
 trap 'rm -rf "$REG_TMP"' EXIT
 
-unset LIGHTRAG_MCP_URL LIGHTRAG_MCP_TIMEOUT LIGHTRAG_MCP_CONNECT_TIMEOUT
+unset LIGHTRAG_MCP_URL LIGHTRAG_MCP_TIMEOUT
 URL="http://lightrag-mcp:8000/mcp"
 TOOLS="query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health"
 
@@ -38,23 +38,23 @@ for flag in 1 true yes; do
     run "$profile"; got
     p="${profile:-default}"
     expect_calls "LIGHTRAG_MCP_ENABLED='${flag}': ${p} registers the five read tools" \
-      "register:${p}:lightrag:LightRAG:${URL}:120:30:${TOOLS}" \
+      "register:${p}:lightrag:LightRAG:${URL}:120:${TOOLS}" \
       "drop:${p}:lightrag:${URL}" \
       "pin:${p}:lightrag:${TOOLS}"
   done
 done
 
 # LIGHTRAG_MCP_URL and the timeouts still override the manifest.
-export LIGHTRAG_MCP_URL="http://x:1/mcp" LIGHTRAG_MCP_TIMEOUT=60 LIGHTRAG_MCP_CONNECT_TIMEOUT=15
+export LIGHTRAG_MCP_URL="http://x:1/mcp" LIGHTRAG_MCP_TIMEOUT=60
 run browser; got
 expect_calls "LIGHTRAG_MCP_URL and the timeouts override the manifest" \
-  "register:browser:lightrag:LightRAG:http://x:1/mcp:60:15:${TOOLS}" \
+  "register:browser:lightrag:LightRAG:http://x:1/mcp:60:${TOOLS}" \
   "drop:browser:lightrag:http://x:1/mcp" \
   "pin:browser:lightrag:${TOOLS}"
 LIGHTRAG_MCP_ENABLED=0
 run api-server; got
 expect_calls "LIGHTRAG_MCP_URL applies to the drop" "drop:api-server::http://x:1/mcp"
-unset LIGHTRAG_MCP_URL LIGHTRAG_MCP_TIMEOUT LIGHTRAG_MCP_CONNECT_TIMEOUT
+unset LIGHTRAG_MCP_URL LIGHTRAG_MCP_TIMEOUT
 
 # An invalid manifest (here: not canonical JSON) fails closed: the URL is
 # dropped from every profile, flag on or off.
