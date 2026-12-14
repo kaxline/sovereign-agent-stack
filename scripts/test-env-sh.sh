@@ -116,9 +116,9 @@ for v in 1 on True ' 1 ' YES ' On ' 0 off no '' 't rue' nope; do
   bs=0; sh -c "$(fn_source "${ROOT}/compose/hermes/bootstrap-api-profile.sh" is_true)"'
 is_true "$1"' _ "$v" && bs=1
   [ "$bs" = "$sh" ] || fail "bootstrap is_true [$v]: $bs, env_truthy $sh"
-  out="$(HERMES_BUZZ_ENABLED="$v" BUZZ_RELAY_URL=wss://relay.example.com bash "${ROOT}/compose/hermes/06-buzz-localhost-proxy.sh" 2>&1 || true)"
+  out="$(HERMES_BUZZ_ENABLED="$v" BUZZ_RELAY_URL=wss://relay.example.com bash "${ROOT}/compose/hermes/s6/buzz-localhost-proxy/run" 2>&1 || true)"
   bz=1; case "$out" in *"HERMES_BUZZ_ENABLED off"*) bz=0 ;; esac
-  [ "$bz" = "$sh" ] || fail "06-buzz HERMES_BUZZ_ENABLED=[$v]: $bz, env_truthy $sh"
+  [ "$bz" = "$sh" ] || fail "s6 buzz-localhost-proxy HERMES_BUZZ_ENABLED=[$v]: $bz, env_truthy $sh"
 done
 # The auto-title flag's on spellings are is_true's.
 # shellcheck disable=SC2016 # matches the literal "$_title" in the bootstrap
@@ -135,7 +135,6 @@ flag_allowed="$(printf '%s\t%s\n' \
   scripts/lib/env.sh '1 | true | yes | on) return 0 ;;' \
   compose/hermes/bootstrap-api-profile.sh '1|true|yes|on) return 0 ;;' \
   compose/hermes/bootstrap-api-profile.sh '1|true|yes|on) TITLE_ENABLED=true ;;' \
-  compose/hermes/06-buzz-localhost-proxy.sh '1|true|yes|on) ;;' \
   scripts/agent-create.sh 'buzz|1|true|yes) attach_buzz=1 ;;')"
 flag_hits="$(cd "$ROOT" && git grep -nE '1 ?\| ?true ?\| ?(TRUE|yes)' -- '*.sh' Makefile ':!scripts/test-*' || true)"
 while IFS= read -r hit; do

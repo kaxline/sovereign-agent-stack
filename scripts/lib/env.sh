@@ -42,7 +42,7 @@ env_get_file() {
 # env_truthy VALUE: whether VALUE is 1, true, yes or on, in any case, ignoring
 # spaces at either end. The rule of addon_manifest.truthy, so a flag means the
 # same to the scripts and the add-on manifest. bootstrap-api-profile.sh
-# (is_true) and 06-buzz-localhost-proxy.sh run in the hermes container without
+# (is_true) and s6/buzz-localhost-proxy/run run in the hermes container without
 # this file and carry copies, and addon.sh keeps a fork-free one (bool_word);
 # change them together.
 env_truthy() {
