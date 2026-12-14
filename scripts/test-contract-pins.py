@@ -7,6 +7,7 @@ default in docker-compose.yml. These must name the same tag:
 - every such default in docker-compose.yml, and the key in .env.example
 - the "at `TAG` (`..._IMAGE_TAG`)" sentences in docs/contracts/upstreams.md
 - "the pinned Hermes tag (`TAG`)" in docs/contracts/agent.md
+- the two bold cells of the "Image pins" table in docs/hermes.md
 
 Other mentions of a version ("since v0.23.6 upstream ...") are history and are
 not read. The test then changes a tag in a copy of upstreams.md and checks
@@ -29,9 +30,13 @@ from testkit import Checks, fail  # noqa: E402
 
 KEYS = ("HERMES_AGENT_IMAGE_TAG", "HERMES_WEBUI_IMAGE_TAG")
 FILES = ("docker-compose.yml", ".env.example", "docs/contracts/upstreams.md",
-         "docs/contracts/agent.md")
+         "docs/contracts/agent.md", "docs/hermes.md")
 UPDATE = ("on a bump, update the tag in docker-compose.yml (every default), .env.example, "
-          "docs/contracts/upstreams.md and docs/contracts/agent.md together")
+          "docs/contracts/upstreams.md, docs/contracts/agent.md and the Image pins table "
+          "in docs/hermes.md together")
+# Image name in the docs/hermes.md Image pins table, by key.
+TABLE_IMAGES = {"HERMES_AGENT_IMAGE_TAG": "nousresearch/hermes-agent",
+                "HERMES_WEBUI_IMAGE_TAG": "ghcr.io/nesquena/hermes-webui"}
 
 
 def problems(root: Path) -> list[str]:
@@ -53,6 +58,11 @@ def problems(root: Path) -> list[str]:
         doc = re.findall(r"at `([^`]+)` \(`" + key + r"`\)", flat["docs/contracts/upstreams.md"])
         if doc != [pin]:
             out.append(f"docs/contracts/upstreams.md: \"at `TAG` (`{key}`)\" names {doc or 'nothing'}, "
+                       f"docker-compose.yml pins {pin}; {UPDATE}")
+        row = re.findall(r"^\| `" + re.escape(TABLE_IMAGES[key]) + r"` \| \*\*`([^`]+)`\*\* \|$",
+                         text["docs/hermes.md"], re.M)
+        if row != [pin]:
+            out.append(f"docs/hermes.md: Image pins row for {TABLE_IMAGES[key]} names {row or 'nothing'}, "
                        f"docker-compose.yml pins {pin}; {UPDATE}")
     if "HERMES_AGENT_IMAGE_TAG" in pins:
         pin = pins["HERMES_AGENT_IMAGE_TAG"]
@@ -83,6 +93,16 @@ def main() -> int:
         found = problems(copy)
         checks.expect(any("upstreams.md" in p and "HERMES_WEBUI_IMAGE_TAG" in p for p in found),
                       f"self-check: a changed WebUI tag in upstreams.md went unnoticed ({found})")
+
+        guide = copy / "docs/hermes.md"
+        changed, n = re.subn(r"^(\| `nousresearch/hermes-agent` \| \*\*`)[^`]+",
+                             r"\g<1>v0.0.0-changed", guide.read_text(), flags=re.M)
+        if n != 1:
+            fail("self-check: could not find the agent row of the Image pins table in docs/hermes.md")
+        guide.write_text(changed)
+        found = problems(copy)
+        checks.expect(any("docs/hermes.md" in p for p in found),
+                      f"self-check: a changed agent tag in docs/hermes.md went unnoticed ({found})")
 
     checks.finish("ok contract pins match docker-compose.yml")
     return 0

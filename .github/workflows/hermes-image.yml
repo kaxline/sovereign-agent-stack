@@ -23,6 +23,8 @@ on:
       - "scripts/run-tests.py"
       - "scripts/tests.manifest"
       - ".github/workflows/hermes-image.yml"
+  # Work reaches main by land and direct pushes, not pull requests, so this
+  # list is the one that matters. Keep it the same as pull_request's.
   push:
     branches: [main, master]
     paths:
@@ -30,6 +32,13 @@ on:
       - "compose/bitwarden-signin/**"
       - "docker-compose.yml"
       - "addons/bitwarden/compose.yml"
+      - "scripts/lib/**"
+      - "scripts/sync-terminal-backend.sh"
+      - "scripts/test-*"
+      - "imessage/tests/**"
+      - "scripts/run-tests.py"
+      - "scripts/tests.manifest"
+      - ".github/workflows/hermes-image.yml"
 
 jobs:
   image-tests:
