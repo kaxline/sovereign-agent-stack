@@ -91,7 +91,8 @@ resolve_preset() {
   local file line val
   for file in models.local.yaml models.yaml; do
     [[ -f "$file" ]] || continue
-    line="$(grep -E "^${name}:[[:space:]]*" "$file" 2>/dev/null | head -1 || true)"
+    # A literal prefix match: a preset name is not a pattern.
+    line="$(awk -v p="${name}:" 'index($0, p) == 1 { print; exit }' "$file" 2>/dev/null || true)"
     [[ -n "$line" ]] || continue
     val="${line#*:}"
     val="${val#"${val%%[![:space:]]*}"}"
@@ -178,13 +179,14 @@ update_opencode() {
     return 0
   fi
 
-  python3 - "$path" "$MODEL" <<'PY'
+  python3 - "$path" "$MODEL" "$BASE_URL" "$API_KEY" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 path = Path(sys.argv[1])
 model_id = sys.argv[2]
+proxy, api_key = sys.argv[3], sys.argv[4]
 cfg = json.loads(path.read_text())
 
 current = cfg.get("model", "")
@@ -200,7 +202,6 @@ if model_id not in models:
     short = model_id.rsplit("/", 1)[-1]
     models[model_id] = {"name": short}
 
-proxy = "http://llm-proxy:4000/v1"
 for block in providers.values():
     if not isinstance(block, dict):
         continue
@@ -209,7 +210,7 @@ for block in providers.values():
         options = {}
         block["options"] = options
     options["baseURL"] = proxy
-    options["apiKey"] = "local-llm"
+    options["apiKey"] = api_key
 
 path.write_text(json.dumps(cfg, indent=2) + "\n")
 print(f"OpenCode: model={cfg['model']} baseURL={proxy}")
@@ -236,6 +237,7 @@ while [[ $# -gt 0 ]]; do
     --yes|-y|--non-interactive) NON_INTERACTIVE=1; shift ;;
     --preset)
       EXPLICIT_PRESET=1
+      [[ -n "${2:-}" ]] || { usage >&2; die "--preset requires a name"; }
       MODEL="$(resolve_preset "$2")" || die "Unknown preset: $2"
       shift 2
       ;;
