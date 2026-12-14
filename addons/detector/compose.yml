@@ -1,0 +1,67 @@
+# The detector add-on's services. docker-compose.yml includes this file with
+# project_directory: ., so relative paths resolve against the repo root.
+
+services:
+  # ----------------------------------------------------------------------
+  # detector — the AI text detector add-on (docs/detector.md)
+  # Profile: detector (DETECTOR_ENABLED)
+  # Holds the provider keys and sends the checked text to Pangram or GPTZero.
+  # :8000 serves detector-mcp on the internal detector network without a
+  # token; :8001, published on the host's 127.0.0.1 for Boundary, needs the
+  # bearer token in data/addons/detector/secrets/http_token.
+  # ----------------------------------------------------------------------
+  detector:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
+    profiles: ["detector"]
+    container_name: ${CONTAINER_PREFIX:-}detector
+    build:
+      context: ./compose/detector
+    image: ${IMAGE_PREFIX:-assistant}-detector:local
+    restart: unless-stopped
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    volumes:
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/detector/secrets:/run/addon/secrets:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/detector/config:/run/addon/config:ro
+    ports:
+      - "127.0.0.1:${DETECTOR_PORT:-8790}:8001"
+    networks: [detector, detector-egress]
+    healthcheck:
+      start_period: 10s
+
+  # ----------------------------------------------------------------------
+  # detector-mcp — check_text for Hermes, forwarding to detector:8000
+  # Profile: detector-agent (DETECTOR_AGENT_ENABLED, the add-on's agent setting)
+  # MCP:     http://detector-mcp:8000/mcp   (compose-internal only)
+  # No key and no route off the host.
+  # ----------------------------------------------------------------------
+  detector-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
+    profiles: ["detector-agent"]
+    container_name: ${CONTAINER_PREFIX:-}detector-mcp
+    build:
+      context: ./compose/detector
+    image: ${IMAGE_PREFIX:-assistant}-detector:local
+    restart: unless-stopped
+    command: ["python", "mcp_server.py"]
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    environment:
+      - DETECTOR_BACKEND_URL=http://detector:8000
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8000
+    networks: [detector, detector-agent]
+    depends_on:
+      detector:
+        condition: service_started
+    # No host ports — compose-internal only.
+
+networks:
+  # Internal: detector and detector-mcp. :8000 on detector takes requests
+  # without a token, so hermes is not on this network.
+  detector:
+    internal: true
+  # detector only: its route to the provider and the host port.
+  detector-egress: {}
