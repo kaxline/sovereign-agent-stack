@@ -23,7 +23,7 @@ _spec = importlib.util.spec_from_file_location("bitwarden_broker_tests", ROOT / 
 bt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bt)
 
-from broker import requests_store  # noqa: E402
+from broker import origins, requests_store  # noqa: E402
 
 expect, fail, handle, item_id = bt.expect, bt.fail, bt.handle, bt.item_id
 DAY = 86400
@@ -121,6 +121,21 @@ def test_request_cap_and_expiry() -> None:
                "API too_many")
         b.stop()
         b.expect_clean()
+
+
+def test_host_covers_refuses_ip_suffix() -> None:
+    expect(origins.host_covers("www.example.com", "example.com"), "a subdomain is covered")
+    expect(not origins.host_covers("example.com", "www.example.com"), "a parent is not covered one way")
+    expect(origins.host_covers("example.com", "www.example.com", either_way=True), "either way")
+    expect(origins.host_covers("10.0.0.1", "10.0.0.1"), "an address covers itself")
+    for a, b in (("10.0.0.1", "0.0.1"), ("0.0.1", "10.0.0.1")):
+        expect(not origins.host_covers(a, b, either_way=True), f"{a} and {b} are different addresses")
+    with tempfile.TemporaryDirectory() as tmp:
+        store = requests_store.Store(Path(tmp) / "requests.json", accounts=["personal"])
+        store.add("personal", "0.0.1", "r")
+        expect(store.mark_done("10.0.0.1") == 0 and len(store.pending()) == 1,
+               "an item on 10.0.0.1 marked a request for 0.0.1 done")
+        expect(store.mark_done("0.0.1") == 1, "the same address marks it done")
 
 
 def test_request_reveals_nothing() -> None:
@@ -288,6 +303,7 @@ def test_restart_keeps_requests_and_denylist() -> None:
 def main() -> None:
     test_request_validation()
     test_request_cap_and_expiry()
+    test_host_covers_refuses_ip_suffix()
     test_request_reveals_nothing()
     test_release_denylists_and_stops()
     test_release_leaves_collection_and_scope_all_items()

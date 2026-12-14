@@ -111,6 +111,7 @@ from broker.accounts import (  # noqa: E402
 )
 from broker.atomic import write_atomic  # noqa: E402
 from broker.bwcli import BwError, classify, run_bw, sanitize_item  # noqa: E402
+from broker.origins import host_covers  # noqa: E402
 from broker.vault import fill_origins  # noqa: E402
 
 NOTICE = ("Moving an item into an organization collection transfers it from your personal vault to the "
@@ -189,19 +190,9 @@ def _hosts(item: dict) -> list[tuple[str, str]]:
     return out
 
 
-def _is_ip(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-        return True
-    except ValueError:
-        return False
-
-
 def _matching_uri(item: dict, host: str) -> str | None:
-    # An IP address has no subdomains: 0.0.1 must not match 10.0.0.1.
-    subdomains = not _is_ip(host)
     for item_host, uri in _hosts(item):
-        if item_host == host or (subdomains and not _is_ip(item_host) and item_host.endswith("." + host)):
+        if host_covers(item_host, host):
             return uri
     return None
 

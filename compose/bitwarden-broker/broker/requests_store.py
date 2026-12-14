@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .atomic import write_atomic
+from .origins import host_covers
 
 MAX_PENDING = 10
 MAX_AGE_SECONDS = 7 * 86400
@@ -73,11 +74,6 @@ def clean_reason(reason) -> str:
     if not isinstance(reason, str):
         raise RequestError("invalid_reason")
     return "".join(c for c in reason if not unicodedata.category(c).startswith("C"))[:MAX_REASON]
-
-
-def same_site(a: str, b: str) -> bool:
-    """True when one host is the other or a subdomain of it."""
-    return a == b or a.endswith("." + b) or b.endswith("." + a)
 
 
 class Store:
@@ -133,7 +129,7 @@ class Store:
             updated = [dict(r) for r in self._requests]
             count = 0
             for r in updated:
-                if r["status"] == "pending" and same_site(r["site"], host):
+                if r["status"] == "pending" and host_covers(r["site"], host, either_way=True):
                     r["status"], r["done_at"] = "done", now
                     count += 1
             if count:

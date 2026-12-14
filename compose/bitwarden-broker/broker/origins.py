@@ -68,6 +68,27 @@ def normalize_origin(url: str) -> str | None:
     return f"{scheme}://{host}:{port}"
 
 
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def host_covers(host: str, parent: str, either_way: bool = False) -> bool:
+    """True when ``host`` is ``parent`` or a subdomain of it; with ``either_way``, also the reverse.
+
+    Both are normalized lower-case hosts. An IP address has no subdomains, so
+    it covers and is covered only by itself: 0.0.1 never matches 10.0.0.1.
+    """
+    if host == parent:
+        return True
+    if _is_ip(host) or _is_ip(parent):
+        return False
+    return host.endswith("." + parent) or (either_way and parent.endswith("." + host))
+
+
 def origin_hosts(origins) -> set[str]:
     """The hosts of ``origins``, normalized, for ``cookie_domain_allowed``."""
     hosts = set()
