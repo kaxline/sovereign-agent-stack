@@ -1,11 +1,15 @@
 #!/bin/sh
 # Idempotent bootstrap for a Hermes gateway profile (max_turns, toolset, API port).
 #
-# Runs once per profile. The `api-server` profile is the unattended default; the
-# `browser` profile (Hermes WebUI) reuses this script with a different name,
-# port, turn cap, and toolset. Every profile-specific value is an env var, and
-# the default-profile side effects below are idempotent, so running this a
-# second time for a second profile is safe.
+# Runs once per profile. The profile names are fixed: `api-server` is the
+# unattended default and `browser` is the Hermes WebUI profile. Compose picks
+# which one a container bootstraps by setting HERMES_API_PROFILE_NAME to the
+# literal name. Most other values here (port, turn cap, toolset) are env vars,
+# but these apply only to the profile named `browser`: the session_search
+# pinning (also on for the hermes-cli toolset), the model.max_tokens cap, the
+# auto-title setting and the signal-adapter pin. The default-profile side
+# effects below are idempotent, so running this a second time for a second
+# profile is safe.
 set -e
 
 HERMES_HOME="${HERMES_HOME:-/opt/data}"

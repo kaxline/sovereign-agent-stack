@@ -10,6 +10,10 @@ the stack under another app.
 
 ### Breaking
 
+- `HERMES_BROWSER_PROFILE_NAME` and `HERMES_API_PROFILE_NAME` are gone. The
+  Hermes profiles are always `browser` and `api-server`; the bootstrap keys
+  several settings on the name `browser`, so a rename dropped them. A value
+  left in `.env` is ignored.
 - The add-on manifest validator refuses a setting name, in `settings` or
   `instances.settings`, that does not start with a letter or holds anything
   but letters, digits, `-` and `_`, with `settings.<name>: name must start

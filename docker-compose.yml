@@ -431,7 +431,7 @@ services:
       - HERMES_GID=${HERMES_GID:-1000}
       - TZ=${TZ:-UTC}
       - HERMES_TERMINAL_BACKEND=${HERMES_TERMINAL_BACKEND:-ssh}
-      - HERMES_API_PROFILE_NAME=${HERMES_API_PROFILE_NAME:-api-server}
+      - HERMES_API_PROFILE_NAME=api-server
       - HERMES_API_MAX_TURNS=${HERMES_API_MAX_TURNS:-20}
       # The gateway listens on 8643 in the container whatever the host port:
       # the healthcheck, the compat proxy and in-network clients use 8643.
@@ -572,7 +572,7 @@ services:
       service: hermes-api-bootstrap
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
     environment:
-      - HERMES_API_PROFILE_NAME=${HERMES_BROWSER_PROFILE_NAME:-browser}
+      - HERMES_API_PROFILE_NAME=browser
       # Interactive chat: a human is watching and can interrupt, and the tight
       # unattended cap would only truncate useful work mid-task.
       - HERMES_API_MAX_TURNS=${HERMES_BROWSER_MAX_TURNS:-60}

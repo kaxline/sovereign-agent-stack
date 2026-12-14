@@ -79,6 +79,7 @@ scripts/test-compose-env-allowlist.py           ci docker
 scripts/test-compose-floor.sh                   ci
 scripts/test-compose-include.py                 ci docker
 scripts/test-compose-tmpfs-options.py           ci docker
+scripts/test-profile-names-fixed.py             ci docker
 scripts/test-cont-init-env.py                   ci docker
 scripts/test-contract-pins.py                   ci
 scripts/test-corpus-registry.py                 ci
