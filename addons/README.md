@@ -190,7 +190,9 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
   against `min`; it is there for a settings form. A setting with neither `default` nor
   `optional: true` is required, and `addon.sh enable` refuses while one has no
   value. A `secret` setting may not have a `default`. A `bool` setting may
-  name a `flag`, which must be a gate flag, not `builtin.flag`. Two names that
+  name a `flag`, which must be a gate flag, not `builtin.flag`. A setting
+  name starts with a letter and holds only letters, digits, `-` and `_`;
+  `addon.sh configure` takes no other name. Two names that
   differ only by case, `-` or `_` are refused, because they share one
   `settings.env` key.
 - `instances`: `{name, settings}`, a settings schema stored once per instance

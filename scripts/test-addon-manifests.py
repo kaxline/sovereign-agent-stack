@@ -1305,6 +1305,15 @@ refused("instance setting names that collide",
         variant(instances={"name": "acct", "settings": {"Host": {"type": "string"},
                                                         "host": {"type": "string"}}}),
         "instances.settings.host: same settings.env key as 'Host'")
+for bad_name in ("a.b", "1st", "-x", "has space", "x\n"):
+    refused(f"a setting name the store never configures ({bad_name!r})",
+            with_settings({bad_name: {"type": "string"}}),
+            f"settings.{bad_name}: name must start with a letter and hold only letters, digits, - and _")
+refused("an instance setting name the store never configures",
+        variant(instances={"name": "acct", "settings": {"a.b": {"type": "string"}}}),
+        "instances.settings.a.b: name must start with a letter and hold only letters, digits, - and _")
+check("addon_store takes SETTING_NAME_RE from addon_manifest",
+      addon_store.SETTING_NAME_RE is getattr(am, "SETTING_NAME_RE", None))
 refused("a setting may not be called slug", with_settings({"slug": {"type": "string"}}),
         "reserved")
 refused("flag inside an instance",

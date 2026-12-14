@@ -36,7 +36,7 @@ import addon_manifest as am
 from atomic_write import write_atomic
 
 SLUG_RE = am.SLUG_RE
-SETTING_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+SETTING_NAME_RE = am.SETTING_NAME_RE
 
 
 class InputError(ValueError):

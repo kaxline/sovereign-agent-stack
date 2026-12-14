@@ -130,5 +130,8 @@ INSTANCE_ACCESS_LEVELS = {"read": "ro", "write": "rw"}
 # The instance store's slug rule, read by addonspec.instances. addon_store re-exports it
 # as addon_store.SLUG_RE.
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}\Z")
+# A settings key, top-level or in instances.settings. addon_store configures only names
+# that match, and builds ADDON_<SHORT>_<NAME> env keys and secrets/<slug>.<name> files from them.
+SETTING_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*\Z")
 # A key that reaches a profile's .env must be one line of printable text.
 KEY_TEXT_RE = re.compile(r"^[^\x00-\x1f\x7f]+\Z")

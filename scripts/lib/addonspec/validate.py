@@ -58,7 +58,7 @@ from .rules import (
     KEYWORD_GLOB_RE, KEYWORD_RE, KEY_TEXT_RE, MANIFEST_VERSION, MCP_FIELDS, MOUNT_MODES,
     MOUNT_PATHS, NAME_RE, QUERY_NAME_RE, READ_CLASSES, REMOVED_FIELDS, REMOVED_SERVICE_FIELDS,
     REQUIRED, RESERVED_SCHEMAS, RESERVED_SETTINGS, SCHEMA_RE, SECRET_REF_RE, SEMVER_RE,
-    SERVICE_FIELDS, SETTING_FIELDS, SETTING_REF_RE, SETTING_TYPES, SHARED_ERRORS,
+    SERVICE_FIELDS, SETTING_FIELDS, SETTING_NAME_RE, SETTING_REF_RE, SETTING_TYPES, SHARED_ERRORS,
     SHARE_KEY_COMMANDS, SHARE_LEVELS, SHARE_METHODS, SHARE_TOKEN_PATH_RE, STACK_SERVICES,
     STORE_FIELDS, TOOL_RE, TOP_LEVEL_FIELDS, TRANSPORTS, UNATTENDED_PROFILE, URL_PATH_RE,
     VAULT_NAME_RE,
@@ -815,6 +815,9 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
     env_names: dict[str, str] = {}
     for name, s in settings.items():
         at = f"{where}.{name}"
+        if not SETTING_NAME_RE.match(name):
+            err(f"{at}: name must start with a letter and hold only letters, digits, - and _")
+            continue
         if name in RESERVED_SETTINGS:
             err(f"{at}: {name!r} is reserved")
         # addon_store keys settings.env (and names secret files) by this form.

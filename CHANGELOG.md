@@ -10,6 +10,15 @@ the stack under another app.
 
 ### Breaking
 
+- The add-on manifest validator refuses a setting name, in `settings` or
+  `instances.settings`, that does not start with a letter or holds anything
+  but letters, digits, `-` and `_`, with `settings.<name>: name must start
+  with a letter and hold only letters, digits, - and _`. `addon.sh configure`
+  already refused such names, so the add-on loaded but could never be set up;
+  it is now skipped as an invalid manifest. `addon_store.SETTING_NAME_RE` no
+  longer accepts a name ending in a newline. No add-on in this repository is
+  affected.
+
 - `scripts/lib/addon_manifest.py` now imports the `scripts/lib/addonspec`
   package from its own directory, and both Hermes bootstraps mount it at
   `/bootstrap/addonspec` beside `/bootstrap/addon_manifest.py`. A compose
