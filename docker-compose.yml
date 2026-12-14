@@ -21,6 +21,8 @@ include:
     project_directory: .
   - path: ./addons/messages/compose.yml
     project_directory: .
+  - path: ./addons/n8n/compose.yml
+    project_directory: .
   - path: ./addons/opencode/compose.yml
     project_directory: .
   - path: ./addons/signal/compose.yml
@@ -29,26 +31,6 @@ include:
     project_directory: .
   - path: ./addons/vikunja/compose.yml
     project_directory: .
-
-x-n8n: &service-n8n
-  image: ${N8N_IMAGE:-n8nio/n8n:2.50.8}
-  # Allowlist. The root .env stays on the host for Compose interpolation and
-  # is not mounted into the container. A mapping, so a service that adds keys
-  # merges it with `<<: *n8n-env` instead of replacing it.
-  # Compose interpolates every service, including ones whose profile is off,
-  # so a `:?` here would make these keys mandatory on installs without n8n.
-  # scripts/check-n8n-keys.sh (make ensure-local) refuses to go on when
-  # automation is on and either key is empty, and make doctor checks them.
-  environment: &n8n-env
-    DB_TYPE: sqlite
-    N8N_DIAGNOSTICS_ENABLED: "false"
-    N8N_PERSONALIZATION_ENABLED: "false"
-    N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-}
-    N8N_USER_MANAGEMENT_JWT_SECRET: ${N8N_USER_MANAGEMENT_JWT_SECRET:-}
-    N8N_DEFAULT_BINARY_DATA_MODE: filesystem
-    LIGHTRAG_URL: http://lightrag:9621
-    NEO4J_HTTP_URL: http://neo4j:7474
-    SEARXNG_URL: http://searxng:8080
 
 # Profiles that start the shared Postgres (postgres-db, db-provision, and the
 # two SQL MCP sidecars). An integration that keeps data there appends its own
@@ -376,83 +358,6 @@ services:
       - DATABASE_URI=postgresql://agent_rw:${DB_AGENT_RW_PASSWORD:-}@postgres-db:5432/${DB_NAME:-assistant}
     # Writes are bounded by agent_rw's grants: CREATE/DML in schema agent only.
     command: ["--access-mode=unrestricted", "--transport=sse", "--sse-host=0.0.0.0", "--sse-port=8000"]
-
-  # ----------------------------------------------------------------------
-  # n8n-import — one-shot seed of demo credentials + workflows (starter-kit pattern).
-  # It generates the credentials itself; make n8n-reimport runs it against an
-  # existing store.
-  # Profile: automation
-  # Seeds only when n8n's SQLite database does not exist yet, so it never
-  # opens a database a running n8n holds. It must mount the same
-  # /home/node/.n8n as n8n; an overlay that rebinds one must rebind both.
-  # ----------------------------------------------------------------------
-  n8n-import:
-    <<: *service-n8n
-    profiles: ["automation"]
-    container_name: ${CONTAINER_PREFIX:-}n8n-import
-    entrypoint: /bin/sh
-    command: /scripts/import-demo-data.sh
-    # Only this one-shot gets the keys the credential generator encrypts;
-    # the n8n service never sees them.
-    environment:
-      <<: *n8n-env
-      LIGHTRAG_API_KEY: ${LIGHTRAG_API_KEY:-}
-      NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
-      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
-    volumes:
-      - n8n_storage:/home/node/.n8n
-      - ./n8n/demo-data:/demo-data
-      - ./n8n/import-demo-data.sh:/scripts/import-demo-data.sh:ro
-      - ./scripts/generate-n8n-credentials.js:/scripts/generate-n8n-credentials.js:ro
-
-  # ----------------------------------------------------------------------
-  # n8n — workflow automation UI
-  # Profile: automation (typically pair with rag + core for full demos)
-  # UI:  http://localhost:5678
-  # ----------------------------------------------------------------------
-  n8n:
-    <<: *service-n8n
-    profiles: ["automation"]
-    container_name: ${CONTAINER_PREFIX:-}n8n
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
-    # Merges the anchor environment; keys here add to it or override it.
-    # Don't turn this back into a list: a list replaces the anchor's keys.
-    environment:
-      <<: *n8n-env
-      N8N_HOST: localhost
-      N8N_PORT: "5678"
-      N8N_PROTOCOL: http
-      WEBHOOK_URL: http://localhost:${N8N_HOST_PORT:-5678}/
-      N8N_RESTRICT_FILE_ACCESS_TO: /data/shared
-      N8N_DEFAULT_BINARY_DATA_MODE: ${N8N_DEFAULT_BINARY_DATA_MODE:-filesystem}
-    volumes:
-      - n8n_storage:/home/node/.n8n
-      - ./n8n/demo-data:/demo-data
-      - ${ASSISTANT_DATA_ROOT:-./data}/inputs:/data/shared:ro
-    healthcheck:
-      # BusyBox wget is in the image; /healthz answers once the server listens.
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 60s
-    depends_on:
-      n8n-import:
-        condition: service_completed_successfully
-      neo4j:
-        condition: service_healthy
-        required: false
-      lightrag:
-        condition: service_healthy
-        required: false
-      searxng:
-        condition: service_healthy
-        required: false
-      gpt-researcher:
-        condition: service_healthy
-        required: false
 
   # ----------------------------------------------------------------------
   # Ollama — optional in-compose LLM for zero-config demos (CPU)
@@ -1653,7 +1558,6 @@ networks:
 volumes:
   neo4j_data:
   neo4j_logs:
-  n8n_storage:
   valkey_data:
   search_gate_data:
   ollama_data:
