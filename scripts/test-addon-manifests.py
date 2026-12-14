@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import addon_manifest as am  # noqa: E402
+import addon_view  # noqa: E402
 import compose_text  # noqa: E402
 import addon_store  # noqa: E402
 
@@ -2327,7 +2328,7 @@ for label, url, published, want in (
          {"actual-mcp-ro": {8080: 8080}}, None),
         ("host.docker.internal becomes loopback", "http://host.docker.internal:45123?mode=meta", {},
          "http://127.0.0.1:45123?mode=meta")):
-    check(f"client_url: {label}", am.client_url(url, published) == want, str(am.client_url(url, published)))
+    check(f"client_url: {label}", addon_view.client_url(url, published) == want, str(addon_view.client_url(url, published)))
 
 with tempfile.TemporaryDirectory() as tmp:
     data = tw_store(Path(tmp), {
@@ -2339,7 +2340,7 @@ with tempfile.TemporaryDirectory() as tmp:
         {"endpoint": "http://host.docker.internal:45123", "access": "read", "trust": "untrusted"}))
     (data / "twenty" / "secrets" / "ep.key_ro").write_text("ro-fake-ep")
     env = {"TWENTY_MCP_ENABLED": "1", "TWENTY_LOCAL_ENABLED": "1"}
-    view = {v["slug"]: v for v in am.instances_view(
+    view = {v["slug"]: v for v in addon_view.instances_view(
         ROOT / "addons", data, "twenty", {"twenty-server": {3000: 3000}}, env)}
     check("instances_view lists every instance", sorted(view) == ["ep", "lookup", "main", "remote"], str(sorted(view)))
     r = view.get("remote", {})
@@ -2356,16 +2357,16 @@ with tempfile.TemporaryDirectory() as tmp:
           and e.get("endpoint") is True and e.get("on") is True and e.get("levels") == {"ro": True, "rw": False}, str(e))
     check("a read instance uses its stored trust", view.get("lookup", {}).get("trust") == "untrusted")
     check("instances_view never holds a key value", "fake" not in json.dumps(view))
-    off = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "twenty", {"twenty-server": {}}, {})}
+    off = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "twenty", {"twenty-server": {}}, {})}
     check("with the add-on off a hosted instance is off but keeps its URL, an endpoint instance stays on",
           off["remote"]["on"] is False and off["remote"]["url"] == "https://crm.example.com/mcp?mode=meta"
           and off["ep"]["on"] is True, str(off))
     check("with the add-on off a gated-off local instance has no URL",
           off["main"]["on"] is False and off["main"]["url"] is None, str(off["main"]))
     check("an unpublished local service gives a null URL",
-          {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "twenty", {"twenty-server": {}}, env)}["main"]["url"] is None)
+          {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "twenty", {"twenty-server": {}}, env)}["main"]["url"] is None)
     check("an add-on without instances has no instance view",
-          am.instances_view(ROOT / "addons", data, "gptr", {}, env) == [])
+          addon_view.instances_view(ROOT / "addons", data, "gptr", {}, env) == [])
 
 # instances_view with {access} and share.listen (Actual).
 with tempfile.TemporaryDirectory() as tmp:
@@ -2385,7 +2386,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (st / "share" / "ro.token").write_text("fake-ro-token")
     env = {"ACTUAL_MCP_ENABLED": "1", "ACTUAL_HOST_PORTS_ENABLED": "1"}
     pub = {"actual-mcp-ro-share": {3000: 5007}, "actual-mcp-ro": {}, "actual-mcp-rw": {}}
-    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    av = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "actual", pub, env)}
     check("actual: every instance is listed", sorted(av) == ["bound", "bound-ro", "plain", "shared"], str(sorted(av)))
     check("actual: ro URL is the published ro listener with the instance path",
           av["plain"]["urls"]["ro"] == "http://127.0.0.1:5007/plain/mcp", str(av["plain"]))
@@ -2399,7 +2400,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("actual: levels follow the token files and rw service",
           av["plain"]["levels"] == {"ro": True, "rw": False}, str(av["plain"]["levels"]))
     pub["actual-mcp-rw-share"] = {3000: 5008}
-    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    av = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "actual", pub, env)}
     check("actual: rw URL is null for an instance not served on rw",
           av["plain"]["urls"]["rw"] is None and av["bound-ro"]["urls"]["rw"] is None, str(av))
     check("actual: share rw serves the rw listener without a bind",
@@ -2410,7 +2411,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("actual: a share rw instance stays ro for its own url",
           av["shared"]["url"] == "http://127.0.0.1:5007/shared/mcp", str(av["shared"]))
     (st / "share" / "rw.token").write_text("fake-rw-token")
-    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    av = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "actual", pub, env)}
     check("actual: rw level is true only where the budget is served on rw",
           av["shared"]["levels"] == {"ro": True, "rw": True} and av["plain"]["levels"] == {"ro": True, "rw": False},
           str({s: av[s]["levels"] for s in av}))
@@ -2418,16 +2419,16 @@ with tempfile.TemporaryDirectory() as tmp:
     # `docker compose --profile '*' config` publishes the fronts whatever the
     # gate says, so the gate flag decides whether a level is reachable.
     off_env = {"ACTUAL_MCP_ENABLED": "1", "ACTUAL_HOST_PORTS_ENABLED": "0"}
-    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, off_env)}
+    av = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "actual", pub, off_env)}
     check("actual: gate 0 nulls both URLs although the fronts are published",
           all(v["urls"] == {"ro": None, "rw": None} and v["url"] is None for v in av.values()),
           str({s: av[s]["urls"] for s in av}))
     check("actual: gate 0 turns every level off although token files exist",
           all(v["levels"] == {"ro": False, "rw": False} for v in av.values()),
           str({s: av[s]["levels"] for s in av}))
-    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, {"ACTUAL_MCP_ENABLED": "1"})}
+    av = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "actual", pub, {"ACTUAL_MCP_ENABLED": "1"})}
     check("actual: an unset gate counts as off", av["plain"]["urls"]["ro"] is None, str(av["plain"]))
-    av = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", pub, env)}
+    av = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "actual", pub, env)}
     check("actual: gate 1 gives the URLs and levels back",
           av["shared"]["urls"]["rw"] == "http://127.0.0.1:5008/shared/mcp" and av["shared"]["levels"]["rw"] is True,
           str(av["shared"]))
@@ -2436,14 +2437,14 @@ with tempfile.TemporaryDirectory() as tmp:
     addons2 = Path(tmp) / "addons-src"
     (addons2 / "actual").mkdir(parents=True)
     (addons2 / "actual" / "addon.json").write_text(am.canonical(nolisten))
-    nl = {v["slug"]: v for v in am.instances_view(addons2, data, "actual",
+    nl = {v["slug"]: v for v in addon_view.instances_view(addons2, data, "actual",
                                                  {"actual-mcp-ro": {3000: 6000}, "actual-mcp-rw": {}}, env)}
     check("actual: without share.listen the URL goes through client_url",
           nl["plain"]["urls"]["ro"] == "http://127.0.0.1:6000/plain/mcp" and nl["plain"]["urls"]["rw"] is None,
           str(nl["plain"]))
     # Twenty: both levels equal url.
     tdata = tw_store(Path(tmp), {"remote": {"url": "https://crm.example.com/", "access": "write", "local": False}})
-    tv = am.instances_view(ROOT / "addons", tdata, "twenty", {"twenty-server": {}}, {"TWENTY_MCP_ENABLED": "1"})
+    tv = addon_view.instances_view(ROOT / "addons", tdata, "twenty", {"twenty-server": {}}, {"TWENTY_MCP_ENABLED": "1"})
     check("twenty: urls are url at both levels",
           len(tv) == 1 and tv[0]["urls"] == {"ro": tv[0]["url"], "rw": tv[0]["url"]}
           and tv[0]["url"] == "https://crm.example.com/mcp?mode=meta", str(tv))
@@ -2519,7 +2520,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("an Actual endpoint with no stored key is off with a key reason",
           e[2] == "0" and e[9].startswith("key endpoint_ro is missing"), str(e))
     check("no plan line holds a credential", not any("fake" in ln for ln in am.instances_plan(ROOT / "addons", data, "default", {})))
-    view = {v["slug"]: v for v in am.instances_view(ROOT / "addons", data, "actual", {}, {})}
+    view = {v["slug"]: v for v in addon_view.instances_view(ROOT / "addons", data, "actual", {}, {})}
     a = view.get("shared-a", {})
     check("instances_view: an Actual endpoint has endpoint true, its access and both urls equal to url",
           a.get("endpoint") is True and a.get("access") == "read" and a.get("on") is True

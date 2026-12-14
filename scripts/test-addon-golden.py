@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import addon_manifest as am  # noqa: E402
+import addon_view  # noqa: E402
 
 GOLDEN = ROOT / "scripts" / "fixtures" / "addon-golden"
 ADDONS = ROOT / "addons"
@@ -123,7 +124,7 @@ def golden_text() -> str:
             for envname, env in (("on", on), ("off", off)):
                 for pname, p in (("published", pub), ("none", {})):
                     run(f"instances_view {sid} env={envname} {pname}",
-                        lambda: am.instances_view(ADDONS, data, sid, p, env))
+                        lambda: addon_view.instances_view(ADDONS, data, sid, p, env))
 
         # The CLI, as the bootstrap, crm.sh and doctor-addon.sh run it.
         cli = [sys.executable, str(ROOT / "scripts" / "lib" / "addon_manifest.py")]

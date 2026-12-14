@@ -31,7 +31,7 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         with "slug: exists".
     instances SID [--flags JSON]
         One compact JSON object per stored instance of SID
-        (addon_manifest.instances_view), from `docker compose config --format
+        (addon_view.instances_view), from `docker compose config --format
         json` on stdin for the published ports. --flags as for list. Key and
         token values are never read.
     secret SID SLUG LEVEL
@@ -187,6 +187,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import addon_manifest as am  # noqa: E402
 import addon_store as store  # noqa: E402
+import addon_view  # noqa: E402
 import compose_text  # noqa: E402
 
 FLAG_VALUE = {"1", "0"}
@@ -354,8 +355,8 @@ def cmd_instances(args) -> None:
     # No services means compose config failed: the names are unknown.
     published = ({name: {t: port for t, (_ip, port) in fig["ports"].items()}
                   for name, fig in services.items()} if services else None)
-    for row in am.instances_view(args.addons_dir, args.data_root / "addons", args.sid, published,
-                                 _flags_arg(args.flags)):
+    for row in addon_view.instances_view(args.addons_dir, args.data_root / "addons", args.sid,
+                                         published, _flags_arg(args.flags)):
         _dump(row)
 
 
@@ -378,7 +379,7 @@ def cmd_secret(args) -> None:
         # A token-file add-on: the level must be served for this instance.
         entry = next(e for e in am.mcp_entries(manifest) if "instances" in e)
         values = store.instance_values(d, slug)
-        if args.level == "rw" and not am.rw_served(values, entry["profiles"]):
+        if args.level == "rw" and not addon_view.rw_served(values, entry["profiles"]):
             raise Fail(f"instance {slug} is not served at rw")
         try:
             token = (d / token_path).read_text(encoding="utf-8").rstrip("\r\n")
