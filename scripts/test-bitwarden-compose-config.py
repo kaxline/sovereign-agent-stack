@@ -24,7 +24,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import compose_config  # noqa: E402
 import compose_text  # noqa: E402
-import hermes_image  # noqa: E402
 from testkit import Checks  # noqa: E402
 # The end-to-end tests start these images themselves, so compose is checked against their pins.
 from vw_testkit import LOCAL_NAME, NGINX_IMAGE, VW_IMAGE as VAULTWARDEN_IMAGE  # noqa: E402
@@ -335,16 +334,11 @@ def check_signin(cfg: dict) -> None:
 
 
 def check_signin_dockerfile() -> None:
-    """The signer's base tag: one pin. The Dockerfile's ARG default is only for
-    a bare docker build, so it must equal docker-compose.yml's, which a Hermes
-    bump changes."""
+    """The signer builds on the pinned Hermes image. test-image-pins.py checks
+    that the ARG default matches docker-compose.yml."""
     text = (ROOT / "compose/bitwarden-signin/Dockerfile").read_text(encoding="utf-8")
-    m = re.search(r"^ARG HERMES_AGENT_IMAGE_TAG=(\S+)$", text, re.M)
-    if not m:
+    if not re.search(r"^ARG HERMES_AGENT_IMAGE_TAG=\S+$", text, re.M):
         checks.fail("compose/bitwarden-signin/Dockerfile has no ARG HERMES_AGENT_IMAGE_TAG=<tag> default")
-    elif m.group(1) != hermes_image.compose_default_tag():
-        checks.fail(f"compose/bitwarden-signin/Dockerfile pins {m.group(1)}, "
-                    f"docker-compose.yml pins {hermes_image.compose_default_tag()}")
     if not re.search(r"^FROM nousresearch/hermes-agent:\$\{HERMES_AGENT_IMAGE_TAG\}$", text, re.M):
         checks.fail("compose/bitwarden-signin/Dockerfile must build FROM "
                     "nousresearch/hermes-agent:${HERMES_AGENT_IMAGE_TAG}")

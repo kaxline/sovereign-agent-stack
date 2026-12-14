@@ -4,7 +4,7 @@
 # image with the agent's Chromium and user agent.
 #
 # The default is only for a bare docker build; compose always passes the arg.
-# scripts/test-bitwarden-compose-config.py fails when it and the compose
+# scripts/test-image-pins.py fails when it and the compose
 # default drift apart, so a Hermes bump cannot leave a stale base here.
 ARG HERMES_AGENT_IMAGE_TAG=v1.0.0
 FROM nousresearch/hermes-agent:${HERMES_AGENT_IMAGE_TAG}
