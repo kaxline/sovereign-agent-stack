@@ -12,7 +12,8 @@
 # local configs under compose/, searxng/, opencode/ and model-defaults/) are
 # linked into it, so both sides render with the same values. The repo path
 # becomes <ROOT> and environment values become short hashes, so the output
-# shows no secrets. Exits 1 when any case differs.
+# shows no secrets. Top-level x- keys (YAML anchors' holders) are left out:
+# Compose echoes them but runs nothing from them. Exits 1 when any case differs.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root=$PWD
@@ -43,7 +44,7 @@ def walk(v):
     if isinstance(v, str):
         return v.replace(root, "<ROOT>")
     return v
-cfg = walk(json.load(sys.stdin))
+cfg = {k: v for k, v in walk(json.load(sys.stdin)).items() if not k.startswith("x-")}
 for svc in (cfg.get("services") or {}).values():
     env = svc.get("environment") or {}
     for k, x in env.items():

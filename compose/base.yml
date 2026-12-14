@@ -1,0 +1,30 @@
+# Service policy that services in docker-compose.yml and addons/<id>/compose.yml
+# take with `extends: {file: ./compose/base.yml, service: NAME}`. Never
+# included: these services exist only to be extended.
+#
+# extends copies every key, depends_on included, so nothing here has one. List
+# keys (security_opt, cap_drop, tmpfs) are appended to the service's own, and
+# healthcheck is merged key by key, so a service sets only what differs. Keep
+# `user:` and `depends_on` written out in each service:
+# compose_text.compose_hermes_user and compose_oneshots read the raw text and
+# do not follow extends.
+services:
+  # Hardening shared by the add-on sidecars: no writable root filesystem, no
+  # capabilities, no privilege gain, and a tmpfs /tmp.
+  hardened:
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+
+  # hardened, plus a healthcheck on /health on :8000, the port the MCP
+  # sidecars listen on.
+  mcp-sidecar:
+    extends:
+      service: hardened
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s

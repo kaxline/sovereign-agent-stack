@@ -71,25 +71,6 @@ x-gptr: &gptr-env
   MAX_ITERATIONS: ${GPTR_MAX_ITERATIONS:-2}
   LOGGING_LEVEL: INFO
 
-# Hardening shared by the add-on sidecars: no writable root filesystem, no
-# capabilities, no privilege gain, and a tmpfs /tmp. Merge it with
-# `<<: *hardened`. Keep `user:` and `depends_on` written out in each service:
-# compose_text.compose_hermes_user and compose_oneshots read the raw text
-# and do not see merge keys.
-x-hardened: &hardened
-  read_only: true
-  cap_drop: ["ALL"]
-  security_opt: ["no-new-privileges:true"]
-  tmpfs: ["/tmp"]
-
-# /health on :8000, the port the MCP sidecars listen on.
-x-mcp-health: &mcp-health
-  test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)\""]
-  interval: 15s
-  timeout: 5s
-  retries: 6
-  start_period: 15s
-
 services:
   # ----------------------------------------------------------------------
   # llm-proxy — OpenAI-compatible front for the model keys
@@ -451,6 +432,9 @@ services:
   # Mounts only the index folder, read-only. Never the Mail store itself.
   # ----------------------------------------------------------------------
   mail-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
     profiles: ["mail"]
     container_name: ${CONTAINER_PREFIX:-}mail-mcp
     build:
@@ -459,7 +443,6 @@ services:
     restart: unless-stopped
     # Same uid as the host user that owns the 0700 index folder.
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     environment:
       - MAIL_INDEX_PATH=/data/mail/${MAIL_INDEX_FILE:-index.sqlite}
       - MCP_HOST=0.0.0.0
@@ -467,7 +450,6 @@ services:
     volumes:
       - ${MAIL_INDEX_DIR:-./data/mail}:/data/mail:ro
     # No host ports — compose-internal only.
-    healthcheck: *mcp-health
 
   # ----------------------------------------------------------------------
   # mail-drafts-mcp — queues email drafts for the host helper (docs/email.md)
@@ -477,6 +459,9 @@ services:
   # scripts/mail-drafts.py on the host saves each request to Mail's Drafts.
   # ----------------------------------------------------------------------
   mail-drafts-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
     profiles: ["mail-drafts"]
     container_name: ${CONTAINER_PREFIX:-}mail-drafts-mcp
     build:
@@ -485,7 +470,6 @@ services:
     restart: unless-stopped
     # Same uid as the host user that owns the 0700 drafts folder.
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     environment:
       - MAIL_DRAFTS_PATH=/data/mail-drafts
       - MCP_HOST=0.0.0.0
@@ -493,7 +477,6 @@ services:
     volumes:
       - ${MAIL_DRAFTS_DIR:-./data/mail-drafts}:/data/mail-drafts
     # No host ports — compose-internal only.
-    healthcheck: *mcp-health
 
   # ----------------------------------------------------------------------
   # email add-on (addons/email/addon.json): IMAP accounts, docs/email.md
@@ -506,6 +489,9 @@ services:
   # scripts/addon.sh under data/addons/email/.
   # ----------------------------------------------------------------------
   email-indexer:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["email"]
     container_name: ${CONTAINER_PREFIX:-}email-indexer
     build:
@@ -514,7 +500,6 @@ services:
     restart: unless-stopped
     command: ["python", "-I", "-B", "/app/scripts/lib/email_addon.py", "index"]
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     # The index's only writer. The image's /data/index is mode 1777, and this
     # container mounts email_index first (email-mcp depends on it), so the new
     # volume takes that mode and any HERMES_UID can write it.
@@ -529,6 +514,9 @@ services:
     # No host ports.
 
   email-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
     profiles: ["email"]
     container_name: ${CONTAINER_PREFIX:-}email-mcp
     build:
@@ -536,7 +524,6 @@ services:
     image: ${IMAGE_PREFIX:-assistant}-mail-mcp:local
     restart: unless-stopped
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     environment:
       - MAIL_INDEX_PATH=/data/mail/index.sqlite
       - MCP_HOST=0.0.0.0
@@ -548,9 +535,11 @@ services:
       email-indexer:
         condition: service_started
     # No host ports — compose-internal only.
-    healthcheck: *mcp-health
 
   email-drafts-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
     profiles: ["email-drafts"]
     container_name: ${CONTAINER_PREFIX:-}email-drafts-mcp
     build:
@@ -558,7 +547,6 @@ services:
     image: ${IMAGE_PREFIX:-assistant}-mail-drafts-mcp:local
     restart: unless-stopped
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     environment:
       - MAIL_DRAFTS_PATH=/data/mail-drafts
       - MCP_HOST=0.0.0.0
@@ -570,9 +558,11 @@ services:
       email-outbox:
         condition: service_started
     # No host ports — compose-internal only.
-    healthcheck: *mcp-health
 
   email-outbox:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["email-drafts"]
     container_name: ${CONTAINER_PREFIX:-}email-outbox
     build:
@@ -581,7 +571,6 @@ services:
     restart: unless-stopped
     command: ["python", "-I", "-B", "/app/scripts/lib/email_addon.py", "outbox"]
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     # Saves queued drafts to each account's Drafts mailbox over IMAP; never
     # sends. Mounts email_drafts before email-drafts-mcp does, so the new
     # volume takes the image's 1777 /data/drafts.
@@ -603,6 +592,9 @@ services:
   # bearer token in data/addons/detector/secrets/http_token.
   # ----------------------------------------------------------------------
   detector:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
     profiles: ["detector"]
     container_name: ${CONTAINER_PREFIX:-}detector
     build:
@@ -610,7 +602,6 @@ services:
     image: ${IMAGE_PREFIX:-assistant}-detector:local
     restart: unless-stopped
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     volumes:
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/detector/secrets:/run/addon/secrets:ro
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/detector/config:/run/addon/config:ro
@@ -618,7 +609,6 @@ services:
       - "127.0.0.1:${DETECTOR_PORT:-8790}:8001"
     networks: [detector, detector-egress]
     healthcheck:
-      <<: *mcp-health
       start_period: 10s
 
   # ----------------------------------------------------------------------
@@ -628,6 +618,9 @@ services:
   # No key and no route off the host.
   # ----------------------------------------------------------------------
   detector-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
     profiles: ["detector-agent"]
     container_name: ${CONTAINER_PREFIX:-}detector-mcp
     build:
@@ -636,7 +629,6 @@ services:
     restart: unless-stopped
     command: ["python", "mcp_server.py"]
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     environment:
       - DETECTOR_BACKEND_URL=http://detector:8000
       - MCP_HOST=0.0.0.0
@@ -646,7 +638,6 @@ services:
       detector:
         condition: service_started
     # No host ports — compose-internal only.
-    healthcheck: *mcp-health
 
   # ----------------------------------------------------------------------
   # messages-mcp — read-only MCP over the host-built Messages index, plus the
@@ -659,6 +650,9 @@ services:
   # default profile's webhook route inside the compose network.
   # ----------------------------------------------------------------------
   messages-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
     profiles: ["messages"]
     container_name: ${CONTAINER_PREFIX:-}messages-mcp
     build:
@@ -668,7 +662,6 @@ services:
     restart: unless-stopped
     # Same uid as the host user that owns the 0700 index and events folders.
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     environment:
       - MESSAGES_INDEX_PATH=/data/messages/${MESSAGES_INDEX_FILE:-index.sqlite}
       - MESSAGES_EVENTS_DIR=/data/messages-events
@@ -680,7 +673,6 @@ services:
       - ${MESSAGES_INDEX_DIR:-./data/messages}:/data/messages:ro
       - ${MESSAGES_EVENTS_DIR:-./data/messages-events}:/data/messages-events
     # No host ports — compose-internal only.
-    healthcheck: *mcp-health
 
   # ----------------------------------------------------------------------
   # vikunja — todo lists with a built-in MCP server
@@ -2210,6 +2202,9 @@ services:
   # message text, tool arguments or results.
   # ----------------------------------------------------------------------
   client-gateway:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["client-gateway"]
     container_name: ${CONTAINER_PREFIX:-}client-gateway
     build:
@@ -2219,7 +2214,6 @@ services:
     image: ${IMAGE_PREFIX:-assistant}-client-gateway:local
     restart: unless-stopped
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    <<: *hardened
     environment:
       # Not :? — compose interpolates every service, so a required variable would
       # break installs that never enable this profile. The gateway exits with a
