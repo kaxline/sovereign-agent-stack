@@ -100,12 +100,18 @@ class Connection:
 
     async def send_request(self, method: str, params: dict) -> dict:
         """Send a request to the client and wait for its result. Cancelling the
-        awaiting task sends ``$/cancel_request``. An error answer raises AcpError."""
+        awaiting task sends ``$/cancel_request``. An error answer raises AcpError.
+        A closed connection, or one whose send fails, raises ConnectionError:
+        nothing would ever answer the request."""
+        if self._closed:
+            raise ConnectionError(f"conn {self.id} is closed")
         rid = next(self._ids)
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._outgoing[rid] = fut
-        await self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
         try:
+            await self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+            if self._closed:
+                raise ConnectionError(f"conn {self.id} closed while sending {method}")
             return await fut
         except asyncio.CancelledError:
             await self.send_notification("$/cancel_request", {"requestId": rid})

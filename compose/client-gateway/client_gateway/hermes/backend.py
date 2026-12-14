@@ -118,6 +118,9 @@ class HermesBackend(Backend):
         self._sessions: dict[tuple[str, str], HSession] = {}  # (profile, stored id)
         self._by_runtime: dict[str, HSession] = {}
         self._requests: dict[str, asyncio.Task] = {}
+        # Fire-and-forget tasks, held until done: the loop keeps only a weak
+        # reference, so an unreferenced task can be collected mid-run.
+        self._background: set[asyncio.Task] = set()
 
     async def start(self) -> None:
         await self.upstream.start()
@@ -485,7 +488,9 @@ class HermesBackend(Backend):
             turn.abandoned = True
             turn.future.cancel()
             if s.turns and s.turns[0] is turn and turn.started:
-                asyncio.create_task(self._interrupt(s))
+                task = asyncio.create_task(self._interrupt(s))
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
             raise
         stack: dict = {}
         if turn.queued:

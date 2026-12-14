@@ -5,6 +5,7 @@ $/cancel_request, a slow session/cancel that doesn't block later frames, the ses
 backend, a load's replay sent to the loading client only, fan-out to two clients and first-answer-wins permission requests,
 and what a dropped connection leaves: an idle session closes at once, a running turn runs on
 and the session closes when it ends, and a resume during that turn gets its permission request.
+A request to a closed connection raises instead of waiting forever.
 Every frame the clients receive is validated against the vendored ACP schema.
 Runs inside the pinned Hermes image."""
 
@@ -266,12 +267,38 @@ async def drops(c: Checks) -> None:
         await until(lambda: sid in backend.closed, "it closes when the resuming client drops", c)
 
 
+async def closed_sends(c: Checks) -> None:
+    """A request to a closed connection, or one whose send fails, raises at once
+    and leaves no future behind for a reply that can never come."""
+    from client_gateway.backend import Identity
+    from client_gateway.connection import Connection
+    from client_gateway.sessions import SessionHub
+    from fake_backend import FakeBackend
+
+    class Broken:
+        async def send_text(self, _text: str) -> None:
+            raise OSError("socket gone")
+
+    identity = Identity(slug=None, name="hermes", title="Assistant", profile="default")
+    conn = Connection(Broken(), identity, FakeBackend(), SessionHub())
+    for what in ("a failing send", "a closed connection"):
+        try:
+            await asyncio.wait_for(conn.send_request("session/request_permission", {}), 2)
+            c.fail(f"{what}: send_request returned")
+        except ConnectionError:
+            pass
+        except asyncio.TimeoutError:
+            c.fail(f"{what}: send_request waited for an answer that can't come")
+        c.expect(not conn._outgoing, f"{what}: no pending future is left ({conn._outgoing})")
+
+
 def main() -> None:
     c = Checks()
     if kit.IN_IMAGE:
         kit.in_image_paths()
         asyncio.run(checks(c))
         asyncio.run(drops(c))
+        asyncio.run(closed_sends(c))
         c.finish("ok client-gateway connection (image)")
         return
     kit.run_in_image(__file__)
