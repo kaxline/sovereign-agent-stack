@@ -181,6 +181,10 @@ for url in ws://localhost:3000 ws://LOCALHOST:4100/path ws://127.0.0.1; do
   out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL="$url" bash "$proxy_sh" 2>&1 || true)"
   check "proxy treats ${url} as loopback" "$(grep -c 'is not loopback' <<< "$out")" 0
 done
+# Nothing reads a pidfile back, and nothing supervises the child (AS-0424), so the
+# script keeps none and its comments do not claim s6 runs it.
+check "proxy keeps no pidfile" "$(grep -c '\.pid' "$proxy_sh")" 0
+check "proxy comments claim no s6 supervision" "$(grep -ci 'under s6\|container stdout' "$proxy_sh")" 0
 check "proxy has no upstream probe" "$(grep -c 'create_connection' "$proxy_sh" "${ROOT}/compose/hermes/buzz-localhost-proxy.py" | awk -F: '{ s += $2 } END { print s }')" 1
 
 # --- agent-attach-buzz.sh: failed ACL add or channel join return 1 ---------

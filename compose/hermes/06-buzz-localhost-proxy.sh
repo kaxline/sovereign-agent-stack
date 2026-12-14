@@ -61,13 +61,14 @@ fi
 # hermes is reached without a recreate. While it is down, clients fail to
 # connect.
 log "starting proxy 127.0.0.1:${port} → host.docker.internal:${port}"
-# Background under s6 so cont-init can finish; logs go to container stdout via
-# the main process namespace (good enough for doctor / docker logs).
+# A plain background child, so cont-init can finish. Nothing supervises it: if
+# it exits, Buzz loopback calls fail until hermes is recreated. Its output goes
+# to /var/log/buzz-localhost-proxy.log inside the container, not docker logs.
 python3 "$proxy_py" >>/var/log/buzz-localhost-proxy.log 2>&1 &
-echo $! >/var/run/buzz-localhost-proxy.pid
+proxy_pid=$!
 sleep 0.3
 if (echo >/dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
-  log "proxy up (pid $(cat /var/run/buzz-localhost-proxy.pid))"
+  log "proxy up (pid ${proxy_pid})"
 else
   log "proxy failed to bind — see /var/log/buzz-localhost-proxy.log"
 fi
