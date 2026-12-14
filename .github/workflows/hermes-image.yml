@@ -13,6 +13,9 @@ on:
       # The signer and its seccomp profile: the image tests are the only ones
       # that run Chromium under the profile.
       - "compose/bitwarden-signin/**"
+      # The image tests load the client gateway and broker code.
+      - "compose/client-gateway/**"
+      - "compose/bitwarden-broker/**"
       - "docker-compose.yml"
       - "addons/bitwarden/compose.yml"
       - "scripts/lib/**"
@@ -30,6 +33,9 @@ on:
     paths:
       - "compose/hermes/**"
       - "compose/bitwarden-signin/**"
+      # The image tests load the client gateway and broker code.
+      - "compose/client-gateway/**"
+      - "compose/bitwarden-broker/**"
       - "docker-compose.yml"
       - "addons/bitwarden/compose.yml"
       - "scripts/lib/**"

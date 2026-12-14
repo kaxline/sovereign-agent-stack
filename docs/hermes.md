@@ -56,7 +56,7 @@ This stack pins Hermes Agent and Hermes WebUI together. The same values live in 
 
 Bump both with `make hermes-upgrade AGENT=… WEBUI=…` — never one at a time. Details: [Hermes WebUI — Upgrading](hermes-webui.md#upgrading).
 
-After a bump, `make hermes-image-test` runs every overlay and bootstrap test inside the new image and fails if the image is missing. The tests read the tag from `docker-compose.yml`; set `HERMES_AGENT_IMAGE_TAG` to test another one. CI runs only their host parts; `.github/workflows/hermes-image.yml` runs the image parts on demand and on every push to main that changes `compose/hermes/`, the signer, the compose files, `scripts/lib/`, a test or the test manifest.
+After a bump, `make hermes-image-test` runs every overlay and bootstrap test inside the new image and fails if the image is missing. The tests read the tag from `docker-compose.yml`; set `HERMES_AGENT_IMAGE_TAG` to test another one. CI runs only their host parts; `.github/workflows/hermes-image.yml` runs the image parts on demand and on every push to main that changes `compose/hermes/`, the signer, the client gateway, the Bitwarden broker, `docker-compose.yml`, `addons/bitwarden/compose.yml`, `scripts/lib/`, a test or the test manifest.
 
 Hermes Agent switched from calendar tags (`v2026.9.14`) to semver (`v0.21.6`, `v0.22.0`, …) after September 2026. A semver tag is newer than every calendar tag, so compare versions by release date, not by string order. The overlays apply to `v0.22.7`, `v0.23.1`, `v0.23.2`, `v0.23.6` and `v1.0.0` (where an anchor changed between them, the patch accepts each shape) and not to calendar-tagged images.
 

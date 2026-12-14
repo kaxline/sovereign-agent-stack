@@ -74,8 +74,12 @@ def problems(root: Path, docker: list[str]) -> list[str]:
     if "HERMES_AGENT_IMAGE_TAG" not in pins:
         out.append("compose files: no HERMES_AGENT_IMAGE_TAG default found; the pattern no longer matches")
 
-    for key, value in re.findall(r"^(?:# ?)?([A-Z0-9_]+_IMAGE(?:_TAG)?)=(\S+)$",
+    # Commented or not, any indent after the #, an optional trailing comment,
+    # and one pair of quotes stripped, as env_get reads a value.
+    for key, value in re.findall(r"^(?:#[ \t]*)?([A-Z0-9_]+_IMAGE(?:_TAG)?)=(\S+)(?:[ \t]+#.*)?$",
                                  (root / ".env.example").read_text(), re.M):
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
         if key in pins and value != pins[key]:
             out.append(f".env.example: {key}={value}, compose default is {pins[key]}")
 
@@ -104,6 +108,22 @@ def main() -> int:
     docker = dockerfiles(ROOT)
     for p in problems(ROOT, docker):
         checks.fail(p)
+
+    # The comparison must notice a stale .env.example line, even quoted with a comment.
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp)
+        for f in [str(p.relative_to(ROOT)) for p in compose_files(ROOT)] + [".env.example", VW_TESTKIT]:
+            (copy / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / f, copy / f)
+        env = copy / ".env.example"
+        changed, n = re.subn(r"^HERMES_WEBUI_IMAGE_TAG=\S+$", '#  HERMES_WEBUI_IMAGE_TAG="0.0.0-changed"  # note',
+                             env.read_text(), flags=re.M)
+        if n != 1:
+            fail("self-check: no HERMES_WEBUI_IMAGE_TAG line in .env.example to change")
+        env.write_text(changed)
+        found = problems(copy, [])
+        checks.expect(any(".env.example" in p for p in found),
+                      f"self-check: a stale .env.example pin went unnoticed ({found})")
 
     # The comparison must notice a stale Dockerfile ARG.
     target = "compose/client-gateway/Dockerfile"
