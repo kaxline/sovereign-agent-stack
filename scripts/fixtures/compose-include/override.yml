@@ -1,0 +1,6 @@
+services:
+  alpha:
+    environment:
+      OVERRIDE: "1"
+    volumes:
+      - ./data/override:/override

@@ -1,0 +1,27 @@
+# Fixture for scripts/test-compose-include.py: the include layout AS-0161
+# splits docker-compose.yml into, on a small scale.
+include:
+  - path: ./addons/alpha/compose.yml
+    project_directory: .
+  - path: ./addons/beta/compose.yml
+    project_directory: .
+
+services:
+  core:
+    image: busybox:latest
+    networks: [hubnet]
+
+  # main -> included: depends on an included service, joins a network an
+  # included file defines, and depends on one whose profile may be off.
+  hub:
+    image: busybox:latest
+    depends_on:
+      alpha:
+        condition: service_started
+      beta:
+        condition: service_started
+        required: false
+    networks: [hubnet, alpha-facing]
+
+networks:
+  hubnet:

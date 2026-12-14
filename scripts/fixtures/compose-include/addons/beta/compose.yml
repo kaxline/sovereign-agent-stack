@@ -1,0 +1,9 @@
+services:
+  # included -> included: depends on alpha and joins alpha's internal network.
+  beta:
+    profiles: [beta]
+    image: busybox:latest
+    depends_on:
+      alpha:
+        condition: service_started
+    networks: [alpha-internal]
