@@ -1,0 +1,101 @@
+# The opencode add-on's services. docker-compose.yml includes this file with
+# project_directory: ., so relative paths resolve against the repo root.
+
+services:
+  # ----------------------------------------------------------------------
+  # opencode-mcp — MCP bridge so Hermes can delegate coding to OpenCode
+  # Profile: coding
+  # MCP:     http://opencode-mcp:8000/sse   (compose-internal only)
+  # ----------------------------------------------------------------------
+  opencode-mcp:
+    profiles: ["coding"]
+    container_name: ${CONTAINER_PREFIX:-}opencode-mcp
+    build:
+      context: ./compose/opencode-mcp
+    image: ${IMAGE_PREFIX:-assistant}-opencode-mcp:local
+    environment:
+      - OPENCODE_BASE_URL=${OPENCODE_BASE_URL:-http://opencode:4096}
+      - OPENCODE_SERVER_PASSWORD=${OPENCODE_SERVER_PASSWORD:?set OPENCODE_SERVER_PASSWORD in .env}
+      - OPENCODE_WORKSPACE_HOST=${OPENCODE_WORKSPACE_HOST:?set OPENCODE_WORKSPACE_HOST in .env}
+      - CODING_EXTRA_ROOTS=${CODING_EXTRA_ROOTS:-}
+      # Set to 1 when an embedding app grants roots itself (needs_access hint
+      # says the app will ask instead of naming make coding-root-add).
+      - CODING_ROOTS_APP_MANAGED=${CODING_ROOTS_APP_MANAGED:-}
+      # Hermes path=host path pairs, ;-separated. coding_start_task accepts
+      # either side. See docs/opencode.md#path-aliases.
+      - CODING_PATH_ALIASES=${CODING_PATH_ALIASES:-}
+      - MCP_TRANSPORT=sse
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8000
+      - TASK_DEFAULT_TIMEOUT_SEC=${OPENCODE_MCP_TASK_TIMEOUT:-600}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      opencode:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8000/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  # ----------------------------------------------------------------------
+  # OpenCode — AI coding agent (web UI + OpenAPI server)
+  # Profile: coding
+  # UI/API:  http://localhost:4096   (HTTP basic auth from .env)
+  # Docs:    http://localhost:4096/doc
+  # Code:    OPENCODE_WORKSPACE_HOST, mounted at the same path in the container
+  # Secrets: shadow per-project .env files via docker-compose.override.yml
+  # ----------------------------------------------------------------------
+  opencode:
+    profiles: ["coding"]
+    container_name: ${CONTAINER_PREFIX:-}opencode
+    # Local image adds git. Upstream ships none, and without it OpenCode finds
+    # no repository roots and its session diffs come back empty.
+    build:
+      context: ./compose/opencode
+    image: ${IMAGE_PREFIX:-assistant}-opencode:local
+    # serve runs the 2.x API (/api/...) and the web UI on one port.
+    command: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
+    ports:
+      - "127.0.0.1:${OPENCODE_PORT:-4096}:4096"
+    environment:
+      - OPENCODE_CONFIG=/etc/opencode/opencode.json
+      # The Dockerfile pins the version; keep a rebuild the only way to change it.
+      - OPENCODE_DISABLE_AUTOUPDATE=1
+      # entrypoint.sh drops from root to this user, so files the agent writes
+      # into coding roots belong to the host user, as hermes-worker's do.
+      - OPENCODE_UID=${HERMES_UID:-1000}
+      - OPENCODE_GID=${HERMES_GID:-1000}
+      # 2.x reads it when OPENCODE_PASSWORD is unset; the username is always opencode.
+      - OPENCODE_SERVER_PASSWORD=${OPENCODE_SERVER_PASSWORD:?set OPENCODE_SERVER_PASSWORD in .env}
+    # Mounted at its own host path so paths in the UI match paths in your terminal.
+    working_dir: ${OPENCODE_WORKSPACE_HOST}
+    volumes:
+      - opencode_config:/home/opencode/.config/opencode
+      - opencode_data:/home/opencode/.local/share/opencode
+      - ${OPENCODE_WORKSPACE_HOST}:${OPENCODE_WORKSPACE_HOST}
+      # opencode.local.json is written by setup (gitignored). Run make ensure-local first.
+      - ./opencode/opencode.local.json:/etc/opencode/opencode.json:ro
+    depends_on:
+      llm-proxy:
+        condition: service_healthy
+      mcp-searxng:
+        condition: service_healthy
+        required: false
+      gptr-mcp:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --header \"Authorization: Basic $$(echo -n \"opencode:$$OPENCODE_SERVER_PASSWORD\" | base64)\" http://127.0.0.1:4096/api/info || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  opencode_config:
+  opencode_data:
