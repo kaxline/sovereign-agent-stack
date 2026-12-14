@@ -150,9 +150,13 @@ usage_error() {
 # bool_word VALUE: sets BOOL to 1 or 0 for a bool word in any case, else
 # returns 1. It sets a variable and uses bracket patterns so that no call
 # forks: bash 3.2 has no ${v,,}, and env_flags_json calls this for every .env
-# line, where a `tr` per line cost ~0.6s a run.
+# line, where a `tr` per line cost ~0.6s a run. Spaces at either end are
+# trimmed, as env_truthy and addon_manifest.truthy do.
 bool_word() {
-  case "$1" in
+  local v="$1"
+  v="${v#"${v%%[![:space:]]*}"}"
+  v="${v%"${v##*[![:space:]]}"}"
+  case "$v" in
     1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn]) BOOL=1 ;;
     0 | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff] | "") BOOL=0 ;;
     *) return 1 ;;
