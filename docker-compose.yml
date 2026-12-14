@@ -5,6 +5,8 @@
 include:
   - path: ./compose/hermes/terminal-${HERMES_TERMINAL_BACKEND:-ssh}.yml
     project_directory: .
+  - path: ./addons/caldav/compose.yml
+    project_directory: .
 
 x-n8n: &service-n8n
   image: ${N8N_IMAGE:-n8nio/n8n:2.50.8}
@@ -392,38 +394,6 @@ services:
       timeout: 5s
       retries: 6
       start_period: 15s
-
-  # ----------------------------------------------------------------------
-  # caldav-mcp — CalDAV bridge for Hermes (multi-account via X-Caldav headers)
-  # Profile: calendar
-  # MCP:     http://caldav-mcp:8080/mcp   (compose-internal only)
-  # Upstream: https://github.com/gelse/caldav-mcp
-  # Accounts: data/addons/caldav (addons/caldav/addon.json; docs/calendar.md)
-  # Built from upstream's v0.1.1 commit with upstream's Dockerfile: the
-  # published ghcr image is linux/amd64 only, and a local build is native on
-  # Apple Silicon. Moving versions means changing the commit and the tag below.
-  # ----------------------------------------------------------------------
-  caldav-mcp:
-    profiles: ["calendar"]
-    container_name: ${CONTAINER_PREFIX:-}caldav-mcp
-    build:
-      context: https://github.com/gelse/caldav-mcp.git#d95eaece29dd910abe3b19cd5719eecd4ef5bcc7
-    image: ${IMAGE_PREFIX:-assistant}-caldav-mcp:0.2.1
-    restart: unless-stopped
-    environment:
-      - CALDAV_MCP_PORT=8080
-      - CALDAV_MCP_PATH=/mcp
-      # CALDAV_TZ sets caldav-mcp's zone alone; TZ also moves Hermes and the browser.
-      - TZ=${CALDAV_TZ:-${TZ:-UTC}}
-    # No CALDAV_URL/USERNAME/PASSWORD — credentials come per-request from
-    # Hermes mcp_servers headers (one connected account → one MCP registration).
-    # No host ports — compose-internal only.
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',8080),5); s.close()\""]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
 
   # ----------------------------------------------------------------------
   # mail-mcp — read-only MCP over the host-built mail index (docs/email.md)
