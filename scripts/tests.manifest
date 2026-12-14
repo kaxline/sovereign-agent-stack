@@ -33,6 +33,7 @@ scripts/test-addon-clone-tools.sh               ci image
 scripts/test-addon-cron-fence.sh                ci image
 scripts/test-addon-dirs.sh                      ci
 scripts/test-addon-gateway.sh                   ci
+scripts/test-addon-golden.py                    ci
 scripts/test-addon-manifests.py                 ci
 scripts/test-addon-store.py                     ci
 scripts/test-agent-registry.py                  ci

@@ -1,0 +1,1 @@
+{"url": "https://todo.example.com/", "access": "read", "bind": {"default": "rw", "api-server": "ro"}}

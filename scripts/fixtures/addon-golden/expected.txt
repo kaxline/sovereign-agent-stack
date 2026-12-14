@@ -1,0 +1,664 @@
+## addons mcp-plan default env=on
+detector|AI text detector|1|rw|http://detector-mcp:8000/mcp|90|30|http|check_text|check_text|http://detector-mcp:8000/mcp
+email|Email (read-only)|1|rw|http://email-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://email-mcp:8000/mcp
+email-drafts|Email drafts (no sending)|1|rw|http://email-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://email-drafts-mcp:8000/mcp
+mail|Mail (read-only)|1|rw|http://mail-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://mail-mcp:8000/mcp
+drafts|Mail drafts (no sending)|1|rw|http://mail-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://mail-drafts-mcp:8000/mcp
+gptr|GPT Researcher|1|rw|http://gptr-mcp:8000/sse|900|30|sse|deep_research quick_search write_report get_research_sources get_research_context|deep_research quick_search write_report|http://gptr-mcp:8000/sse
+lightrag|LightRAG|1|ro|http://lightrag-mcp:8000/mcp|120|30|http|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|http://lightrag-mcp:8000/mcp
+messages|Messages (read-only)|1|rw|http://messages-mcp:8000/mcp|60|30|http|messages_status messages_chats messages_search messages_conversation messages_get messages_triage_batch|messages_status messages_chats messages_search messages_conversation messages_get|http://messages-mcp:8000/mcp
+opencode|OpenCode|1|rw|http://opencode-mcp:8000/sse|600|30|sse|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|http://opencode-mcp:8000/sse
+sql|SQL (read-only, agent_ro)|1||http://sql-mcp-ro:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-ro:8000/sse
+sql|SQL (agent_rw)|1|rw|http://sql-mcp-rw:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-rw:8000/sse
+## addons instances-plan default env=on
+budget-*|Actual Budget|1||||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||
+budget-home|Actual Budget|1|http://actual-mcp-ro:3000/home/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-peer|Actual Budget|1|http://peer.example.com:5007/budget|BUDGET_PEER_KEY|<data>/actual/secrets/peer.endpoint_ro|120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||Authorization|Bearer|get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-rwbound|Actual Budget|1|http://actual-mcp-rw:3000/rwbound/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules add-dashboard-widget batch-update-transactions create-category create-category-group create-custom-report create-dashboard-page create-payee create-rule create-transaction delete-category delete-category-group delete-custom-report delete-dashboard-page delete-payee delete-rule delete-transaction hold-budget-for-next-month import-transactions merge-payees organize-dashboard remove-dashboard-widget rename-dashboard-page reset-budget-hold set-budget-amount set-budget-carryover update-category update-category-group update-custom-report update-dashboard-widget update-payee update-rule update-transaction||
+budget-served|Actual Budget|1|http://actual-mcp-ro:3000/served/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|CALDAV_MCP_ENABLED|||||
+caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<data>/caldav/secrets/home.password|60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee||||caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|{"X-Caldav-Url":"https://dav.example.com/","X-Caldav-Username":"pat","X-Caldav-Password":"${CALDAV_HOME_PASSWORD}"}|
+caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|30||key password is missing|||||
+caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|30||header X-Caldav-Username is empty or holds a control character|||||
+crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
+crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
+crm-bound|Twenty CRM|1|https://crm4.example.com/mcp?mode=meta|CRM_BOUND_KEY|<data>/twenty/secrets/bound.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|30||file instances/broken.json is not a JSON object|Authorization|Bearer|||
+crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|30||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|30||key key_rw is missing; access is write|Authorization|Bearer|||
+crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|30||key key_ro is holds a line break or control character; access is read|Authorization|Bearer|||
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|30||url must not carry a user name or password|Authorization|Bearer|||
+todos-*|Todo lists|1||||60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
+todos-main|Todo lists|1|http://vikunja:3456/api/v2/mcp|TODOS_MAIN_KEY|<data>/vikunja/secrets/main.token_rw|60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create||Authorization|Bearer|do_action filter_syntax find_action labels_create labels_delete labels_list labels_read labels_update projects_create projects_delete projects_list projects_read projects_update task_assignees_create task_assignees_delete task_assignees_list task_comments_create task_comments_delete task_comments_list task_comments_read task_comments_update tasks_create tasks_delete tasks_list tasks_read tasks_update users_search||
+todos-remote|Todo lists|1|https://todo.example.com/api/v2/mcp|TODOS_REMOTE_KEY|<data>/vikunja/secrets/remote.token_ro|60|30|tasks_list tasks_read projects_list||Authorization|Bearer|do_action filter_syntax find_action labels_list labels_read projects_list projects_read task_assignees_list task_comments_list task_comments_read tasks_list tasks_read users_search||
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## addons vault-plan default env=on
+bwbroker|1|rw|compose/hermes/plugins/bwbroker|bitwarden_request_access bitwarden_release_access
+## addons mcp-plan api-server env=on
+detector|AI text detector|1||http://detector-mcp:8000/mcp|90|30|http|check_text|check_text|http://detector-mcp:8000/mcp
+email|Email (read-only)|1||http://email-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://email-mcp:8000/mcp
+email-drafts|Email drafts (no sending)|1||http://email-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://email-drafts-mcp:8000/mcp
+mail|Mail (read-only)|1||http://mail-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://mail-mcp:8000/mcp
+drafts|Mail drafts (no sending)|1||http://mail-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://mail-drafts-mcp:8000/mcp
+gptr|GPT Researcher|1||http://gptr-mcp:8000/sse|900|30|sse|deep_research quick_search write_report get_research_sources get_research_context|deep_research quick_search write_report|http://gptr-mcp:8000/sse
+lightrag|LightRAG|1|ro|http://lightrag-mcp:8000/mcp|120|30|http|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|http://lightrag-mcp:8000/mcp
+messages|Messages (read-only)|1||http://messages-mcp:8000/mcp|60|30|http|messages_status messages_chats messages_search messages_conversation messages_get messages_triage_batch|messages_status messages_chats messages_search messages_conversation messages_get|http://messages-mcp:8000/mcp
+opencode|OpenCode|1||http://opencode-mcp:8000/sse|600|30|sse|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|http://opencode-mcp:8000/sse
+sql|SQL (read-only, agent_ro)|1|ro|http://sql-mcp-ro:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-ro:8000/sse
+sql|SQL (agent_rw)|1||http://sql-mcp-rw:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-rw:8000/sse
+## addons instances-plan api-server env=on
+budget-*|Actual Budget|1||||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||
+budget-home|Actual Budget|1|http://actual-mcp-ro:3000/home/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-peer|Actual Budget|0||BUDGET_PEER_KEY||120|60||profile api-server is not served by a shared instance unless its bind names it|Authorization|Bearer|||
+budget-rwbound|Actual Budget|0||||120|60||profile not in the instance's bind|||||
+budget-served|Actual Budget|1|http://actual-mcp-ro:3000/served/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|CALDAV_MCP_ENABLED|||||
+caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||profile not in the manifest's mcp.profiles|||||
+caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||profile not in the manifest's mcp.profiles|||||
+caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||profile not in the manifest's mcp.profiles|||||
+crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
+crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
+crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|30||profile not in the instance's bind|Authorization|Bearer|||untrusted
+crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|30||file instances/broken.json is not a JSON object|Authorization|Bearer|||
+crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|30||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|30||key key_ro is missing; this profile is read-only|Authorization|Bearer|||
+crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|30||key key_ro is holds a line break or control character; this profile is read-only|Authorization|Bearer|||
+crm-shared|Twenty CRM|0||CRM_SHARED_KEY||60|30||profile api-server is not served by a shared instance unless its bind names it|Authorization|Bearer|||untrusted
+crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|30||url must not carry a user name or password|Authorization|Bearer|||
+todos-*|Todo lists|1||||60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
+todos-main|Todo lists|1|http://vikunja:3456/api/v2/mcp|TODOS_MAIN_KEY|<data>/vikunja/secrets/main.token_ro|60|30|tasks_list tasks_read projects_list||Authorization|Bearer|do_action filter_syntax find_action labels_list labels_read projects_list projects_read task_assignees_list task_comments_list task_comments_read tasks_list tasks_read users_search||
+todos-remote|Todo lists|1|https://todo.example.com/api/v2/mcp|TODOS_REMOTE_KEY|<data>/vikunja/secrets/remote.token_ro|60|30|tasks_list tasks_read projects_list||Authorization|Bearer|do_action filter_syntax find_action labels_list labels_read projects_list projects_read task_assignees_list task_comments_list task_comments_read tasks_list tasks_read users_search||
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## addons vault-plan api-server env=on
+bwbroker|1||compose/hermes/plugins/bwbroker|bitwarden_request_access bitwarden_release_access
+## addons mcp-plan browser env=on
+detector|AI text detector|1|rw|http://detector-mcp:8000/mcp|90|30|http|check_text|check_text|http://detector-mcp:8000/mcp
+email|Email (read-only)|1|rw|http://email-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://email-mcp:8000/mcp
+email-drafts|Email drafts (no sending)|1|rw|http://email-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://email-drafts-mcp:8000/mcp
+mail|Mail (read-only)|1|rw|http://mail-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://mail-mcp:8000/mcp
+drafts|Mail drafts (no sending)|1|rw|http://mail-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://mail-drafts-mcp:8000/mcp
+gptr|GPT Researcher|1|rw|http://gptr-mcp:8000/sse|900|30|sse|deep_research quick_search write_report get_research_sources get_research_context|deep_research quick_search write_report|http://gptr-mcp:8000/sse
+lightrag|LightRAG|1|ro|http://lightrag-mcp:8000/mcp|120|30|http|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|http://lightrag-mcp:8000/mcp
+messages|Messages (read-only)|1|ro|http://messages-mcp:8000/mcp|60|30|http|messages_status messages_chats messages_search messages_conversation messages_get|messages_status messages_chats messages_search messages_conversation messages_get|http://messages-mcp:8000/mcp
+opencode|OpenCode|1|rw|http://opencode-mcp:8000/sse|600|30|sse|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|http://opencode-mcp:8000/sse
+sql|SQL (read-only, agent_ro)|1||http://sql-mcp-ro:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-ro:8000/sse
+sql|SQL (agent_rw)|1|rw|http://sql-mcp-rw:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-rw:8000/sse
+## addons instances-plan browser env=on
+budget-*|Actual Budget|1||||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||
+budget-home|Actual Budget|1|http://actual-mcp-ro:3000/home/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-peer|Actual Budget|1|http://peer.example.com:5007/budget|BUDGET_PEER_KEY|<data>/actual/secrets/peer.endpoint_ro|120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||Authorization|Bearer|get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-rwbound|Actual Budget|0||||120|60||profile not in the instance's bind|||||
+budget-served|Actual Budget|1|http://actual-mcp-ro:3000/served/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|CALDAV_MCP_ENABLED|||||
+caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<data>/caldav/secrets/home.password|60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee||||caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|{"X-Caldav-Url":"https://dav.example.com/","X-Caldav-Username":"pat","X-Caldav-Password":"${CALDAV_HOME_PASSWORD}"}|
+caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|30||key password is missing|||||
+caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|30||header X-Caldav-Username is empty or holds a control character|||||
+crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
+crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
+crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|30||profile not in the instance's bind|Authorization|Bearer|||untrusted
+crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|30||file instances/broken.json is not a JSON object|Authorization|Bearer|||
+crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|30||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|30||key key_rw is missing; access is write|Authorization|Bearer|||
+crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|30||key key_ro is holds a line break or control character; access is read|Authorization|Bearer|||
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|30||url must not carry a user name or password|Authorization|Bearer|||
+todos-*|Todo lists|1||||60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
+todos-main|Todo lists|1|http://vikunja:3456/api/v2/mcp|TODOS_MAIN_KEY|<data>/vikunja/secrets/main.token_rw|60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create||Authorization|Bearer|do_action filter_syntax find_action labels_create labels_delete labels_list labels_read labels_update projects_create projects_delete projects_list projects_read projects_update task_assignees_create task_assignees_delete task_assignees_list task_comments_create task_comments_delete task_comments_list task_comments_read task_comments_update tasks_create tasks_delete tasks_list tasks_read tasks_update users_search||
+todos-remote|Todo lists|0||TODOS_REMOTE_KEY||60|30||profile not in the instance's bind|Authorization|Bearer|||
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## addons vault-plan browser env=on
+bwbroker|1|rw|compose/hermes/plugins/bwbroker|bitwarden_request_access bitwarden_release_access
+## addons mcp-urls env=on
+http://caldav-mcp:8080/mcp
+http://detector-mcp:8000/mcp
+http://email-mcp:8000/mcp
+http://email-drafts-mcp:8000/mcp
+http://mail-mcp:8000/mcp
+http://mail-drafts-mcp:8000/mcp
+http://gptr-mcp:8000/sse
+http://lightrag-mcp:8000/mcp
+http://messages-mcp:8000/mcp
+http://opencode-mcp:8000/sse
+http://sql-mcp-ro:8000/sse
+http://sql-mcp-rw:8000/sse
+## addons cron_fence env=on
+['budget-peer', 'caldav-home', 'caldav-nopass', 'caldav-work', 'crm-shared', 'detector', 'drafts', 'email', 'email-drafts', 'mail', 'messages']
+['http://actual-mcp-rw:3000/home/mcp', 'http://actual-mcp-rw:3000/peer/mcp', 'http://actual-mcp-rw:3000/rwbound/mcp', 'http://actual-mcp-rw:3000/served/mcp', 'http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp', 'http://peer.example.com:5007/budget', 'https://peer.example.com/crm?mode=meta']
+## addons cron_client_allow env=on
+http://caldav-mcp:8080/mcp
+## addons mcp-plan default env=off
+detector|AI text detector|0|rw|http://detector-mcp:8000/mcp|90|30|http|check_text|check_text|http://detector-mcp:8000/mcp
+email|Email (read-only)|0|rw|http://email-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://email-mcp:8000/mcp
+email-drafts|Email drafts (no sending)|0|rw|http://email-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://email-drafts-mcp:8000/mcp
+mail|Mail (read-only)|0|rw|http://mail-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://mail-mcp:8000/mcp
+drafts|Mail drafts (no sending)|0|rw|http://mail-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://mail-drafts-mcp:8000/mcp
+gptr|GPT Researcher|0|rw|http://gptr-mcp:8000/sse|900|30|sse|deep_research quick_search write_report get_research_sources get_research_context|deep_research quick_search write_report|http://gptr-mcp:8000/sse
+lightrag|LightRAG|0|ro|http://lightrag-mcp:8000/mcp|120|30|http|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|http://lightrag-mcp:8000/mcp
+messages|Messages (read-only)|0|rw|http://messages-mcp:8000/mcp|60|30|http|messages_status messages_chats messages_search messages_conversation messages_get messages_triage_batch|messages_status messages_chats messages_search messages_conversation messages_get|http://messages-mcp:8000/mcp
+opencode|OpenCode|0|rw|http://opencode-mcp:8000/sse|600|30|sse|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|http://opencode-mcp:8000/sse
+sql|SQL (read-only, agent_ro)|0||http://sql-mcp-ro:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-ro:8000/sse
+sql|SQL (agent_rw)|0|rw|http://sql-mcp-rw:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-rw:8000/sse
+## addons instances-plan default env=off
+budget-*|Actual Budget|0||||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||
+budget-home|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+budget-peer|Actual Budget|1|http://peer.example.com:5007/budget|BUDGET_PEER_KEY|<data>/actual/secrets/peer.endpoint_ro|120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||Authorization|Bearer|get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-rwbound|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+budget-served|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+caldav-*|CalDAV calendars|0||PASSWORD||60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|CALDAV_MCP_ENABLED|||||
+caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+crm-*|Twenty CRM|0||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||untrusted
+crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-local|Twenty CRM|0||CRM_LOCAL_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-main|Twenty CRM|0||CRM_MAIN_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-nokey|Twenty CRM|0||CRM_NOKEY_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-readonly|Twenty CRM|0||CRM_READONLY_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+todos-*|Todo lists|0||||60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
+todos-main|Todo lists|0||TODOS_MAIN_KEY||60|30||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
+todos-remote|Todo lists|0||TODOS_REMOTE_KEY||60|30||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## addons vault-plan default env=off
+bwbroker|0|rw|compose/hermes/plugins/bwbroker|bitwarden_request_access bitwarden_release_access
+## addons mcp-plan api-server env=off
+detector|AI text detector|0||http://detector-mcp:8000/mcp|90|30|http|check_text|check_text|http://detector-mcp:8000/mcp
+email|Email (read-only)|0||http://email-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://email-mcp:8000/mcp
+email-drafts|Email drafts (no sending)|0||http://email-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://email-drafts-mcp:8000/mcp
+mail|Mail (read-only)|0||http://mail-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://mail-mcp:8000/mcp
+drafts|Mail drafts (no sending)|0||http://mail-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://mail-drafts-mcp:8000/mcp
+gptr|GPT Researcher|0||http://gptr-mcp:8000/sse|900|30|sse|deep_research quick_search write_report get_research_sources get_research_context|deep_research quick_search write_report|http://gptr-mcp:8000/sse
+lightrag|LightRAG|0|ro|http://lightrag-mcp:8000/mcp|120|30|http|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|http://lightrag-mcp:8000/mcp
+messages|Messages (read-only)|0||http://messages-mcp:8000/mcp|60|30|http|messages_status messages_chats messages_search messages_conversation messages_get messages_triage_batch|messages_status messages_chats messages_search messages_conversation messages_get|http://messages-mcp:8000/mcp
+opencode|OpenCode|0||http://opencode-mcp:8000/sse|600|30|sse|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|http://opencode-mcp:8000/sse
+sql|SQL (read-only, agent_ro)|0|ro|http://sql-mcp-ro:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-ro:8000/sse
+sql|SQL (agent_rw)|0||http://sql-mcp-rw:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-rw:8000/sse
+## addons instances-plan api-server env=off
+budget-*|Actual Budget|0||||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||
+budget-home|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+budget-peer|Actual Budget|0||BUDGET_PEER_KEY||120|60||profile api-server is not served by a shared instance unless its bind names it|Authorization|Bearer|||
+budget-rwbound|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+budget-served|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+caldav-*|CalDAV calendars|0||PASSWORD||60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|CALDAV_MCP_ENABLED|||||
+caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+crm-*|Twenty CRM|0||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||untrusted
+crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-local|Twenty CRM|0||CRM_LOCAL_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-main|Twenty CRM|0||CRM_MAIN_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-nokey|Twenty CRM|0||CRM_NOKEY_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-readonly|Twenty CRM|0||CRM_READONLY_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-shared|Twenty CRM|0||CRM_SHARED_KEY||60|30||profile api-server is not served by a shared instance unless its bind names it|Authorization|Bearer|||untrusted
+crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+todos-*|Todo lists|0||||60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
+todos-main|Todo lists|0||TODOS_MAIN_KEY||60|30||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
+todos-remote|Todo lists|0||TODOS_REMOTE_KEY||60|30||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## addons vault-plan api-server env=off
+bwbroker|0||compose/hermes/plugins/bwbroker|bitwarden_request_access bitwarden_release_access
+## addons mcp-plan browser env=off
+detector|AI text detector|0|rw|http://detector-mcp:8000/mcp|90|30|http|check_text|check_text|http://detector-mcp:8000/mcp
+email|Email (read-only)|0|rw|http://email-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://email-mcp:8000/mcp
+email-drafts|Email drafts (no sending)|0|rw|http://email-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://email-drafts-mcp:8000/mcp
+mail|Mail (read-only)|0|rw|http://mail-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://mail-mcp:8000/mcp
+drafts|Mail drafts (no sending)|0|rw|http://mail-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://mail-drafts-mcp:8000/mcp
+gptr|GPT Researcher|0|rw|http://gptr-mcp:8000/sse|900|30|sse|deep_research quick_search write_report get_research_sources get_research_context|deep_research quick_search write_report|http://gptr-mcp:8000/sse
+lightrag|LightRAG|0|ro|http://lightrag-mcp:8000/mcp|120|30|http|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|http://lightrag-mcp:8000/mcp
+messages|Messages (read-only)|0|ro|http://messages-mcp:8000/mcp|60|30|http|messages_status messages_chats messages_search messages_conversation messages_get|messages_status messages_chats messages_search messages_conversation messages_get|http://messages-mcp:8000/mcp
+opencode|OpenCode|0|rw|http://opencode-mcp:8000/sse|600|30|sse|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|http://opencode-mcp:8000/sse
+sql|SQL (read-only, agent_ro)|0||http://sql-mcp-ro:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-ro:8000/sse
+sql|SQL (agent_rw)|0|rw|http://sql-mcp-rw:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-rw:8000/sse
+## addons instances-plan browser env=off
+budget-*|Actual Budget|0||||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||
+budget-home|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+budget-peer|Actual Budget|1|http://peer.example.com:5007/budget|BUDGET_PEER_KEY|<data>/actual/secrets/peer.endpoint_ro|120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||Authorization|Bearer|get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-rwbound|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+budget-served|Actual Budget|0||||120|60||flag ACTUAL_MCP_ENABLED is off|||||
+caldav-*|CalDAV calendars|0||PASSWORD||60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|CALDAV_MCP_ENABLED|||||
+caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+crm-*|Twenty CRM|0||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||untrusted
+crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-local|Twenty CRM|0||CRM_LOCAL_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-main|Twenty CRM|0||CRM_MAIN_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-nokey|Twenty CRM|0||CRM_NOKEY_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-readonly|Twenty CRM|0||CRM_READONLY_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
+todos-*|Todo lists|0||||60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
+todos-main|Todo lists|0||TODOS_MAIN_KEY||60|30||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
+todos-remote|Todo lists|0||TODOS_REMOTE_KEY||60|30||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## addons vault-plan browser env=off
+bwbroker|0|rw|compose/hermes/plugins/bwbroker|bitwarden_request_access bitwarden_release_access
+## addons mcp-urls env=off
+http://caldav-mcp:8080/mcp
+http://detector-mcp:8000/mcp
+http://email-mcp:8000/mcp
+http://email-drafts-mcp:8000/mcp
+http://mail-mcp:8000/mcp
+http://mail-drafts-mcp:8000/mcp
+http://gptr-mcp:8000/sse
+http://lightrag-mcp:8000/mcp
+http://messages-mcp:8000/mcp
+http://opencode-mcp:8000/sse
+http://sql-mcp-ro:8000/sse
+http://sql-mcp-rw:8000/sse
+## addons cron_fence env=off
+['budget-peer', 'caldav-home', 'caldav-nopass', 'caldav-work', 'crm-shared', 'detector', 'drafts', 'email', 'email-drafts', 'mail', 'messages']
+['http://actual-mcp-rw:3000/home/mcp', 'http://actual-mcp-rw:3000/peer/mcp', 'http://actual-mcp-rw:3000/rwbound/mcp', 'http://actual-mcp-rw:3000/served/mcp', 'http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp', 'http://peer.example.com:5007/budget', 'https://peer.example.com/crm?mode=meta']
+## addons cron_client_allow env=off
+http://caldav-mcp:8080/mcp
+## addons cron_fence no store
+['detector', 'drafts', 'email', 'email-drafts', 'mail', 'messages']
+['http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp']
+## addons cron_fence_toolsets
+['bwbroker', 'bitwarden']
+## addons services actual
+['actual-mcp-rw', 'actual-mcp-ro', 'actual-server', 'actual-mcp-ro-share', 'actual-mcp-rw-share']
+
+## addons services bitwarden
+['bitwarden-broker', 'bitwarden-signin', 'vaultwarden', 'vaultwarden-tls']
+
+## addons services buzz
+[]
+
+## addons services caldav
+['caldav-mcp']
+
+## addons services detector
+['detector', 'detector-mcp']
+
+## addons services email
+['email-indexer', 'email-mcp', 'email-drafts-mcp', 'email-outbox']
+
+## addons services email-local
+['mail-mcp', 'mail-drafts-mcp']
+
+## addons services gptr
+['gptr-mcp']
+
+## addons services lightrag
+['lightrag', 'lightrag-mcp']
+
+## addons services messages
+['messages-mcp']
+
+## addons services n8n
+['n8n', 'n8n-import', 'gpt-researcher']
+
+## addons services opencode
+['opencode-mcp', 'opencode']
+
+## addons services signal
+['signal-cli']
+
+## addons services sql
+['sql-mcp-ro', 'sql-mcp-rw']
+
+## addons services twenty
+['twenty-server', 'twenty-worker', 'twenty-db', 'twenty-redis']
+
+## addons services vikunja
+['vikunja', 'vikunja-proxy']
+
+## invalid mcp-plan default env=on
+gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid instances-plan default env=on
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid vault-plan default env=on
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid mcp-plan api-server env=on
+gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid instances-plan api-server env=on
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid vault-plan api-server env=on
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid mcp-plan browser env=on
+gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid instances-plan browser env=on
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid vault-plan browser env=on
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid mcp-urls env=on
+http://gptr-mcp:8000/sse
+## invalid cron_fence env=on
+['crm-badaccess', 'crm-badbind', 'crm-bound', 'crm-broken', 'crm-local', 'crm-main', 'crm-nokey', 'crm-readonly', 'crm-shared', 'crm-userinfo', 'gptr']
+[]
+## invalid cron_client_allow env=on
+## invalid mcp-plan default env=off
+gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid instances-plan default env=off
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid vault-plan default env=off
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid mcp-plan api-server env=off
+gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid instances-plan api-server env=off
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid vault-plan api-server env=off
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid mcp-plan browser env=off
+gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid instances-plan browser env=off
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid vault-plan browser env=off
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## invalid mcp-urls env=off
+http://gptr-mcp:8000/sse
+## invalid cron_fence env=off
+['crm-badaccess', 'crm-badbind', 'crm-bound', 'crm-broken', 'crm-local', 'crm-main', 'crm-nokey', 'crm-readonly', 'crm-shared', 'crm-userinfo', 'gptr']
+[]
+## invalid cron_client_allow env=off
+## invalid cron_fence no store
+['gptr']
+[]
+## invalid cron_fence_toolsets
+## invalid services gptr
+[]
+<invalid>/gptr/addon.json: version must be semver
+## invalid services twenty
+[]
+<invalid>/twenty/addon.json: version must be semver
+## mcp-keywords nope
+null
+## mcp-keywords crm-main
+null
+## mcp-keywords crm-
+null
+## mcp-keywords todos-remote
+{
+ "*": [
+  "vikunja"
+ ],
+ "*_create": [
+  "add",
+  "new"
+ ],
+ "projects_*": [
+  "list"
+ ]
+}
+## mcp-keywords budget-home
+null
+## mcp-keywords caldav-home
+null
+## mcp-keywords Caldav-home
+null
+## mcp-keywords detector
+null
+## mcp-keywords email
+null
+## mcp-keywords email-drafts
+null
+## mcp-keywords mail
+null
+## mcp-keywords drafts
+null
+## mcp-keywords gptr
+null
+## mcp-keywords lightrag
+null
+## mcp-keywords messages
+null
+## mcp-keywords opencode
+null
+## mcp-keywords sql
+null
+## mcp-keywords sql
+null
+## instances_view twenty env=on published
+{'slug': 'badaccess', 'on': False, 'access': 'admin', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'bound', 'on': True, 'access': 'write', 'trust': 'untrusted', 'url': 'https://crm4.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm4.example.com/mcp?mode=meta', 'rw': 'https://crm4.example.com/mcp?mode=meta'}}
+{'slug': 'broken', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20024/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20024/mcp?mode=meta', 'rw': 'http://127.0.0.1:20024/mcp?mode=meta'}}
+{'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'https://crm.example.com/mcp?mode=meta', 'rw': 'https://crm.example.com/mcp?mode=meta'}}
+{'slug': 'nokey', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm3.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm3.example.com/mcp?mode=meta', 'rw': 'https://crm3.example.com/mcp?mode=meta'}}
+{'slug': 'readonly', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://crm2.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm2.example.com/mcp?mode=meta', 'rw': 'https://crm2.example.com/mcp?mode=meta'}}
+{'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
+{'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view twenty env=on none
+{'slug': 'badaccess', 'on': False, 'access': 'admin', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'bound', 'on': True, 'access': 'write', 'trust': 'untrusted', 'url': 'https://crm4.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm4.example.com/mcp?mode=meta', 'rw': 'https://crm4.example.com/mcp?mode=meta'}}
+{'slug': 'broken', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://twenty-server:3000/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://twenty-server:3000/mcp?mode=meta', 'rw': 'http://twenty-server:3000/mcp?mode=meta'}}
+{'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'https://crm.example.com/mcp?mode=meta', 'rw': 'https://crm.example.com/mcp?mode=meta'}}
+{'slug': 'nokey', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm3.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm3.example.com/mcp?mode=meta', 'rw': 'https://crm3.example.com/mcp?mode=meta'}}
+{'slug': 'readonly', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://crm2.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm2.example.com/mcp?mode=meta', 'rw': 'https://crm2.example.com/mcp?mode=meta'}}
+{'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
+{'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view twenty env=off published
+{'slug': 'badaccess', 'on': False, 'access': 'admin', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'bound', 'on': False, 'access': 'write', 'trust': 'untrusted', 'url': 'https://crm4.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm4.example.com/mcp?mode=meta', 'rw': 'https://crm4.example.com/mcp?mode=meta'}}
+{'slug': 'broken', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20024/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20024/mcp?mode=meta', 'rw': 'http://127.0.0.1:20024/mcp?mode=meta'}}
+{'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'https://crm.example.com/mcp?mode=meta', 'rw': 'https://crm.example.com/mcp?mode=meta'}}
+{'slug': 'nokey', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm3.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm3.example.com/mcp?mode=meta', 'rw': 'https://crm3.example.com/mcp?mode=meta'}}
+{'slug': 'readonly', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://crm2.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm2.example.com/mcp?mode=meta', 'rw': 'https://crm2.example.com/mcp?mode=meta'}}
+{'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
+{'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view twenty env=off none
+{'slug': 'badaccess', 'on': False, 'access': 'admin', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'bound', 'on': False, 'access': 'write', 'trust': 'untrusted', 'url': 'https://crm4.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm4.example.com/mcp?mode=meta', 'rw': 'https://crm4.example.com/mcp?mode=meta'}}
+{'slug': 'broken', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://twenty-server:3000/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://twenty-server:3000/mcp?mode=meta', 'rw': 'http://twenty-server:3000/mcp?mode=meta'}}
+{'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'https://crm.example.com/mcp?mode=meta', 'rw': 'https://crm.example.com/mcp?mode=meta'}}
+{'slug': 'nokey', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm3.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm3.example.com/mcp?mode=meta', 'rw': 'https://crm3.example.com/mcp?mode=meta'}}
+{'slug': 'readonly', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://crm2.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm2.example.com/mcp?mode=meta', 'rw': 'https://crm2.example.com/mcp?mode=meta'}}
+{'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
+{'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view caldav env=on published
+{'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
+{'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
+{'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view caldav env=on none
+{'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
+{'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
+{'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view caldav env=off published
+{'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
+{'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
+{'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view caldav env=off none
+{'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
+{'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
+{'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view vikunja env=on published
+{'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/api/v2/mcp', 'rw': 'http://127.0.0.1:20025/api/v2/mcp'}}
+{'slug': 'remote', 'on': True, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view vikunja env=on none
+{'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://vikunja:3456/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://vikunja:3456/api/v2/mcp', 'rw': 'http://vikunja:3456/api/v2/mcp'}}
+{'slug': 'remote', 'on': True, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view vikunja env=off published
+{'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/api/v2/mcp', 'rw': 'http://127.0.0.1:20025/api/v2/mcp'}}
+{'slug': 'remote', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view vikunja env=off none
+{'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://vikunja:3456/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://vikunja:3456/api/v2/mcp', 'rw': 'http://vikunja:3456/api/v2/mcp'}}
+{'slug': 'remote', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view actual env=on published
+{'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20003/home/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20003/home/mcp', 'rw': None}}
+{'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
+{'slug': 'rwbound', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20004/rwbound/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20003/rwbound/mcp', 'rw': 'http://127.0.0.1:20004/rwbound/mcp'}}
+{'slug': 'served', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20003/served/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20003/served/mcp', 'rw': 'http://127.0.0.1:20004/served/mcp'}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view actual env=on none
+{'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
+{'slug': 'rwbound', 'on': True, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'served', 'on': True, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view actual env=off published
+{'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
+{'slug': 'rwbound', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'served', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view actual env=off none
+{'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
+{'slug': 'rwbound', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+{'slug': 'served', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## instances_view gptr env=on published
+## instances_view gptr env=on none
+## instances_view gptr env=off published
+## instances_view gptr env=off none
+## instances_view nope env=on published
+## instances_view nope env=on none
+## instances_view nope env=off published
+## instances_view nope env=off none
+## cli validate addons exit=0
+## cli validate invalid-addons exit=1
+<invalid>/gptr/addon.json: version must be semver
+<invalid>/twenty/addon.json: version must be semver
+## cli mcp-urls addons exit=0
+http://caldav-mcp:8080/mcp
+http://detector-mcp:8000/mcp
+http://email-mcp:8000/mcp
+http://email-drafts-mcp:8000/mcp
+http://mail-mcp:8000/mcp
+http://mail-drafts-mcp:8000/mcp
+http://gptr-mcp:8000/sse
+http://lightrag-mcp:8000/mcp
+http://messages-mcp:8000/mcp
+http://opencode-mcp:8000/sse
+http://sql-mcp-ro:8000/sse
+http://sql-mcp-rw:8000/sse
+## cli mcp-plan addons default exit=0
+detector|AI text detector|1|rw|http://detector-mcp:8000/mcp|90|30|http|check_text|check_text|http://detector-mcp:8000/mcp
+email|Email (read-only)|1|rw|http://email-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://email-mcp:8000/mcp
+email-drafts|Email drafts (no sending)|1|rw|http://email-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://email-drafts-mcp:8000/mcp
+mail|Mail (read-only)|1|rw|http://mail-mcp:8000/mcp|60|30|http|mail_status mail_search mail_get mail_thread|mail_status mail_search mail_get mail_thread|http://mail-mcp:8000/mcp
+drafts|Mail drafts (no sending)|1|rw|http://mail-drafts-mcp:8000/mcp|60|30|http|mail_draft_create mail_draft_status|mail_draft_create mail_draft_status|http://mail-drafts-mcp:8000/mcp
+gptr|GPT Researcher|1|rw|http://gptr-mcp:8000/sse|900|30|sse|deep_research quick_search write_report get_research_sources get_research_context|deep_research quick_search write_report|http://gptr-mcp:8000/sse
+lightrag|LightRAG|1|ro|http://lightrag-mcp:8000/mcp|120|30|http|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|query_document get_documents get_pipeline_status get_graph_labels check_lightrag_health|http://lightrag-mcp:8000/mcp
+messages|Messages (read-only)|1|rw|http://messages-mcp:8000/mcp|60|30|http|messages_status messages_chats messages_search messages_conversation messages_get messages_triage_batch|messages_status messages_chats messages_search messages_conversation messages_get|http://messages-mcp:8000/mcp
+opencode|OpenCode|1|rw|http://opencode-mcp:8000/sse|600|30|sse|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|coding_list_roots coding_start_task coding_get_task_status coding_wait_for_task coding_get_task_result coding_continue_task|http://opencode-mcp:8000/sse
+sql|SQL (read-only, agent_ro)|1||http://sql-mcp-ro:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-ro:8000/sse
+sql|SQL (agent_rw)|1|rw|http://sql-mcp-rw:8000/sse|60|30|sse|list_schemas list_objects get_object_details execute_sql explain_query|list_schemas list_objects get_object_details execute_sql explain_query|http://sql-mcp-rw:8000/sse
+## cli mcp-plan invalid-addons default exit=0
+gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## cli mcp-keywords addons todos-main exit=0
+{"*": ["vikunja"], "*_create": ["add", "new"], "projects_*": ["list"]}
+## cli instances-plan addons data default exit=0
+budget-*|Actual Budget|1||||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||
+budget-home|Actual Budget|1|http://actual-mcp-ro:3000/home/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-peer|Actual Budget|1|http://peer.example.com:5007/budget|BUDGET_PEER_KEY|<data>/actual/secrets/peer.endpoint_ro|120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||Authorization|Bearer|get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+budget-rwbound|Actual Budget|1|http://actual-mcp-rw:3000/rwbound/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules add-dashboard-widget batch-update-transactions create-category create-category-group create-custom-report create-dashboard-page create-payee create-rule create-transaction delete-category delete-category-group delete-custom-report delete-dashboard-page delete-payee delete-rule delete-transaction hold-budget-for-next-month import-transactions merge-payees organize-dashboard remove-dashboard-widget rename-dashboard-page reset-budget-hold set-budget-amount set-budget-carryover update-category update-category-group update-custom-report update-dashboard-widget update-payee update-rule update-transaction||
+budget-served|Actual Budget|1|http://actual-mcp-ro:3000/served/mcp|||120|60|get-accounts get-grouped-categories get-transactions monthly-summary get-budget-month get-payees||||get-transactions spending-by-category monthly-summary balance-history budget-vs-actual net-worth category-trends spending-by-payee cash-flow get-accounts get-grouped-categories get-payees get-rules get-custom-reports get-dashboards get-budget-months get-budget-month get-schedules||
+caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|CALDAV_MCP_ENABLED|||||
+caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<data>/caldav/secrets/home.password|60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee||||caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|{"X-Caldav-Url":"https://dav.example.com/","X-Caldav-Username":"pat","X-Caldav-Password":"${CALDAV_HOME_PASSWORD}"}|
+caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|30||key password is missing|||||
+caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|30||header X-Caldav-Username is empty or holds a control character|||||
+crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
+crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
+crm-bound|Twenty CRM|1|https://crm4.example.com/mcp?mode=meta|CRM_BOUND_KEY|<data>/twenty/secrets/bound.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|30||file instances/broken.json is not a JSON object|Authorization|Bearer|||
+crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|30||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|30||key key_rw is missing; access is write|Authorization|Bearer|||
+crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|30||key key_ro is holds a line break or control character; access is read|Authorization|Bearer|||
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|30||url must not carry a user name or password|Authorization|Bearer|||
+todos-*|Todo lists|1||||60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
+todos-main|Todo lists|1|http://vikunja:3456/api/v2/mcp|TODOS_MAIN_KEY|<data>/vikunja/secrets/main.token_rw|60|30|tasks_list tasks_read tasks_create tasks_update projects_list projects_create||Authorization|Bearer|do_action filter_syntax find_action labels_create labels_delete labels_list labels_read labels_update projects_create projects_delete projects_list projects_read projects_update task_assignees_create task_assignees_delete task_assignees_list task_comments_create task_comments_delete task_comments_list task_comments_read task_comments_update tasks_create tasks_delete tasks_list tasks_read tasks_update users_search||
+todos-remote|Todo lists|1|https://todo.example.com/api/v2/mcp|TODOS_REMOTE_KEY|<data>/vikunja/secrets/remote.token_ro|60|30|tasks_list tasks_read projects_list||Authorization|Bearer|do_action filter_syntax find_action labels_list labels_read projects_list projects_read task_assignees_list task_comments_list task_comments_read tasks_list tasks_read users_search||
+stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
+## cli instances-plan invalid-addons data api-server exit=0
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+stderr: warning: skipping gptr: version must be semver
+stderr: warning: skipping twenty: version must be semver
+## cli services addons sql exit=0
+sql-mcp-ro
+sql-mcp-rw
+## cli services addons nope exit=1
+stderr: no manifest for add-on 'nope' in <addons>
+## cli vault-plan addons default exit=0
+bwbroker|1|rw|compose/hermes/plugins/bwbroker|bitwarden_request_access bitwarden_release_access
+## cli no arguments
+exit=2
+usage=True
