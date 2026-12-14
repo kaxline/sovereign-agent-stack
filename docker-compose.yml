@@ -46,6 +46,9 @@ x-db-profiles: &db-profiles ["db", "todo"]
 x-neo4j-profiles: &neo4j-profiles ["neo4j", "rag"]
 
 x-sql-mcp: &service-sql-mcp
+  extends:
+    file: ./compose/base.yml
+    service: hardened
   profiles: *db-profiles
   image: ${SQL_MCP_IMAGE:-crystaldba/postgres-mcp:0.3.0}
   restart: unless-stopped
@@ -71,6 +74,9 @@ services:
   # stay in memory. Clients use the placeholder local-llm.
   # ----------------------------------------------------------------------
   llm-proxy:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}llm-proxy
     build:
@@ -134,6 +140,7 @@ services:
   # Bolt:    bolt://neo4j:7687        (used by LightRAG inside the compose network)
   # ----------------------------------------------------------------------
   neo4j:
+    # Not hardened: observed: entrypoint chowns /var/lib/neo4j, which fails read-only and without CHOWN
     profiles: *neo4j-profiles
     container_name: ${CONTAINER_PREFIX:-}lightrag-neo4j
     image: ${NEO4J_IMAGE:-neo4j:5.26-community}
@@ -170,6 +177,7 @@ services:
   # Activate with: docker compose --profile searxng-prod up -d
   # ----------------------------------------------------------------------
   valkey:
+    # Not hardened: redis-compatible entrypoint drops root; the redis image failed read-only without SETUID (valkey untested)
     container_name: ${CONTAINER_PREFIX:-}searxng-valkey
     profiles: ["searxng-prod"]
     image: docker.io/valkey/valkey:7-alpine
@@ -190,6 +198,7 @@ services:
   # UI/API:  http://localhost:8080   (localhost-bound; JSON API enabled)
   # ----------------------------------------------------------------------
   searxng:
+    # Not hardened: observed: entrypoint copies a template to /etc/searxng/settings.yml when missing and caches under /var/cache
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}searxng
     image: ${SEARXNG_IMAGE:-docker.io/searxng/searxng:2026.12.6-410179429}
@@ -216,6 +225,9 @@ services:
   # Vendored from lead-gen; local changes are listed in search_gate.py.
   # ----------------------------------------------------------------------
   search-gate:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["search-gate"]
     container_name: ${CONTAINER_PREFIX:-}search-gate
     build:
@@ -253,6 +265,9 @@ services:
   # MCP:     http://mcp-searxng:3000/mcp   (compose-internal only)
   # ----------------------------------------------------------------------
   mcp-searxng:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}mcp-searxng
     image: ${MCP_SEARXNG_IMAGE:-isokoliuk/mcp-searxng:2.13.0}
@@ -289,6 +304,7 @@ services:
   # No host port. Data: DB_DATA_DIR (default ./data/db). docs/database.md
   # ----------------------------------------------------------------------
   postgres-db:
+    # Not hardened: observed: entrypoint chmods /run/postgresql and chowns the data directory, which fail read-only and without CHOWN
     profiles: *db-profiles
     container_name: ${CONTAINER_PREFIX:-}postgres-db
     image: ${DB_IMAGE:-postgres:18-alpine}
@@ -315,6 +331,7 @@ services:
   # One-shot role/schema reconciliation; re-runs on every up. See
   # compose/postgres/provision.sh.
   db-provision:
+    # Not hardened: one-shot psql provisioning from the postgres image (untested)
     profiles: *db-profiles
     container_name: ${CONTAINER_PREFIX:-}db-provision
     image: ${DB_IMAGE:-postgres:18-alpine}
@@ -369,6 +386,7 @@ services:
   # Point LLM_BINDING_HOST at http://ollama:11434 when using this profile.
   # ----------------------------------------------------------------------
   ollama:
+    # Not hardened: writes /root/.ollama and runs as root (untested)
     profiles: ["ollama"]
     container_name: ${CONTAINER_PREFIX:-}ollama
     image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.21}
@@ -387,6 +405,7 @@ services:
   # One-shot model pull for the demo chat + embed pair. Re-run with:
   #   docker compose --profile ollama run --rm ollama-pull
   ollama-pull:
+    # Not hardened: one-shot ollama client (untested)
     profiles: ["ollama"]
     image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.21}
     container_name: ${CONTAINER_PREFIX:-}ollama-pull
@@ -422,6 +441,7 @@ services:
   # Data root: make data-dir-show / docs/data-dir.md (Hermes state stays in ./data/hermes)
   # ----------------------------------------------------------------------
   hermes-api-bootstrap:
+    # Not hardened: one-shot that writes profile files into /opt/data; not a long-lived service (untested)
     profiles: ["core"]
     image: nousresearch/hermes-agent:${HERMES_AGENT_IMAGE_TAG:-v1.0.0}
     restart: "no"
@@ -568,6 +588,7 @@ services:
   # Port 8644 stays unpublished on purpose. hermes-webui reaches it in-network
   # at http://hermes:8644.
   hermes-browser-bootstrap:
+    # Not hardened: extends hermes-api-bootstrap; same reason
     extends:
       service: hermes-api-bootstrap
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
@@ -600,6 +621,7 @@ services:
   # depends_on and the workspace mounts come from extends below.
 
   hermes:
+    # Not hardened: s6-overlay as root; cont-init overlays write the image filesystem (untested)
     extends:
       file: ./docker-compose.hermes-terminal.yml
       service: hermes-${HERMES_TERMINAL_BACKEND:-ssh}
@@ -1025,6 +1047,7 @@ services:
   # plus a second copy of the agent's dependency tree to keep in sync.
   # ----------------------------------------------------------------------
   hermes-webui:
+    # Not hardened: entrypoint patches and writes the image filesystem as root (untested)
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}hermes-webui
     image: ghcr.io/nesquena/hermes-webui:${HERMES_WEBUI_IMAGE_TAG:-0.52.786}

@@ -176,6 +176,24 @@ the stack under another app.
   `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
+- These services now run with a read-only root filesystem, all capabilities
+  dropped, `no-new-privileges` and a `/tmp` tmpfs (the `hardened` block in
+  `compose/base.yml`): `llm-proxy`, `search-gate`, `mcp-searxng`,
+  `sql-mcp-ro`, `sql-mcp-rw`, `lightrag-mcp`, `opencode-mcp`, `gptr-mcp`,
+  `caldav-mcp` and the four `actual-mcp-*` services. Each was started as a
+  throwaway container with those settings and stayed up, but no research,
+  query or budget call was run through it. A service that writes outside its
+  volumes and `/tmp` fails now; an overlay that adds such a write needs a
+  tmpfs or volume for it. `opencode-mcp` also runs as `nobody` instead of root
+  (the image sets `USER nobody`; rebuild it). Services left as they were have
+  their reason in a comment beside them and in
+  `scripts/lib/hardening_exceptions.py`, and
+  `scripts/test-compose-hardening.py` fails for a service that has neither.
+- `scripts/lint.sh` runs shellcheck over every tracked `*.sh` file outside
+  `scripts/lib/`, picking `-s sh` from the shebang, where it used to name five
+  files by hand and tolerate failures in one of them. The baseline of files it
+  skips is `SHELLCHECK_BASELINE`, and `scripts/test-lint-coverage.py` fails
+  for a tracked shell file that is neither linted nor in it.
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from
   `COMPOSE_PROFILES`. That was the profile's name before `core`; no compose
   profile has it now, so a value left in `.env` selects nothing.

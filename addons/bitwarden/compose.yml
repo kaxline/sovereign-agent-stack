@@ -221,6 +221,7 @@ services:
   #          on vault-host.
   # ----------------------------------------------------------------------
   vaultwarden:
+    # Not hardened: writes /data and its rocket temp files; needs a run with a data volume (untested)
     profiles: ["vault"]
     container_name: ${CONTAINER_PREFIX:-}vaultwarden
     image: vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
@@ -253,6 +254,7 @@ services:
   # for the user's browser on the loopback port: bw and the web vault refuse
   # plain-HTTP servers. compose/bitwarden-tls/
   vaultwarden-tls:
+    # Not hardened: nginx: entrypoint renders templates into /etc/nginx/conf.d, which fails read-only (observed on nginx 1.30)
     profiles: ["vault"]
     container_name: ${CONTAINER_PREFIX:-}vaultwarden-tls
     image: ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.8-alpine}

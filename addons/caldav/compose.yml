@@ -13,6 +13,9 @@ services:
   # Apple Silicon. Moving versions means changing the commit and the tag below.
   # ----------------------------------------------------------------------
   caldav-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["calendar"]
     container_name: ${CONTAINER_PREFIX:-}caldav-mcp
     build:

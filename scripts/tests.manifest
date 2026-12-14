@@ -77,6 +77,7 @@ scripts/test-coding-root-synced.py              ci
 scripts/test-compaction-tool-facts.py           ci image
 scripts/test-compose-env-allowlist.py           ci docker
 scripts/test-compose-floor.sh                   ci
+scripts/test-compose-hardening.py               ci docker
 scripts/test-compose-include.py                 ci docker
 scripts/test-compose-tmpfs-options.py           ci docker
 scripts/test-cont-init-env.py                   ci docker
@@ -125,6 +126,7 @@ scripts/test-kanban-wake.py                     ci image
 scripts/test-lib-shadowing.sh                   ci
 scripts/test-lightrag-client.py                 ci
 scripts/test-lightrag-mcp-registration.sh       ci
+scripts/test-lint-coverage.py                   ci
 scripts/test-lint.sh                            docker
 scripts/test-llm-proxy.py                       ci
 scripts/test-local-files.sh                     ci

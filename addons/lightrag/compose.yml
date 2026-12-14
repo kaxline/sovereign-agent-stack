@@ -8,6 +8,7 @@ services:
   # WebUI:  http://localhost:9621/webui/
   # ----------------------------------------------------------------------
   lightrag:
+    # Not hardened: upstream image writes its working directory and caches; needs a run with a real config (untested)
     profiles: ["rag"]
     container_name: ${CONTAINER_PREFIX:-}lightrag
     # Published image, unpatched.
@@ -74,6 +75,9 @@ services:
   # Upstream: https://github.com/shemhamforash23/lightrag-mcp
   # ----------------------------------------------------------------------
   lightrag-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["rag"]
     container_name: ${CONTAINER_PREFIX:-}lightrag-mcp
     build:

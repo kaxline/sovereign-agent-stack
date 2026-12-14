@@ -14,6 +14,7 @@ services:
   # Upstream: https://github.com/twentyhq/twenty (AGPL-3.0, some files commercial)
   # ----------------------------------------------------------------------
   twenty-server:
+    # Not hardened: writes .local-storage and generated config under /app (untested)
     profiles: ["crm"]
     container_name: ${CONTAINER_PREFIX:-}twenty-server
     image: ${TWENTY_IMAGE:-twentycrm/twenty:v2.71.0}
@@ -68,6 +69,7 @@ services:
           memory: 1152m
 
   twenty-worker:
+    # Not hardened: same image as twenty-server (untested)
     profiles: ["crm"]
     container_name: ${CONTAINER_PREFIX:-}twenty-worker
     image: ${TWENTY_IMAGE:-twentycrm/twenty:v2.71.0}
@@ -113,6 +115,7 @@ services:
   # Twenty pins Postgres 16 and creates schemas per workspace, so it gets its
   # own database rather than a schema in the shared postgres-db (18).
   twenty-db:
+    # Not hardened: observed: postgres entrypoint chmods /run/postgresql and switches user, which fail read-only and without capabilities
     profiles: ["crm"]
     container_name: ${CONTAINER_PREFIX:-}twenty-db
     image: ${TWENTY_DB_IMAGE:-postgres:16-alpine}
@@ -142,6 +145,7 @@ services:
           memory: 256m
 
   twenty-redis:
+    # Not hardened: observed: entrypoint's setpriv user switch fails without SETUID/SETGID
     profiles: ["crm"]
     container_name: ${CONTAINER_PREFIX:-}twenty-redis
     image: ${TWENTY_REDIS_IMAGE:-redis:7.2-alpine}

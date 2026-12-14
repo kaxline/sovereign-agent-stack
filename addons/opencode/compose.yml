@@ -8,6 +8,9 @@ services:
   # MCP:     http://opencode-mcp:8000/sse   (compose-internal only)
   # ----------------------------------------------------------------------
   opencode-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["coding"]
     container_name: ${CONTAINER_PREFIX:-}opencode-mcp
     build:
@@ -50,6 +53,7 @@ services:
   # Secrets: shadow per-project .env files via docker-compose.override.yml
   # ----------------------------------------------------------------------
   opencode:
+    # Not hardened: OpenCode writes its config, state and git worktrees under the home and workspace paths (untested)
     profiles: ["coding"]
     container_name: ${CONTAINER_PREFIX:-}opencode
     # Local image adds git. Upstream ships none, and without it OpenCode finds

@@ -13,6 +13,7 @@ services:
   # Port 8080 is compose-internal only (SearXNG already owns host :8080).
   # ----------------------------------------------------------------------
   signal-cli:
+    # Not hardened: observed: --version runs read-only, but the daemon writes /var/lib/signal-cli and the JVM needs an exec /tmp; already runs as a non-root user (untested as a daemon)
     profiles: ["signal"]
     container_name: ${CONTAINER_PREFIX:-}signal-cli
     image: ${SIGNAL_CLI_IMAGE:-registry.gitlab.com/packaging/signal-cli/signal-cli-jre:v0-14-10-1}
