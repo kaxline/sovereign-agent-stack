@@ -65,6 +65,9 @@ the stack under another app.
 
 ### Fixed
 
+- The Bitwarden sign-in signer accepts vault items whose URI is an IPv6
+  literal such as `https://[::1]:8080`. Its origin check wrote the host
+  without brackets, so every such item failed with `origin_mismatch`.
 - `make hermes-upgrade` rebuilds `client-gateway` when `COMPOSE_PROFILES`
   lists `client-gateway`. The gateway is built from the agent image, and
   before this it kept running on the previous Hermes until something else

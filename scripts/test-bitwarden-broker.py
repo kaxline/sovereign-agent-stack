@@ -40,6 +40,7 @@ from testkit import expect, fail, soft_skip  # noqa: E402
 
 import hermes_image  # noqa: E402
 from broker import accounts, atomic, browsers, bwcli, cdp, origins, signin, vault  # noqa: E402
+from origin_cases import ORIGIN_CASES  # noqa: E402
 
 FAKE_BW = ROOT / "scripts" / "fixtures" / "fake-bw.py"
 
@@ -422,22 +423,9 @@ def test_provider_hosts() -> None:
 
 
 def test_normalize_origin() -> None:
-    cases = {
-        "https://Example.COM:443/path?q=1": "https://example.com",
-        "http://example.com:80": "http://example.com",
-        "https://example.com:8443/": "https://example.com:8443",
-        "  https://example.com  ": "https://example.com",
-        "androidapp://com.example.app": "androidapp://com.example.app",
-        "example.com": None,
-        "": None,
-        "https://": None,
-        "https://example.com:99999": None,
-        "https://[::1": None,
-    }
-    for url, want in cases.items():
+    for url, want in ORIGIN_CASES.items():
         got = origins.normalize_origin(url)
         expect(got == want, f"normalize_origin({url!r}) = {got!r}, want {want!r}")
-    expect(origins.normalize_origin(None) is None, "None input")
 
 
 def test_single_use_uri() -> None:

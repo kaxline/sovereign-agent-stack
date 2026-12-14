@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import hermes_image  # noqa: E402
+from origin_cases import ORIGIN_CASES  # noqa: E402
 from testkit import expect  # noqa: E402
 
 SIGNER_SRC = ROOT / "compose" / "bitwarden-signin"
@@ -45,14 +46,8 @@ def test_scrub_matches_digest_forms() -> None:
     expect(scrub.MARKER == MARKER, "marker")
 
 
-# The cases scripts/test-bitwarden-broker.py runs over broker/origins.py:normalize_origin. The
-# signer carries its own copy of that function because it cannot import the broker, so the two are
-# compared here the way the scrub encodings are.
-ORIGIN_CASES = ("https://Example.COM:443/path?q=1", "http://example.com:80", "https://example.com:8443/",
-                "  https://example.com  ", "androidapp://com.example.app", "example.com", "",
-                "https://", "https://example.com:99999", "https://[::1", None)
-
-
+# The signer carries its own copy of broker/origins.py:normalize_origin because it cannot import the
+# broker, so the two are compared here over the cases scripts/test-bitwarden-broker.py also runs.
 def test_normalize_origin_matches_broker() -> None:
     for url in ORIGIN_CASES:
         got, want = cookies.normalize_origin(url), origins.normalize_origin(url)
