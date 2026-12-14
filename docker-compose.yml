@@ -9,6 +9,8 @@ include:
     project_directory: .
   - path: ./addons/detector/compose.yml
     project_directory: .
+  - path: ./addons/email-local/compose.yml
+    project_directory: .
   - path: ./addons/messages/compose.yml
     project_directory: .
   - path: ./addons/signal/compose.yml
@@ -400,59 +402,6 @@ services:
       timeout: 5s
       retries: 6
       start_period: 15s
-
-  # ----------------------------------------------------------------------
-  # mail-mcp — read-only MCP over the host-built mail index (docs/email.md)
-  # Profile: mail
-  # MCP:     http://mail-mcp:8000/mcp   (compose-internal only)
-  # Mounts only the index folder, read-only. Never the Mail store itself.
-  # ----------------------------------------------------------------------
-  mail-mcp:
-    extends:
-      file: ./compose/base.yml
-      service: mcp-sidecar
-    profiles: ["mail"]
-    container_name: ${CONTAINER_PREFIX:-}mail-mcp
-    build:
-      context: ./compose/mail-mcp
-    image: ${IMAGE_PREFIX:-assistant}-mail-mcp:local
-    restart: unless-stopped
-    # Same uid as the host user that owns the 0700 index folder.
-    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    environment:
-      - MAIL_INDEX_PATH=/data/mail/${MAIL_INDEX_FILE:-index.sqlite}
-      - MCP_HOST=0.0.0.0
-      - MCP_PORT=8000
-    volumes:
-      - ${MAIL_INDEX_DIR:-./data/mail}:/data/mail:ro
-    # No host ports — compose-internal only.
-
-  # ----------------------------------------------------------------------
-  # mail-drafts-mcp — queues email drafts for the host helper (docs/email.md)
-  # Profile: mail-drafts
-  # MCP:     http://mail-drafts-mcp:8000/mcp   (compose-internal only)
-  # Mounts only the drafts folder. No mail index, no Mail store, no send.
-  # scripts/mail-drafts.py on the host saves each request to Mail's Drafts.
-  # ----------------------------------------------------------------------
-  mail-drafts-mcp:
-    extends:
-      file: ./compose/base.yml
-      service: mcp-sidecar
-    profiles: ["mail-drafts"]
-    container_name: ${CONTAINER_PREFIX:-}mail-drafts-mcp
-    build:
-      context: ./compose/mail-drafts-mcp
-    image: ${IMAGE_PREFIX:-assistant}-mail-drafts-mcp:local
-    restart: unless-stopped
-    # Same uid as the host user that owns the 0700 drafts folder.
-    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
-    environment:
-      - MAIL_DRAFTS_PATH=/data/mail-drafts
-      - MCP_HOST=0.0.0.0
-      - MCP_PORT=8000
-    volumes:
-      - ${MAIL_DRAFTS_DIR:-./data/mail-drafts}:/data/mail-drafts
-    # No host ports — compose-internal only.
 
   # ----------------------------------------------------------------------
   # email add-on (addons/email/addon.json): IMAP accounts, docs/email.md
