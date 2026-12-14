@@ -18,7 +18,7 @@ buzz_local_dir() {
 
 # buzz_relay_port [URL]: the TCP port in URL (default: BUZZ_RELAY_URL from
 # .env), or 3000 when it names none. Same rule as
-# compose/hermes/06-buzz-localhost-proxy.sh, which runs in the hermes container
+# compose/hermes/s6/buzz-localhost-proxy/run, which runs in the hermes container
 # without this file; change them together.
 buzz_relay_port() {
   local url

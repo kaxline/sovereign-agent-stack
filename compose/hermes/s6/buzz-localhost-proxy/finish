@@ -1,0 +1,9 @@
+#!/bin/sh
+# shellcheck shell=sh
+# Companion to ./run. s6-supervise passes run's exit code as $1 (256 when a
+# signal killed it). run exits 0 only when it skips, since the proxy itself
+# serves until it fails, so 0 becomes 125: s6 leaves the slot down. Any other
+# exit restarts the proxy.
+
+[ "$1" = 0 ] && exit 125
+exit 0

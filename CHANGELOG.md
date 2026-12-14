@@ -92,6 +92,13 @@ the stack under another app.
 
 ### Fixed
 
+- The Buzz localhost proxy in `hermes` is now an s6 service
+  (`buzz-localhost-proxy`) in place of the cont-init script
+  `06-buzz-localhost-proxy`. s6 restarts it when it exits, where before a
+  crash left Buzz loopback calls failing until hermes was recreated, and its
+  output goes to `docker compose logs hermes` instead of
+  `/var/log/buzz-localhost-proxy.log`. It runs as the `hermes` user. It stays
+  down when Buzz is off or `BUZZ_RELAY_URL` is not a loopback URL.
 - The Bitwarden sign-in signer accepts vault items whose URI is an IPv6
   literal such as `https://[::1]:8080`. Its origin check wrote the host
   without brackets, so every such item failed with `origin_mismatch`.

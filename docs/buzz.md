@@ -127,7 +127,7 @@ make buzz-relay-logs     # tail data/hermes/.cache/buzz-relay/relay.log
 make buzz-relay-stop
 ```
 
-Requires [`just`](https://github.com/casey/just) on your PATH. Pid + logs live under `data/hermes/.cache/buzz-relay/` (gitignored). Hermes still talks to `BUZZ_RELAY_URL` from inside Docker. Keep the **same hostname as Desktop** (usually `ws://localhost:3000`) so you stay on the same Buzz community — communities are keyed by host. This stack starts a small localhost→`host.docker.internal` TCP proxy in the hermes container (`06-buzz-localhost-proxy`) so `localhost:3000` inside Docker reaches the host relay.
+Requires [`just`](https://github.com/casey/just) on your PATH. Pid + logs live under `data/hermes/.cache/buzz-relay/` (gitignored). Hermes still talks to `BUZZ_RELAY_URL` from inside Docker. Keep the **same hostname as Desktop** (usually `ws://localhost:3000`) so you stay on the same Buzz community — communities are keyed by host. This stack starts a small localhost→`host.docker.internal` TCP proxy in the hermes container (the s6 service `buzz-localhost-proxy`) so `localhost:3000` inside Docker reaches the host relay. s6 restarts it if it exits; it stays down when Buzz is off or `BUZZ_RELAY_URL` is not a loopback URL.
 
 **Closed membership / Desktop Invites:** Local Dev open relays do not advertise NIP-43, so **Settings → Invites** stays hidden. To enable Invites, configure closed membership + owner pubkey in the Buzz checkout `.env` manually, then restart the relay. Path ③ automation uses `buzz-admin add-member` + channel join instead.
 
@@ -225,7 +225,7 @@ Live `@mention` round-trip requires a real relay + keys (not covered by CI).
 | `buzz: not found` in container | CLI not installed | `make buzz-cli-install` |
 | Wrong arch / exec format error | amd64 binary in arm64 container | `BUZZ_CLI_METHOD=cargo make buzz-cli-install` |
 | WebUI/n8n fighting Buzz | Buzz enabled on browser/api-server | `make ensure-local` forces those off |
-| Local relay not reachable | Host relay down, or container can't reach host loopback | `make buzz-relay-start`; confirm `06-buzz-localhost-proxy` started (`docker compose logs hermes | grep buzz-localhost`); keep `BUZZ_RELAY_URL=ws://localhost:3000` (do not switch to `host.docker.internal` — different community host) |
+| Local relay not reachable | Host relay down, or container can't reach host loopback | `make buzz-relay-start`; confirm the proxy is listening (`docker compose logs hermes | grep buzz-localhost`); keep `BUZZ_RELAY_URL=ws://localhost:3000` (do not switch to `host.docker.internal` — different community host) |
 
 ## Contrast with Signal
 

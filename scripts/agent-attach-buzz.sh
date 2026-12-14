@@ -119,7 +119,7 @@ hermes_buzz() {
   local relay_url="$2"
   shift 2
   # The URL goes in unchanged: a Buzz community is keyed by the URL's host, and
-  # compose/hermes/06-buzz-localhost-proxy.sh makes loopback URLs reach the
+  # compose/hermes/s6/buzz-localhost-proxy makes loopback URLs reach the
   # host's relay from inside the container.
   # Values go through the environment and -e names them, so the key stays
   # out of the host process list.

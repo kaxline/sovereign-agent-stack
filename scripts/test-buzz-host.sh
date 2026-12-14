@@ -170,22 +170,42 @@ done
   [[ "$failed" -eq 0 ]]
 ) || failed=1
 
-# --- 06-buzz-localhost-proxy.sh: loopback is the URL's host ---------------
+# --- s6/buzz-localhost-proxy: loopback is the URL's host --------------------
+# On this host /bootstrap/buzz-localhost-proxy.py is missing, so `run` stops
+# at that check instead of starting the proxy.
 
-proxy_sh="${ROOT}/compose/hermes/06-buzz-localhost-proxy.sh"
+proxy_dir="${ROOT}/compose/hermes/s6/buzz-localhost-proxy"
+proxy_run="${proxy_dir}/run"
 for url in ws://localhost.example.com:3000 wss://relay.example.com/localhost ws://127.0.0.1.example.com; do
-  out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL="$url" bash "$proxy_sh" 2>&1 || true)"
+  out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL="$url" bash "$proxy_run" 2>&1 || true)"
   check "proxy skips ${url}" "$(grep -c 'is not loopback' <<< "$out")" 1
 done
 for url in ws://localhost:3000 ws://LOCALHOST:4100/path ws://127.0.0.1; do
-  out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL="$url" bash "$proxy_sh" 2>&1 || true)"
+  out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL="$url" bash "$proxy_run" 2>&1 || true)"
   check "proxy treats ${url} as loopback" "$(grep -c 'is not loopback' <<< "$out")" 0
+  check "proxy reaches the file check for ${url}" "$(grep -c 'missing /bootstrap/buzz-localhost-proxy.py' <<< "$out")" 1
 done
-# Nothing reads a pidfile back, and nothing supervises the child (AS-0424), so the
-# script keeps none and its comments do not claim s6 runs it.
-check "proxy keeps no pidfile" "$(grep -c '\.pid' "$proxy_sh")" 0
-check "proxy comments claim no s6 supervision" "$(grep -ci 'under s6\|container stdout' "$proxy_sh")" 0
-check "proxy has no upstream probe" "$(grep -c 'create_connection' "$proxy_sh" "${ROOT}/compose/hermes/buzz-localhost-proxy.py" | awk -F: '{ s += $2 } END { print s }')" 1
+out="$(HERMES_BUZZ_ENABLED=1 BUZZ_RELAY_URL=ws://localhost:30x0 bash "$proxy_run" 2>&1 || true)"
+check "proxy skips a non-numeric port" "$(grep -c 'no usable port' <<< "$out")" 1
+
+# s6 runs it (AS-0424): a skip exits 0 and `finish` turns that into 125, so
+# s6-supervise leaves the slot down; any other exit restarts the proxy.
+rc=0; HERMES_BUZZ_ENABLED=0 bash "$proxy_run" >/dev/null 2>&1 || rc=$?
+check "run exits 0 when disabled" "$rc" 0
+rc=0; sh "${proxy_dir}/finish" 0 0 || rc=$?
+check "finish leaves the slot down after a skip" "$rc" 125
+rc=0; sh "${proxy_dir}/finish" 1 0 || rc=$?
+check "finish restarts after a crash" "$rc" 0
+rc=0; sh "${proxy_dir}/finish" 256 15 || rc=$?
+check "finish restarts after a signal" "$rc" 0
+check "proxy is an s6 longrun" "$(cat "${proxy_dir}/type" 2>/dev/null)" longrun
+check "proxy depends on base" "$([[ -f "${proxy_dir}/dependencies.d/base" ]] && echo yes)" yes
+check "proxy is in the user bundle" "$([[ -f "${ROOT}/compose/hermes/s6/user-contents/buzz-localhost-proxy" ]] && echo yes)" yes
+# shellcheck disable=SC2016 # matches the literal "$proxy_py" in run
+check "run execs the proxy, as hermes when root" "$(grep -c 'exec .*python "\$proxy_py"$' "$proxy_run") $(grep -c '^exec s6-setuidgid hermes ' "$proxy_run")" "2 1"
+check "no cont-init copy left" "$([[ -e "${ROOT}/compose/hermes/06-buzz-localhost-proxy.sh" ]] && echo present)" ""
+check "proxy keeps no pidfile or log file" "$(grep -c '\.pid\|/var/log' "$proxy_run")" 0
+check "proxy has no upstream probe" "$(grep -c 'create_connection' "$proxy_run" "${ROOT}/compose/hermes/buzz-localhost-proxy.py" | awk -F: '{ s += $2 } END { print s }')" 1
 
 # --- agent-attach-buzz.sh: failed ACL add or channel join return 1 ---------
 # The caller turns a 1 into the "NOT ready" summary instead of "ready".

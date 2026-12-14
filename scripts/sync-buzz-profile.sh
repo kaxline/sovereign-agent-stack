@@ -170,7 +170,7 @@ if [[ "$enabled" -eq 1 ]]; then
     if [[ -n "$relay" ]]; then
       # Keep loopback hostnames as-is: Buzz communities are keyed by URL host,
       # so ws://host.docker.internal would be a different community than Desktop's
-      # ws://localhost. Reachability is handled by compose/hermes/06-buzz-localhost-proxy.
+      # ws://localhost. Reachability is handled by compose/hermes/s6/buzz-localhost-proxy.
       upsert_env "${profile_dir}/.env" BUZZ_RELAY_URL "$relay"
     fi
     upsert_env "${profile_dir}/.env" BUZZ_CLI_PATH "/opt/data/.local/bin/buzz"

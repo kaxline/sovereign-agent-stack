@@ -1,0 +1,64 @@
+#!/command/with-contenv bash
+# shellcheck shell=bash
+# buzz-localhost-proxy: forwards container 127.0.0.1:PORT to
+# host.docker.internal:PORT, so agent profiles keep BUZZ_RELAY_URL=ws://localhost:3000
+# (a Buzz community is keyed by the URL's host, and Desktop uses localhost)
+# while reaching the relay `just relay` runs on the host. See
+# compose/hermes/buzz-localhost-proxy.py and docs/buzz.md.
+#
+# When Buzz is off, the relay URL is not loopback, or the proxy file is
+# missing, this exits 0 and ./finish exits 125, which leaves the slot down.
+# Otherwise s6 restarts the proxy whenever it exits, and its output reaches
+# docker logs.
+
+log() { echo "[buzz-localhost-proxy] $*"; }
+
+# Flag rule of env_truthy in scripts/lib/env.sh (not mounted here): 1, true,
+# yes or on, any case, ends trimmed.
+enabled="$(printf '%s' "${HERMES_BUZZ_ENABLED:-0}" | tr '[:upper:]' '[:lower:]')"
+enabled="${enabled#"${enabled%%[![:space:]]*}"}"
+enabled="${enabled%"${enabled##*[![:space:]]}"}"
+case "$enabled" in
+  1|true|yes|on) ;;
+  *)
+    log "HERMES_BUZZ_ENABLED off — slot stays down"
+    exit 0
+    ;;
+esac
+
+# Host and port of scheme://[user@]host[:port][/path] (port defaults to 3000).
+# Same rule as buzz_relay_port in scripts/lib/buzz.sh; change them together.
+relay="${BUZZ_RELAY_URL:-}"
+hostport="${relay#*://}"
+hostport="${hostport%%[/?#]*}"
+hostport="${hostport##*@}"
+host="$(printf '%s' "${hostport%%:*}" | tr '[:upper:]' '[:lower:]')"
+port=3000
+if [[ "$hostport" == *:* ]]; then
+  port="${hostport##*:}"
+fi
+case "$host" in
+  localhost|127.0.0.1) ;;
+  *)
+    log "BUZZ_RELAY_URL is not loopback (${relay:-empty}) — slot stays down"
+    exit 0
+    ;;
+esac
+if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+  log "BUZZ_RELAY_URL has no usable port (${relay}) — slot stays down"
+  exit 0
+fi
+
+proxy_py=/bootstrap/buzz-localhost-proxy.py
+if [[ ! -f "$proxy_py" ]]; then
+  log "missing ${proxy_py} — slot stays down"
+  exit 0
+fi
+
+# No upstream probe: the proxy connects per client, so a relay started after
+# hermes is reached without a restart. While it is down, clients fail to
+# connect.
+export BUZZ_LOCAL_PROXY_PORT="$port"
+log "proxy 127.0.0.1:${port} → host.docker.internal:${port}"
+[[ "$(id -u)" = 0 ]] || exec /opt/hermes/.venv/bin/python "$proxy_py"
+exec s6-setuidgid hermes /opt/hermes/.venv/bin/python "$proxy_py"

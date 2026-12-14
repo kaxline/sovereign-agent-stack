@@ -898,9 +898,11 @@ services:
       - ./compose/hermes/scripts/projects_library.py:/bootstrap/projects_library.py:ro
       - ./compose/hermes/patch-projects-library.py:/bootstrap/patch-projects-library.py:ro
       - ./compose/hermes/07-patch-projects-library.sh:/etc/cont-init.d/07-patch-projects-library:ro
-      # Buzz: keep ws://localhost:3000 community host, proxy to host relay.
+      # Buzz: keep ws://localhost:3000 community host, proxy to host relay. An
+      # s6 longrun that stays down unless Buzz is on with a loopback relay URL.
       - ./compose/hermes/buzz-localhost-proxy.py:/bootstrap/buzz-localhost-proxy.py:ro
-      - ./compose/hermes/06-buzz-localhost-proxy.sh:/etc/cont-init.d/06-buzz-localhost-proxy:ro
+      - ./compose/hermes/s6/buzz-localhost-proxy:/etc/s6-overlay/s6-rc.d/buzz-localhost-proxy:ro
+      - ./compose/hermes/s6/user-contents/buzz-localhost-proxy:/etc/s6-overlay/s6-rc.d/user/contents.d/buzz-localhost-proxy:ro
       # Wake parked MCP servers (POST /v1/mcp/servers/{name}/reconnect) and
       # mcp_servers.<name>.parked_retry_interval. See docs/extending.md.
       - ./compose/hermes/mcp_wake.py:/bootstrap/mcp_wake.py:ro
