@@ -419,23 +419,23 @@ def cmd_check_instance(args) -> None:
         print("exists")
 
 
-COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
+STACK_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def _hermes_user() -> set[str]:
-    """The compose services in docker-compose.yml that run as HERMES_UID
-    (compose_text.compose_hermes_user); none when the file is missing."""
+    """The compose services in the compose files that run as HERMES_UID
+    (compose_text.compose_hermes_user); none when docker-compose.yml is missing."""
     try:
-        return compose_text.compose_hermes_user(COMPOSE_FILE.read_text(encoding="utf-8"))
+        return compose_text.compose_hermes_user(compose_text.read_all(STACK_ROOT))
     except OSError:
         return set()
 
 
 def _oneshots() -> set[str]:
-    """The compose services in docker-compose.yml that run to completion
-    (compose_text.compose_oneshots); none when the file is missing."""
+    """The compose services in the compose files that run to completion
+    (compose_text.compose_oneshots); none when docker-compose.yml is missing."""
     try:
-        return compose_text.compose_oneshots(COMPOSE_FILE.read_text(encoding="utf-8"))
+        return compose_text.compose_oneshots(compose_text.read_all(STACK_ROOT))
     except OSError:
         return set()
 

@@ -41,7 +41,7 @@ and the bootstraps read. `GPTR_MCP_URL` and `GPTR_MCP_TIMEOUT` still override th
 
 ## Configuration
 
-1. Copy the GPT Researcher block from `.env.example` into `.env` (or rely on defaults wired in `docker-compose.yml`).
+1. Copy the GPT Researcher block from `.env.example` into `.env` (or rely on defaults wired in `addons/gptr/compose.yml`).
 2. Ensure `LLM_MODEL` and `EMBEDDING_MODEL` match what your model server is serving — GPT Researcher reads them via the `x-gptr` compose anchor.
 3. Set the SearXNG address with `WEB_SEARCH_URL` (default `http://searxng:8080`); point it at the [search gate](searxng.md#search-gate) to pace research queries. Compose passes it to GPT Researcher as `SEARX_URL` and sets `RETRIEVER: searx` in the `x-gptr` anchor, so `SEARX_URL` or `RETRIEVER` in `.env` has no effect.
 4. Start the stack: `make up` (first run builds `gptr-mcp`).

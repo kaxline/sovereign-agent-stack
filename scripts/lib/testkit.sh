@@ -10,6 +10,16 @@
 # is /bin/sh on Debian and Ubuntu, does not. A test may replace this trap.
 trap 'exit 143' TERM
 
+# compose_cat ROOT: the text of every compose file that defines the stack's
+# services, docker-compose.yml then addons/<id>/compose.yml in id order (the
+# list scripts/lib/compose_text.py's compose_files gives).
+compose_cat() {
+  cat "$1/docker-compose.yml"
+  for _compose_f in "$1"/addons/*/compose.yml; do
+    if [ -f "$_compose_f" ]; then printf '\n'; cat "$_compose_f"; fi
+  done
+}
+
 # fail MESSAGE: report and exit 1.
 fail() {
   printf 'FAIL %s\n' "$1" >&2

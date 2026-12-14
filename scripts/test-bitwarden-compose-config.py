@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import compose_config  # noqa: E402
+import compose_text  # noqa: E402
 import hermes_image  # noqa: E402
 from testkit import Checks  # noqa: E402
 # The end-to-end tests start these images themselves, so compose is checked against their pins.
@@ -539,7 +540,7 @@ def check_local(cfg: dict) -> None:
 
     if tls.get("image") != NGINX_IMAGE:
         checks.fail(f"vaultwarden-tls image is {tls.get('image')!r}, want {NGINX_IMAGE!r}")
-    if f"image: ${{VAULTWARDEN_TLS_IMAGE:-{NGINX_IMAGE}}}" not in (ROOT / "docker-compose.yml").read_text():
+    if f"image: ${{VAULTWARDEN_TLS_IMAGE:-{NGINX_IMAGE}}}" not in compose_text.read_all(ROOT):
         checks.fail(f"vaultwarden-tls image must be ${{VAULTWARDEN_TLS_IMAGE:-{NGINX_IMAGE}}}")
     want_port = [{"mode": "ingress", "host_ip": "127.0.0.1", "target": 443, "published": "8222", "protocol": "tcp"}]
     if (tls.get("ports") or []) != want_port:

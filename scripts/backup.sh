@@ -17,7 +17,7 @@
 #   data-root   ASSISTANT_DATA_ROOT, when it is not ./data, without backups/
 #               and coding-roots/
 #   dir-KEY     a directory outside all of the above that a bind mount takes
-#               from .env: each ${KEY:-default} source in docker-compose.yml
+#               from .env: each ${KEY:-default} source in the compose files
 #               and compose/ (VIKUNJA_FILES_DIR, MAIL_DRAFTS_DIR, DB_DATA_DIR,
 #               ...), plus any *DATA_DIR in .env. Left out: the mail and
 #               Messages indexes, the uv cache and OpenCode's workspace
@@ -148,12 +148,14 @@ running_services() {
 }
 
 # dir_keys: KEY<TAB>DEFAULT for each .env key that names a host directory: every
-# ${KEY:-DEFAULT} that starts a bind mount's source in docker-compose.yml or
-# compose/, so a mount added later is found, plus any *DATA_DIR set in .env.
-# SKIP_DIR_KEYS are left out. Sorted, one line per key.
+# ${KEY:-DEFAULT} that starts a bind mount's source in the compose files
+# (compose_files) or compose/, so a mount added later is found, plus any
+# *DATA_DIR set in .env. SKIP_DIR_KEYS are left out. Sorted, one line per key.
 dir_keys() {
-  local files=()
-  [[ -f docker-compose.yml ]] && files+=(docker-compose.yml)
+  local files=() f
+  if [[ -f docker-compose.yml ]]; then
+    while IFS= read -r f; do files+=("$f"); done < <(compose_files "$PWD")
+  fi
   if [[ -d compose ]]; then
     while IFS= read -r f; do files+=("$f"); done < <(find compose -name '*.yml' -o -name '*.yaml' | LC_ALL=C sort)
   fi

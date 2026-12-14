@@ -14,6 +14,8 @@ source "${ROOT}/scripts/lib/secret.sh"
 source "${ROOT}/scripts/lib/python.sh"
 # shellcheck source=lib/local-files.sh
 source "${ROOT}/scripts/lib/local-files.sh"
+# shellcheck source=lib/engine.sh
+source "${ROOT}/scripts/lib/engine.sh"
 
 WORKSPACE=""
 WEBUI_TITLE=""
@@ -375,7 +377,14 @@ setup_ollama_profile() {
 # --- Preflight ---
 require_cmd docker
 require_cmd ssh-keygen
-docker compose version >/dev/null 2>&1 || die "docker compose is not available"
+compose_rc=0
+compose_v="$(compose_floor)" || compose_rc=$?
+case $compose_rc in
+  0) ;;
+  1) die "docker compose ${compose_v} is older than v${COMPOSE_MIN}; the stack's include: needs v${COMPOSE_MIN} or later" ;;
+  2) log "WARNING: docker compose ${compose_v} is older than v${COMPOSE_TESTED}, the oldest version the stack was tested on" ;;
+  *) die "docker compose is not available" ;;
+esac
 
 if ! docker info >/dev/null 2>&1; then
   die "Docker daemon is not running"

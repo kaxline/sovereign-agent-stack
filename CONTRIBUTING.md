@@ -19,7 +19,9 @@ See [README.md](README.md) and [docs/](docs/README.md).
 
 | Path | Purpose |
 |---|---|
-| `docker-compose.yml` | Stack definition (profile-gated services) |
+| `docker-compose.yml` | Stack definition: core services, Hermes, and the include list for add-ons |
+| `addons/<id>/` | An add-on's manifest and, if it runs containers, its `compose.yml` |
+| `compose/base.yml` | Service policy (`hardened`, `mcp-sidecar`) that services take with `extends` |
 | `.env.example` | Documented env template + image pins |
 | `scripts/setup.sh` | First-run setup |
 | `scripts/doctor.sh` | Preflight checks |
@@ -48,6 +50,7 @@ If you rotate `LIGHTRAG_API_KEY` or `NEO4J_PASSWORD` after n8n has been initiali
 - A new `scripts/test-*` or `imessage/tests/test-*` file gets a line in `scripts/tests.manifest`, tagged with what it needs: `docker`, `image` (it uses the Hermes image gate), `macos`, and `ci` to run in CI. The runner refuses to run while the manifest and the files disagree. A test exits 0 to pass, 77 to skip with a line starting `SKIP`, and anything else to fail. Tests run at the same time, so a test keeps its files in a temp directory and gives containers, networks and image tags a per-run name. A stopped test gets SIGTERM, then SIGKILL 30 seconds later, so it cleans up on SIGTERM: a shell test in its EXIT trap, a Python test in `finally` blocks, which run because importing `scripts/lib/testkit.py` turns SIGTERM into `SystemExit`.
 - CI runs `docker compose config` across profile combos, the tests tagged `ci` (host parts only; `.github/workflows/hermes-image.yml` runs the Hermes image parts), and shellcheck and hadolint through `scripts/lint.sh` (`make lint` runs the same pinned versions locally).
 - Add-on code the Hermes bootstraps run lives in `scripts/lib/addonspec/`, mounted read-only at `/bootstrap/addonspec` beside `scripts/lib/addon_manifest.py`, which is its command line and import surface (`__all__`). It uses the standard library only, since it runs on the Hermes image's python3, and imports no module from `scripts/lib` at module level. Add-on code only the host runs (`addon_cli.py`, `addon_store.py`, `addon_view.py`, `compose_text.py`) stays flat in `scripts/lib`, and `addon_manifest.py` doesn't re-export it, so the bootstraps never need it. `scripts/test-addon-golden.py` holds the plans' output fixed: a change to it is a change to the format the bootstraps read.
+- An add-on's services, the networks only they join, and their volumes and secrets go in `addons/<id>/compose.yml`, included from `docker-compose.yml` with `project_directory: .`. Its bootstrap env pass-through and store mounts, the networks `hermes` joins and `hermes`' `depends_on` stay in `docker-compose.yml`. A service is defined in one file only. See [addons/README.md](addons/README.md#compose-files). The stack needs Docker Compose v2.20 or later and was tested on v2.38.2 and later.
 - New tests use the shared helpers. Shell tests source `scripts/lib/testkit.sh` for `fail`, and for `load_fns` and `fn_source` to call or copy functions from `compose/hermes/bootstrap-api-profile.sh`. Python tests import `fail` and `expect` from `scripts/lib/testkit.py` to stop at the first failure, or `Checks` to report every failure before exiting. Code that runs inside the Hermes image can't import them and keeps its own. Compose wiring tests render through `scripts/lib/compose_config.py`.
 
 ## Third-party code

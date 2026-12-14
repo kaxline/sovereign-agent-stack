@@ -235,7 +235,8 @@ pinned tools and `TODOS_KEY` from each profile. It keeps them while no
 `mcp__todos__*` tools need the new names (`todos-main`, `mcp__todos_main__*`).
 
 A downstream compose override for the bootstrap services or `vikunja-proxy`
-needs three additions that `docker-compose.yml` now carries:
+needs three additions that the compose files now carry (the bootstrap
+services in `docker-compose.yml`, `vikunja-proxy` in `addons/vikunja/compose.yml`):
 
 - the bootstrap services mount `${ASSISTANT_DATA_ROOT}/addons/vikunja`
   read-only at `/bootstrap/addon-data/vikunja`;

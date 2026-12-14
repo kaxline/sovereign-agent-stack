@@ -1,7 +1,7 @@
 # Extending the stack downstream
 
 How another app can run this stack under its own names, ports and data paths,
-and which parts of `docker-compose.yml` it can rely on across upgrades.
+and which parts of the compose files it can rely on across upgrades.
 
 Pin a release tag, not a branch. [CHANGELOG.md](../CHANGELOG.md) lists each
 release's new services, required `.env` keys and new host requirements.
@@ -17,6 +17,10 @@ bash, the tools macOS and Linux ship in `/bin` and `/usr/bin` (`grep`, `sed`,
 no `python3`, `node` or `make` on the host: their Python runs in the pinned
 Hermes image, which is pulled anyway, so the first such step may spend a few
 minutes pulling. Run the scripts with `bash` directly, as the `make` targets do.
+
+The stack needs Docker Compose v2.20 or later, for `include:` and
+`depends_on: required:`. It was tested on v2.38.2 and later. `make doctor`
+and `scripts/setup.sh` fail below v2.20 and warn below v2.38.2.
 
 Each container runs as the calling user, with the repo mounted at its own host
 path. `STACK_PYTHON=host` runs the host's `python3` instead, for development
@@ -64,6 +68,21 @@ keeps existing values, generates any secret that is missing or still a
 placeholder, and leaves `data/` in place. It does not copy other new keys from
 `.env.example` into an existing `.env`. The changelog lists any new key a
 release requires.
+
+## Compose files
+
+`docker-compose.yml` holds the core services, Hermes and its bootstraps,
+`client-gateway`, `web-browser` and the networks `hermes` joins. Each
+built-in add-on's services, the networks only they join, and their volumes
+and secrets are in `addons/<id>/compose.yml`, which `docker-compose.yml`
+includes with `project_directory: .`, so `-f docker-compose.yml` loads the
+whole stack and relative paths resolve against the repo root. An overlay
+file merges onto a service in any of them. Don't define a service of the
+stack again in a file you include: Compose before v5 refuses a service
+defined in both an included file and the main file. Code that reads the
+compose text to find a service, volume or image pin must read every file
+in the include list. The rule for adding an add-on's services is in
+[addons/README.md](../addons/README.md#compose-files).
 
 ## Add or change mounts
 
@@ -908,7 +927,7 @@ a changelog entry.
 | `run <short-id> <command> [--instance <slug>]` | Runs a manifest `commands` entry in its service with `docker compose run --rm --no-deps -T`, after building the service as described below the table |
 
 Every service built from this repo (one with a `build` section in
-`docker-compose.yml`) is built with `docker compose build --quiet` before
+the compose files) is built with `docker compose build --quiet` before
 `addon.sh` runs it, so a checkout never runs an image older than its source:
 in step `start` of `enable` before the one-shots and the services start,
 before a hook that runs in a compose service, and before `run`. An unchanged

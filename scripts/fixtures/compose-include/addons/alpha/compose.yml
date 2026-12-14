@@ -1,0 +1,48 @@
+services:
+  # included -> main (core, hubnet); extends from compose/base.yml; paths
+  # relative to project_directory; image tag from --env-file.
+  alpha:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
+    image: busybox:${ALPHA_TAG:-unset}
+    build:
+      context: ./build/alpha
+    depends_on:
+      core:
+        condition: service_started
+    security_opt:
+      - seccomp=./compose/seccomp.json
+    environment:
+      ALPHA: "1"
+    volumes:
+      - ./data/alpha:/data
+      - alpha-data:/state
+    secrets: [alpha-token]
+    networks: [hubnet, alpha-internal, alpha-facing]
+
+  alpha-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
+    image: busybox:latest
+    healthcheck:
+      interval: 30s
+
+  probe:
+    extends:
+      file: ./compose/base.yml
+      service: depends-probe
+    image: busybox:latest
+
+networks:
+  alpha-internal:
+    internal: true
+  alpha-facing:
+
+volumes:
+  alpha-data:
+
+secrets:
+  alpha-token:
+    file: ./secrets/alpha-token

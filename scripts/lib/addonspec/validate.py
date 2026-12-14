@@ -37,7 +37,7 @@ store for the bootstrap to register. `services.<name>.mounts` and
 `commands` are checked as validate() describes them. mcp.auth was removed in
 0.3.21; mcp.instances.auth replaces it. `data.volumes` lists the
 compose volume names `scripts/addon.sh disable --purge` removes;
-scripts/test-addon-manifests.py checks they exist in docker-compose.yml.
+scripts/test-addon-manifests.py checks they exist in the compose files.
 `data.schemas` lists the shared-Postgres schemas it drops, with their
 svc_<schema> roles (needs uses postgres; no two add-ons may share one).
 `web` ({service, path}) is the page a person opens: addon.sh list resolves
@@ -91,8 +91,8 @@ def validate(manifest, repo=_AUTO) -> list[str]:
     """Return every problem with built-in add-on `manifest`.
 
     `repo` is the repo root, for the checks that read it: a hook script must
-    exist, and a data path must be a bind-mount source in docker-compose.yml,
-    or the parent of one on whole path segments (`./data/twenty` for
+    exist, and a data path must be a bind-mount source in the compose files
+    (compose_text.compose_files), or the parent of one on whole path segments (`./data/twenty` for
     `${V:-./data/twenty}/storage`). By default it is the root this file sits
     in; with None, or where that root has no docker-compose.yml, those two
     checks are skipped."""
@@ -185,7 +185,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
             if not (isinstance(svc.get("compose"), str) and svc["compose"]):
                 err(f"services.{name}.compose must name the compose service")
             if "image" in svc:
-                err(f"services.{name}: a built-in add-on keeps its image in docker-compose.yml")
+                err(f"services.{name}: a built-in add-on keeps its image in its compose file, not the manifest")
             for key, why in REMOVED_SERVICE_FIELDS.items():
                 if key in svc:
                     err(f"services.{name}: {why}")
@@ -718,10 +718,9 @@ def _validate_data(data, repo) -> list[str]:
             paths = []
         bound = None
         if repo is not None:
-            from compose_text import bind_sources  # host only: never in the bootstraps
-            compose = Path(repo) / "docker-compose.yml"
-            if compose.is_file():
-                bound = bind_sources(compose.read_text(encoding="utf-8"))
+            import compose_text  # host only: never in the bootstraps
+            if (Path(repo) / "docker-compose.yml").is_file():
+                bound = compose_text.bind_sources(compose_text.read_all(repo))
             else:
                 err("data.paths: the repo has no docker-compose.yml to check against")
         for i, p in enumerate(paths):
@@ -742,7 +741,7 @@ def _validate_data(data, repo) -> list[str]:
                 forms = [default] + ([f"${{{env}:-{default}}}"] if env is not None else [])
                 if not any(b == f or b.startswith(f + "/") for b in bound for f in forms):
                     err(f"{at}.default {default!r} is not a bind mount source, or the parent of one, "
-                        "in docker-compose.yml")
+                        "in the compose files")
     return errors
 
 

@@ -1,0 +1,18 @@
+# Never included: services here exist only to be extended.
+services:
+  hardened:
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+
+  mcp-sidecar:
+    healthcheck:
+      test: ["CMD-SHELL", "true"]
+      interval: 15s
+      timeout: 5s
+
+  depends-probe:
+    depends_on:
+      core:
+        condition: service_started

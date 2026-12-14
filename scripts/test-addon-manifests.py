@@ -65,7 +65,7 @@ refused("missing permissions", variant(permissions=None), "'permissions'")
 refused("bad id", variant(id="gptr"), "reverse-domain")
 refused("built-in without builtin block", variant(builtin=None), "builtin block")
 refused("an image in a built-in manifest", variant(services__server__image="x@sha256:" + "a" * 64),
-        "keeps its image in docker-compose.yml")
+        "keeps its image in its compose file")
 refused("pin outside tools", variant(mcp__pin=["nope"]), "mcp.pin")
 refused("writeTools outside tools", variant(mcp__writeTools=["nope"]), "mcp.writeTools")
 refused("core name collision", variant(mcp__name="searxng"), "collides")
@@ -1363,7 +1363,14 @@ check("a reader's command may run in a non-MCP service", am.validate(reader_cmd)
       str(am.validate(reader_cmd)))
 
 # --- Built-in manifests against the repo ------------------------------------
-compose = (ROOT / "docker-compose.yml").read_text()
+compose = compose_text.read_all(ROOT)
+# compose_files globs addons/*/compose.yml; docker-compose.yml must include
+# exactly those, so a file the glob finds is one Compose loads.
+included = re.findall(r"^  - path: \./(addons/[^/\s]+/compose\.yml)$",
+                      (ROOT / "docker-compose.yml").read_text(), re.M)
+globbed = [str(f.relative_to(ROOT)) for f in compose_text.compose_files(ROOT)[1:]]
+check("docker-compose.yml includes every addons/<id>/compose.yml, in id order", included == globbed,
+      f"include: {included}, files: {globbed}")
 sync = ROOT / "scripts" / "sync-profiles.sh"
 table = subprocess.run(["bash", str(sync), "--table"], capture_output=True, text=True, cwd=ROOT)
 check("sync-profiles.sh --table runs", table.returncode == 0, table.stderr.strip())
@@ -1554,7 +1561,7 @@ check("the addons-cli fixture is valid against its compose file", fixture_errors
       str(fixture_errors))
 check("the fixture's compose file makes fixture-seed a one-shot",
       "fixture-seed" in compose_text.compose_oneshots((FIXTURE_DIR / "docker-compose.yml").read_text()))
-HERMES_USERS = compose_text.compose_hermes_user((ROOT / "docker-compose.yml").read_text())
+HERMES_USERS = compose_text.compose_hermes_user(compose)
 check("compose_hermes_user finds the services that run as HERMES_UID",
       {"bitwarden-broker", "mail-mcp", "mail-drafts-mcp", "email-indexer"} <= HERMES_USERS
       and "signal-cli" not in HERMES_USERS and "hermes" not in HERMES_USERS, str(sorted(HERMES_USERS)))
@@ -1562,8 +1569,8 @@ check("compose_hermes_user reads only services' own user lines",
       compose_text.compose_hermes_user("services:\n  a:\n    user: \"${HERMES_UID:-1000}:1\"\n  b:\n    user: \"1000\"\n"
                              "  c:\n    environment:\n      user: HERMES_UID\nx-other:\n  d:\n"
                              "    user: \"${HERMES_UID}\"\n") == {"a"})
-check("compose_oneshots finds n8n-import in docker-compose.yml",
-      "n8n-import" in compose_text.compose_oneshots((ROOT / "docker-compose.yml").read_text()))
+check("compose_oneshots finds n8n-import in the compose files",
+      "n8n-import" in compose_text.compose_oneshots(compose))
 check("compose_oneshots reads only completed-successfully conditions",
       compose_text.compose_oneshots("services:\n  a:\n    depends_on:\n      b:\n        condition: service_healthy\n"
                           "      c:\n        condition: service_completed_successfully\n"
@@ -1616,21 +1623,21 @@ def mount_problems(sid: str, manifest: dict, compose_text: str) -> list[str]:
 
 
 def compose_volumes(compose_text: str) -> set[str]:
-    """Names under the top-level volumes: key of a compose file."""
-    m = re.search(r"^volumes:\n(.*?)(?=^\S|\Z)", compose_text, re.M | re.S)
-    return set(re.findall(r"^  ([A-Za-z0-9][A-Za-z0-9_.-]*):", m.group(1), re.M)) if m else set()
+    """Names under the top-level volumes: keys of compose files' joined text."""
+    return {name for m in re.finditer(r"^volumes:\n(.*?)(?=^\S|\Z)", compose_text, re.M | re.S)
+            for name in re.findall(r"^  ([A-Za-z0-9][A-Za-z0-9_.-]*):", m.group(1), re.M)}
 
 
 def volume_problems(manifest: dict, compose_text: str) -> list[str]:
     declared = compose_volumes(compose_text)
-    return [f"volume {v} is not in docker-compose.yml's volumes"
+    return [f"volume {v} is not in the compose files' volumes"
             for v in am.data_volumes(manifest) if v not in declared]
 
 
 def volume_owner_problems(manifest: dict, compose_text: str) -> list[str]:
     """Compose services outside the add-on that mount one of its data volumes."""
     own = {svc["compose"] for svc in manifest.get("services", {}).values()}
-    top = re.split(r"^volumes:\n", compose_text, maxsplit=1, flags=re.M)[0]
+    top = "".join(re.split(r"^volumes:\n.*?(?=^\S|\Z)", compose_text, flags=re.M | re.S))
     problems = []
     for m in re.finditer(r"^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", top, re.M | re.S):
         if m.group(1) in own:
@@ -1707,14 +1714,14 @@ for path, manifest, parse_error in am.load_dir(ROOT / "addons"):
         check(f"{sid}: {svc['compose']} is in the {want_profile} profile", want_profile in listed, str(listed))
     check(f"{sid}: compose mounts match services.*.mounts", not mount_problems(sid, manifest, compose),
           "; ".join(mount_problems(sid, manifest, compose)))
-    check(f"{sid}: services.*.volumes are declared in docker-compose.yml",
+    check(f"{sid}: services.*.volumes are declared in the compose files",
           not volume_problems(manifest, compose), "; ".join(volume_problems(manifest, compose)))
     check(f"{sid}: data volumes are mounted only by its own compose services",
           not volume_owner_problems(manifest, compose), "; ".join(volume_owner_problems(manifest, compose)))
     for g in manifest.get("gates", []):
         check(f"{sid}: sync-profiles maps gate {g['flag']} to {g['profile']}",
               [g["flag"], g["profile"], "1" if g["seed"] else "0"] in rows, table.stdout)
-        check(f"{sid}: gate profile {g['profile']} exists in docker-compose.yml",
+        check(f"{sid}: gate profile {g['profile']} exists in the compose files",
               bool(re.search(rf'^    profiles: \[(?:.*[ ,"])?"?{re.escape(g["profile"])}"?[,\]]', compose, re.M)))
     # hermes-browser-bootstrap extends hermes-api-bootstrap (checked below), so
     # one line in the api service reaches both bootstraps.

@@ -1,0 +1,38 @@
+# The messages add-on's services. docker-compose.yml includes this file with
+# project_directory: ., so relative paths resolve against the repo root.
+
+services:
+  # ----------------------------------------------------------------------
+  # messages-mcp — read-only MCP over the host-built Messages index, plus the
+  # forwarder for the host watcher's new-message events (docs/messages.md)
+  # Profile: messages
+  # MCP:     http://messages-mcp:8000/mcp   (compose-internal only)
+  # Mounts the index folder read-only and the events folder (the watcher's
+  # outbox; the forwarder deletes delivered events and keeps the triage
+  # cursor there). Never the Messages folder itself. Forwards events to the
+  # default profile's webhook route inside the compose network.
+  # ----------------------------------------------------------------------
+  messages-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
+    profiles: ["messages"]
+    container_name: ${CONTAINER_PREFIX:-}messages-mcp
+    build:
+      context: ./imessage
+      dockerfile: mcp/Dockerfile
+    image: ${IMAGE_PREFIX:-assistant}-messages-mcp:local
+    restart: unless-stopped
+    # Same uid as the host user that owns the 0700 index and events folders.
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    environment:
+      - MESSAGES_INDEX_PATH=/data/messages/${MESSAGES_INDEX_FILE:-index.sqlite}
+      - MESSAGES_EVENTS_DIR=/data/messages-events
+      - MESSAGES_WEBHOOK_URL=http://hermes:${MESSAGES_WEBHOOK_PORT:-8646}/webhooks/messages
+      - MESSAGES_WEBHOOK_SECRET=${MESSAGES_WEBHOOK_SECRET:-}
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8000
+    volumes:
+      - ${MESSAGES_INDEX_DIR:-./data/messages}:/data/messages:ro
+      - ${MESSAGES_EVENTS_DIR:-./data/messages-events}:/data/messages-events
+    # No host ports — compose-internal only.

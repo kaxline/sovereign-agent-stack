@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from compose_text import read_all  # noqa: E402
 from testkit import Checks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,9 +26,9 @@ m = re.search(r'ALTER ROLE :"role" WITH [^;]*CONNECTION LIMIT (\d+)', provision)
 c.expect(m, "provision.sh sets a CONNECTION LIMIT on the service roles")
 limit = int(m.group(1)) if m else 0
 
-compose = (ROOT / "docker-compose.yml").read_text()
+compose = read_all(ROOT)
 block = re.search(r"^  vikunja:\n(.*?)(?=^  \S)", compose, re.M | re.S)
-c.expect(block, "docker-compose.yml has a vikunja service")
+c.expect(block, "the compose files have a vikunja service")
 env = dict(re.findall(r"^\s+- (VIKUNJA_DATABASE_MAX\w+)=(\d+)$", block.group(1) if block else "", re.M))
 max_open = int(env.get("VIKUNJA_DATABASE_MAXOPENCONNECTIONS", 0))
 max_idle = int(env.get("VIKUNJA_DATABASE_MAXIDLECONNECTIONS", 0))

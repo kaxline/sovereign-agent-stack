@@ -1,8 +1,9 @@
 # Built-in add-ons
 
-Each directory holds the `addon.json` manifest of one optional service whose
-containers are already in `docker-compose.yml`. The directory is named after
-the last segment of the manifest's `id`. The format is experimental while the
+Each directory holds the `addon.json` manifest of one optional service and,
+when the add-on runs containers of its own, the `compose.yml` that defines
+them (see [Compose files](#compose-files)). The directory is named after the
+last segment of the manifest's `id`. The format is experimental while the
 stack is in 0.3.x, and field names can change between patch releases, with a
 changelog entry. The add-ons so far are GPT Researcher (`gptr/`), Actual
 Budget (`actual/`), Bitwarden (`bitwarden/`), Twenty CRM (`twenty/`),
@@ -221,7 +222,7 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
 - `data`: `{"paths": [{"env", "default"}], "volumes": [<compose volume>],
   "schemas": [<schema>]}`. `addon.sh remove --delete-data` deletes them. A
   path's `default` is `./data/...` and must be a bind-mount source in
-  `docker-compose.yml`, or its parent. A schema is one in the shared Postgres,
+  `docker-compose.yml` or an add-on's `compose.yml`, or its parent. A schema is one in the shared Postgres,
   dropped with its `svc_<schema>` role by `scripts/db.sh service-remove`; it
   needs `uses: ["postgres"]`, and no two add-ons may declare the same one.
 - `web`: `{"service", "path"}`, the page a person opens. `service` is a key
@@ -258,7 +259,7 @@ python3 scripts/test-addon-manifests.py
 It validates every manifest, including the personal-data rules (an add-on
 that reads mail or messages may not run in cron or register on `api-server`,
 and may send only as a `gateway` add-on with no `mcp` entry), and checks each
-one against `docker-compose.yml` and `sync-profiles.sh`.
+one against the compose files and `sync-profiles.sh`.
 `sh scripts/test-addon-gateway.sh` runs `addon.sh enable` and `disable` on
 Signal and Buzz with stub docker and synthetic values.
 
@@ -281,3 +282,22 @@ credentials (see
 `addon_manifest.py` can't be loaded, the list written on the last run is
 kept. `sh scripts/test-addon-cron-fence.sh` runs the fence in the Hermes
 image.
+
+## Compose files
+
+An add-on's services, the networks only they join, and their volumes and
+secrets go in `addons/<id>/compose.yml`. `docker-compose.yml` includes it
+with `project_directory: .`, so relative paths in it resolve against the repo
+root. Write the include entry as `  - path: ./addons/<id>/compose.yml` in id
+order; `test-addon-manifests.py` checks the list against the folders, and
+`compose_files` in `scripts/lib/compose_text.py` reads the same set.
+
+What Hermes needs of an add-on stays in `docker-compose.yml`: the
+bootstraps' env pass-through and store mounts, the networks `hermes` joins,
+and `hermes`' `depends_on`. Compose before v5 refuses a service defined both
+in an included file and in `docker-compose.yml`, so each service lives in one
+file; change another file's service from an override file (`-f`). YAML
+anchors don't reach across files, so shared policy comes from
+`compose/base.yml` with `extends: {file: ./compose/base.yml, service:
+hardened}` (or `mcp-sidecar`). `sql/` has no compose file: its sidecars use
+the core Postgres in `docker-compose.yml`. Buzz runs no containers.

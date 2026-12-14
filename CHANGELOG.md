@@ -18,6 +18,24 @@ the stack under another app.
   it is now skipped as an invalid manifest. `addon_store.SETTING_NAME_RE` no
   longer accepts a name ending in a newline. No add-on in this repository is
   affected.
+- Each built-in add-on's services, internal networks, volumes and secrets
+  moved out of `docker-compose.yml` into `addons/<id>/compose.yml`, which
+  `docker-compose.yml` includes with `project_directory: .`. Service,
+  container, volume and network names, profiles, container paths and
+  bind-mount sources are unchanged, and `docker compose -f docker-compose.yml`
+  still loads the whole stack. The Hermes bootstraps, `hermes`, `hermes-webui`,
+  `client-gateway`, `web-browser`, the core services and the networks `hermes`
+  joins stay in `docker-compose.yml`. `x-hardened` and `x-mcp-health` are gone;
+  services take that policy from `compose/base.yml` with `extends`. Anything
+  that reads `docker-compose.yml` as text to find an add-on's service, volume
+  or image pin must read the add-on's `compose.yml` too; the stack's own
+  readers use `compose_files` in `scripts/lib/compose_text.py`. The
+  `bitwarden_signin` volume and `bitwarden-signin`'s `security_opt` are now in
+  `addons/bitwarden/compose.yml`. An override file (`-f`) still merges onto a
+  moved service.
+- The stack needs Docker Compose v2.20 or later (`include:` and
+  `depends_on: required:`). `make doctor` and `setup.sh` fail below v2.20 and
+  warn below v2.38.2, the oldest version the include layout was tested on.
 
 - `scripts/lib/addon_manifest.py` now imports the `scripts/lib/addonspec`
   package from its own directory, and both Hermes bootstraps mount it at

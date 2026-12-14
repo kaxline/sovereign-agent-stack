@@ -11,7 +11,7 @@ The commit was found by diffing against upstream history, not recorded at the ti
 `6388477` once formatting and docstrings are ignored; the `/health` route and the curl
 healthcheck place the copy at `6291855` or later, and no later commit touches those files.
 
-docker-compose.yml builds this directory as the `gptr-mcp` service (profiles `research` and
+addons/gptr/compose.yml builds this directory as the `gptr-mcp` service (profiles `research` and
 `automation`) and serves MCP over SSE at `http://gptr-mcp:8000/sse` for Hermes and over
 streamable HTTP at `http://gptr-mcp:8000/mcp` for OpenCode. `addons/gptr/addon.json`
 registers its five tools with Hermes.

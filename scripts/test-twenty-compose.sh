@@ -8,7 +8,9 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/testkit.sh
 . "${ROOT}/scripts/lib/testkit.sh"
-compose="${ROOT}/docker-compose.yml"
+compose="$(mktemp)"
+trap 'rm -f "$compose"' EXIT
+compose_cat "$ROOT" > "$compose"
 
 # One service's block, from its name to the next top-level service.
 block() {

@@ -15,6 +15,7 @@ jobs:
       - name: Validate compose configs
         run: |
           set -e
+          docker compose version
           for profiles in \
             "core" \
             "core,rag" \

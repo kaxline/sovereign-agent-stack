@@ -29,10 +29,23 @@ declare -F env_get_file > /dev/null || source "$(dirname "${BASH_SOURCE[0]}")/en
 # This checkout, whatever ROOT a caller points at (tests use a temp ROOT).
 STACK_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# The default tag of a compose image variable, read from docker-compose.yml so
+# compose_files [DIR]: docker-compose.yml under DIR (default this checkout),
+# then each addons/<id>/compose.yml it includes, one path per line. The shell
+# twin of compose_text.compose_files.
+compose_files() {
+  local dir="${1:-$STACK_REPO}" f
+  printf '%s\n' "${dir}/docker-compose.yml"
+  for f in "${dir}"/addons/*/compose.yml; do
+    if [[ -f "$f" ]]; then printf '%s\n' "$f"; fi
+  done
+}
+
+# The default tag of a compose image variable, read from the compose files so
 # it has one source: compose_image_default HERMES_AGENT_IMAGE_TAG
 compose_image_default() {
-  sed -n "s/.*\${$1:-\([^}]*\)}.*/\1/p" "${STACK_REPO}/docker-compose.yml" | head -1
+  local files=() f
+  while IFS= read -r f; do files+=("$f"); done < <(compose_files)
+  sed -n "s/.*\${$1:-\([^}]*\)}.*/\1/p" "${files[@]}" | head -1
 }
 
 # The pinned Hermes image: HERMES_AGENT_IMAGE_TAG from the environment or .env,

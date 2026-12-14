@@ -6,7 +6,7 @@
 | Commit | `0c73b0d727a1d32bb924ab323985fffc9f0944fb` (`version` 1.15.1 in `package.json`) |
 | License | MIT, copyright 2025 Stefan Stefanov (`LICENSE`) |
 
-docker-compose.yml builds this directory as `${IMAGE_PREFIX:-assistant}-actual-mcp:local` and runs it
+addons/actual/compose.yml builds this directory as `${IMAGE_PREFIX:-assistant}-actual-mcp:local` and runs it
 twice: `actual-mcp-rw` with `--sse --enable-write` and `actual-mcp-ro` with `--sse`.
 
 ## Local changes
