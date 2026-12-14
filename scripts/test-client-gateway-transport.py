@@ -31,6 +31,15 @@ async def socket_checks(c: Checks) -> None:
             c.expect("CLIENT_API_TOKEN" in str(exc), f"{why} token error names the variable: {exc}")
     s = load_settings({"CLIENT_API_TOKEN": kit.TOKEN, "CLIENT_API_ALLOWED_ORIGINS": "https://a.example/, ,"})
     c.expect(s.allowed_origins == frozenset({"https://a.example"}), f"origins parsed: {s.allowed_origins}")
+    # A bad port is a settings error (one line, exit 2), not a traceback.
+    for port in ("86S0", "", "0", "70000"):
+        try:
+            load_settings({"CLIENT_API_TOKEN": kit.TOKEN, "CLIENT_GATEWAY_LISTEN_PORT": port})
+            c.fail(f"load_settings accepted port {port!r}")
+        except SettingsError as exc:
+            c.expect("CLIENT_GATEWAY_LISTEN_PORT" in str(exc), f"port {port!r} error names the variable: {exc}")
+    c.expect(load_settings({"CLIENT_API_TOKEN": kit.TOKEN, "CLIENT_GATEWAY_LISTEN_PORT": "9000"}).port == 9000,
+             "a valid port is read")
 
     async with kit.serve(FakeBackend(), allowed_origins=frozenset({"https://ok.example"})) as url:
         st = kit.upgrade_status

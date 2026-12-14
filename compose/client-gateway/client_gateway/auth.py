@@ -39,11 +39,18 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     origins = frozenset(
         o.strip().rstrip("/") for o in env.get("CLIENT_API_ALLOWED_ORIGINS", "").split(",") if o.strip()
     )
+    port_text = env.get("CLIENT_GATEWAY_LISTEN_PORT", "8650")
+    try:
+        port = int(port_text)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise SettingsError(f"CLIENT_GATEWAY_LISTEN_PORT is {port_text!r}; it needs a port number from 1 to 65535")
     return Settings(
         token=token,
         allowed_origins=origins,
         host=env.get("CLIENT_GATEWAY_HOST", "0.0.0.0"),
-        port=int(env.get("CLIENT_GATEWAY_LISTEN_PORT", "8650")),
+        port=port,
         hermes_url=env.get("CLIENT_GATEWAY_HERMES_URL", "http://hermes:9119").rstrip("/"),
         dashboard_user=env.get("HERMES_DASHBOARD_USER", "admin"),
         dashboard_password=env.get("HERMES_DASHBOARD_PASSWORD", ""),
