@@ -20,6 +20,39 @@ SHELLCHECK_TIMEOUT=300
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# Tracked shell files (or path prefixes ending in /) left out of the direct
+# lint, each with its reason. Add a file here with a reason instead of leaving
+# it out of the lint unnoticed; scripts/test-lint-coverage.sh checks the rest.
+SHELLCHECK_BASELINE=(
+  # scripts/lib/*.sh are sourced helpers without a shebang. shellcheck -x
+  # follows them from the scripts that source them, so they are checked with
+  # their callers' context, not alone (alone they fail SC2148, SC2034, SC2329).
+  # The pattern matches by prefix.
+  'scripts/lib/'
+)
+
+# Prints "<sh|bash><TAB><path>" for every tracked *.sh not in the baseline.
+# "sh" means the shebang names a POSIX sh (including /command/with-contenv sh,
+# which shellcheck cannot resolve); everything else is checked as the file's
+# own shebang or `# shellcheck shell=` directive says. Extensionless s6 run and
+# finish scripts under compose/hermes/s6/ are not tracked as *.sh and are not
+# linted.
+shellcheck_files() {
+  local f first kind skip b
+  local sh_shebang='^#!.*[[:space:]/]sh$'
+  while IFS= read -r f; do
+    skip=0
+    for b in ${SHELLCHECK_BASELINE[@]+"${SHELLCHECK_BASELINE[@]}"}; do
+      [[ "$f" == "$b"* ]] && skip=1
+    done
+    [[ $skip -eq 1 ]] && continue
+    first="$(head -n 1 "$f")"
+    kind=bash
+    if [[ "$first" =~ $sh_shebang ]]; then kind="sh"; fi
+    printf '%s\t%s\n' "$kind" "$f"
+  done < <(git ls-files '*.sh')
+}
+
 run_shellcheck() {
   # A `# shellcheck source=` directive in scripts/lib resolves against the
   # top-level script's source-path. Under source-path=SCRIPTDIR that is
@@ -34,21 +67,41 @@ run_shellcheck() {
     return 1
   fi
 
+  # One shellcheck run per interpreter family, so -s follows the shebang. The
+  # list is every tracked *.sh minus the baseline, so a new file is linted
+  # without anyone editing this script.
+  local bash_files=() sh_files=() f
+  while IFS=$'\t' read -r kind f; do
+    if [[ "$kind" == sh ]]; then sh_files+=("$f"); else bash_files+=("$f"); fi
+  done < <(shellcheck_files)
+
   docker run --rm -q -v "${ROOT}:/mnt" -w /mnt --entrypoint sh "$SHELLCHECK_IMAGE" -c '
-    set -e
-    t='"$SHELLCHECK_TIMEOUT"'
+    t="$1"; shift
     rc=0
-    timeout "$t" shellcheck -x -e SC1090,SC1091 scripts/*.sh upgrades/*.sh || rc=$?
+    n=$1; shift
+    # The first $n arguments are bash files, the rest are sh files.
+    bash_list=""; sh_list=""; i=0
+    for f in "$@"; do
+      if [ "$i" -lt "$n" ]; then bash_list="$bash_list $f"; else sh_list="$sh_list $f"; fi
+      i=$((i + 1))
+    done
+    if [ -n "$bash_list" ]; then
+      timeout "$t" shellcheck -x -e SC1090,SC1091 $bash_list || rc=$?
+    fi
     if [ "$rc" = 143 ]; then
       echo "error: shellcheck -x ran past ${t}s; look for a source directive that loops" >&2
       exit 1
     fi
     [ "$rc" = 0 ] || exit "$rc"
-    shellcheck -s sh -e SC1090,SC1091 compose/hermes/bootstrap-api-profile.sh
-    shellcheck -s sh compose/hermes/007-profile-ownership.sh
-    shellcheck -s sh compose/opencode/entrypoint.sh
-    shellcheck -s sh -e SC1090,SC1091 n8n/import-demo-data.sh || true
-  '
+    if [ -n "$sh_list" ]; then
+      timeout "$t" shellcheck -x -s sh -e SC1090,SC1091 $sh_list || rc=$?
+    fi
+    if [ "$rc" = 143 ]; then
+      echo "error: shellcheck -x ran past ${t}s; look for a source directive that loops" >&2
+      exit 1
+    fi
+    exit "$rc"
+  ' lint "$SHELLCHECK_TIMEOUT" "${#bash_files[@]}" "${bash_files[@]}" "${sh_files[@]}"
 }
 
 run_hadolint() {
@@ -61,6 +114,17 @@ run_hadolint() {
     --ignore DL3008 --ignore DL3018 --ignore DL3009 \
     "${files[@]}"
 }
+
+# For scripts/test-lint-coverage.py: what the shellcheck step lints directly,
+# and what the baseline leaves out.
+if [[ "${1:-}" == "--list-shellcheck" ]]; then
+  shellcheck_files
+  exit 0
+fi
+if [[ "${1:-}" == "--list-baseline" ]]; then
+  printf '%s\n' ${SHELLCHECK_BASELINE[@]+"${SHELLCHECK_BASELINE[@]}"}
+  exit 0
+fi
 
 checks=("$@")
 [[ ${#checks[@]} -gt 0 ]] || checks=(shellcheck hadolint)
