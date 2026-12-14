@@ -37,6 +37,9 @@ class _WsTransport:
     async def receive_text(self) -> str:
         return await self.ws.receive_text()
 
+    async def close(self, code: int, reason: str) -> None:
+        await self.ws.close(code=code, reason=reason)
+
 
 def create_app(settings: Settings, backend: Backend) -> Starlette:
     hub = SessionHub()

@@ -11,6 +11,12 @@ When the socket drops, every request task is cancelled except ``session/prompt``
 a turn keeps running with nobody watching. A session closes (``close_session``)
 once no connection watches it and no turn runs on it, so at the drop or when its
 last turn ends.
+
+Every frame to the client, responses and notifications alike, goes through one
+bounded queue per connection that a writer task drains, so frames keep their
+order and fan-out from one session never waits on a client's socket. A client
+that falls ``OUTBOX_LIMIT`` frames behind is closed with ``CLOSE_TOO_SLOW`` and
+dropped from every session it watched, as if its socket had dropped.
 """
 
 from __future__ import annotations
@@ -51,6 +57,12 @@ PROTOCOL_VERSION = 1
 GATEWAY_VERSION = "1.0.0"
 ACP_SCHEMA_VERSION = "1.31.0"
 AGENT_VERSION = f"{GATEWAY_VERSION}+acp.{ACP_SCHEMA_VERSION}"
+# Frames a connection may have waiting for its socket before it is closed.
+OUTBOX_LIMIT = 256
+# WebSocket close code and reason for a client that stopped reading (1008:
+# policy violation).
+CLOSE_TOO_SLOW = 1008
+CLOSE_TOO_SLOW_REASON = "client too slow"
 # Stack extensions this gateway serves, with a version integer each.
 EXTENSIONS: dict[str, int] = {}
 
@@ -60,6 +72,7 @@ class Transport:
 
     async def send_text(self, text: str) -> None: ...
     async def receive_text(self) -> str: ...
+    async def close(self, code: int, reason: str) -> None: ...
 
 
 Handler = Callable[["Connection", dict], Awaitable[object]]
@@ -80,7 +93,14 @@ class Connection:
         self.backend = backend
         self.hub = hub
         self.validator = validator
-        self._send_lock = asyncio.Lock()
+        self._outbox: asyncio.Queue[str] = asyncio.Queue(maxsize=OUTBOX_LIMIT)
+        # Started by the first frame out; run() cancels it when the socket ends.
+        self._writer: asyncio.Task | None = None
+        # The close of a socket whose client fell behind, which can take the
+        # websocket close timeout; run() waits for it.
+        self._closer: asyncio.Task | None = None
+        # Sessions a too-slow close left with no watcher; run() closes the idle ones.
+        self._orphaned: set[str] = set()
         self._ids = itertools.count(1)
         self._outgoing: dict[int, asyncio.Future] = {}
         self._incoming: dict[object, asyncio.Task] = {}
@@ -92,14 +112,46 @@ class Connection:
     # -- sending -----------------------------------------------------------
 
     async def _send(self, frame: dict) -> None:
+        """Queue a frame for the writer. Never waits on the socket."""
         if self._closed:
             return
-        text = json.dumps(frame, separators=(",", ":"))
-        async with self._send_lock:
+        if self._writer is None:
+            self._writer = asyncio.create_task(self._write())
+        try:
+            self._outbox.put_nowait(json.dumps(frame, separators=(",", ":")))
+        except asyncio.QueueFull:
+            self._too_slow()
+
+    async def _write(self) -> None:
+        while True:
+            text = await self._outbox.get()
             try:
                 await self.transport.send_text(text)
             except Exception:
                 self._closed = True
+                self._fail_outgoing()
+                return
+
+    def _fail_outgoing(self) -> None:
+        """Requests to the client end with ConnectionError: no answer can come."""
+        for fut in self._outgoing.values():
+            if not fut.done():
+                fut.set_exception(ConnectionError(f"conn {self.id} is closed"))
+
+    def _too_slow(self) -> None:
+        log.warning("conn %s closing: client too slow, %d frames unsent", self.id, self._outbox.qsize())
+        self._closed = True
+        self._fail_outgoing()
+        self._orphaned.update(self.hub.detach_all(self))
+        if self._writer is not None:
+            self._writer.cancel()
+        self._closer = asyncio.create_task(self._close_transport())
+
+    async def _close_transport(self) -> None:
+        try:
+            await self.transport.close(CLOSE_TOO_SLOW, CLOSE_TOO_SLOW_REASON)
+        except Exception as exc:
+            log.info("conn %s close failed: %s", self.id, type(exc).__name__)
 
     async def send_notification(self, method: str, params: dict) -> None:
         await self._send({"jsonrpc": "2.0", "method": method, "params": params})
@@ -147,7 +199,12 @@ class Connection:
             for fut in self._outgoing.values():
                 if not fut.done():
                     fut.cancel()
-            orphaned = self.hub.detach_all(self)
+            if self._writer is not None:
+                self._writer.cancel()
+                await asyncio.gather(self._writer, return_exceptions=True)
+            if self._closer is not None:
+                await asyncio.gather(self._closer, return_exceptions=True)
+            orphaned = self._orphaned | set(self.hub.detach_all(self))
             log.info("conn %s closed (turns left running: %d)", self.id, len(self._turns))
             for sid in orphaned:
                 await self.close_if_idle(sid)

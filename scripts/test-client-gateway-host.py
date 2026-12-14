@@ -2,7 +2,9 @@
 """Client gateway connection checks that run on the host, over fake sockets and
 the in-memory backend: initialize reports the gateway build and ACP pin as
 agentInfo.version (never "dev"), and ACP.md's pin table names the same schema
-version."""
+version; a client that stops reading is closed with 1008 once OUTBOX_LIMIT
+frames wait for it, while another watcher of the same session gets every update
+and its turn completes; the closed connection leaves no task running."""
 
 from __future__ import annotations
 
@@ -91,9 +93,77 @@ async def version(c: Checks) -> None:
     await asyncio.wait_for(run, 2)
 
 
+async def slow_client(c: Checks) -> None:
+    limit = connection.OUTBOX_LIMIT
+    backend = FakeBackend()
+    hub = SessionHub()
+    backend.bind(hub)
+    good, stalled = FakeSocket(), FakeSocket(stalled=True)
+    a = Connection(good, DEFAULT, backend, hub)
+    b = Connection(stalled, DEFAULT, backend, hub)
+    runs = [asyncio.create_task(a.run()), asyncio.create_task(b.run())]
+
+    good.request(1, "session/new", {"cwd": "/tmp", "mcpServers": []})
+    sid = (await good.answer(1))["result"]["sessionId"]
+    stalled.request(1, "session/resume", {"sessionId": sid, "cwd": "/tmp", "mcpServers": []})
+    for _ in range(100):
+        if b in hub.watchers(sid):
+            break
+        await asyncio.sleep(0.01)
+    c.expect(b in hub.watchers(sid), "the stalled client watches the session")
+
+    # More updates than the stalled client's queue holds, one after another as
+    # the backend's event worker sends them. Each must reach the other watcher
+    # without waiting on the stalled one.
+    count = limit + 10
+
+    async def burst() -> None:
+        for i in range(count):
+            await hub.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": str(i)}})
+
+    try:
+        await asyncio.wait_for(burst(), 2)
+    except asyncio.TimeoutError:
+        c.fail("session updates waited on a client that stopped reading")
+    for _ in range(100):
+        if len(good.updates()) >= count:
+            break
+        await asyncio.sleep(0.01)
+    texts = [u["params"]["update"]["content"]["text"] for u in good.updates()]
+    c.expect(texts == [str(i) for i in range(count)], f"the reading client got every update in order ({len(texts)})")
+
+    # The turn completes for the client that reads.
+    good.request(2, "session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "hi"}]})
+    try:
+        r = await good.answer(2)
+        c.expect(r.get("result", {}).get("stopReason") == "end_turn", f"the turn completes: {r}")
+    except asyncio.TimeoutError:
+        c.fail("the turn did not complete while another watcher was stalled")
+
+    c.expect(stalled.close_code == connection.CLOSE_TOO_SLOW == 1008,
+             f"the stalled client is closed with 1008: {stalled.close_code}")
+    c.expect(stalled.close_reason == "client too slow", f"close reason: {stalled.close_reason}")
+    c.expect(b not in hub.watchers(sid), "the stalled client is dropped from the session")
+    c.expect(a in hub.watchers(sid), "the reading client still watches the session")
+
+    try:
+        await asyncio.wait_for(runs[1], 2)
+    except asyncio.TimeoutError:
+        c.fail("the stalled connection's loop did not end after the close")
+    c.expect(b._writer is not None and b._writer.done(), "the stalled connection's writer task ended")
+    c.expect(sid not in backend.closed, "the session stays open while another client watches it")
+
+    good.inbox.put_nowait(_CLOSED)
+    await asyncio.wait_for(runs[0], 2)
+    c.expect(sid in backend.closed, "the session closes when its last watcher drops")
+    left = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    c.expect(not left, f"no task left running: {left}")
+
+
 def main() -> None:
     c = Checks()
     asyncio.run(version(c))
+    asyncio.run(slow_client(c))
     c.finish("ok client-gateway host checks")
 
 

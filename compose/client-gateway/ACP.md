@@ -73,6 +73,17 @@ runtime, either at the drop or when its last turn ends. A client that reconnects
 requests; the client is attached before the gateway calls Hermes, so a request raised during the
 call reaches it. After the session closes, `session/load` or `session/resume` opens it again.
 
+## Slow clients
+
+Every frame to a client, responses and notifications, waits in one queue per connection that the
+gateway writes to the socket in order. Updates from a session go to each watcher's queue without
+waiting for any socket, so a client that stops reading does not hold up the other watchers or the
+turn. When 256 frames wait in a connection's queue, the gateway closes the socket with code 1008
+and reason `client too slow`, and treats it as a dropped connection: it stops watching its
+sessions, its requests other than `session/prompt` are cancelled, its turns keep running, and
+permission requests waiting on it count as unanswered. A client that reconnects and loads the
+session gets its history with `session/load`.
+
 ## Errors
 
 Clients branch on `data["io.github.kaxline.stack"].reason` (`StackErrorData` in

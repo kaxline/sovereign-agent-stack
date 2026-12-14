@@ -67,8 +67,13 @@ class SessionHub:
         await self.notify(session_id, "session/update", params)
 
     async def notify(self, session_id: str, method: str, params: dict) -> None:
+        # send_notification only queues the frame, so a client that stopped
+        # reading holds up neither the other watchers nor the turn. The yield
+        # lets the writers run between updates: a burst from the event worker
+        # would otherwise fill a reading client's queue before its writer starts.
         for conn in self.watchers(session_id):
             await conn.send_notification(method, params)
+        await asyncio.sleep(0)
 
     async def request(self, session_id: str, method: str, params: dict) -> dict:
         conns = self.watchers(session_id)
