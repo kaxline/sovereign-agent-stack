@@ -1,0 +1,120 @@
+# The email add-on's services. docker-compose.yml includes this file with
+# project_directory: ., so relative paths resolve against the repo root.
+
+services:
+  # ----------------------------------------------------------------------
+  # email add-on (addons/email/addon.json): IMAP accounts, docs/email.md
+  # Profiles: email (EMAIL_ENABLED), email-drafts (EMAIL_DRAFTS_ENABLED)
+  # MCP:      http://email-mcp:8000/mcp, http://email-drafts-mcp:8000/mcp
+  # email-indexer and email-outbox hold the account passwords (files under
+  # /run/addon/secrets) and join only email-egress, which nothing else joins.
+  # email-mcp and email-drafts-mcp hold no password and join only the internal
+  # email network, with hermes. Settings, instances and secrets are written by
+  # scripts/addon.sh under data/addons/email/.
+  # ----------------------------------------------------------------------
+  email-indexer:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
+    profiles: ["email"]
+    container_name: ${CONTAINER_PREFIX:-}email-indexer
+    build:
+      context: ./compose/email-imap
+    image: ${IMAGE_PREFIX:-assistant}-email-imap:local
+    restart: unless-stopped
+    command: ["python", "-I", "-B", "/app/scripts/lib/email_addon.py", "index"]
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    # The index's only writer. The image's /data/index is mode 1777, and this
+    # container mounts email_index first (email-mcp depends on it), so the new
+    # volume takes that mode and any HERMES_UID can write it.
+    volumes:
+      - email_index:/data/index
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/email/secrets:/run/addon/secrets:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/email/config:/run/addon/config:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/email/instances:/run/addon/instances:ro
+    # Proton Bridge and other IMAP servers on this machine.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [email-egress]
+    # No host ports.
+
+  email-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
+    profiles: ["email"]
+    container_name: ${CONTAINER_PREFIX:-}email-mcp
+    build:
+      context: ./compose/mail-mcp
+    image: ${IMAGE_PREFIX:-assistant}-mail-mcp:local
+    restart: unless-stopped
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    environment:
+      - MAIL_INDEX_PATH=/data/mail/index.sqlite
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8000
+    volumes:
+      - email_index:/data/mail:ro
+    networks: [email]
+    depends_on:
+      email-indexer:
+        condition: service_started
+    # No host ports — compose-internal only.
+
+  email-drafts-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
+    profiles: ["email-drafts"]
+    container_name: ${CONTAINER_PREFIX:-}email-drafts-mcp
+    build:
+      context: ./compose/mail-drafts-mcp
+    image: ${IMAGE_PREFIX:-assistant}-mail-drafts-mcp:local
+    restart: unless-stopped
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    environment:
+      - MAIL_DRAFTS_PATH=/data/mail-drafts
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8000
+    volumes:
+      - email_drafts:/data/mail-drafts
+    networks: [email]
+    depends_on:
+      email-outbox:
+        condition: service_started
+    # No host ports — compose-internal only.
+
+  email-outbox:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
+    profiles: ["email-drafts"]
+    container_name: ${CONTAINER_PREFIX:-}email-outbox
+    build:
+      context: ./compose/email-imap
+    image: ${IMAGE_PREFIX:-assistant}-email-imap:local
+    restart: unless-stopped
+    command: ["python", "-I", "-B", "/app/scripts/lib/email_addon.py", "outbox"]
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    # Saves queued drafts to each account's Drafts mailbox over IMAP; never
+    # sends. Mounts email_drafts before email-drafts-mcp does, so the new
+    # volume takes the image's 1777 /data/drafts.
+    volumes:
+      - email_drafts:/data/drafts
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/email/secrets:/run/addon/secrets:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/email/config:/run/addon/config:ro
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/email/instances:/run/addon/instances:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [email-egress]
+    # No host ports.
+
+networks:
+  # email-indexer and email-outbox only: their route to the IMAP servers, apart
+  # from hermes and the MCP servers.
+  email-egress: {}
+
+volumes:
+  # The email add-on's index (email-indexer writes, email-mcp reads) and its
+  # drafts queue (email-drafts-mcp writes, email-outbox drains). Removed by
+  # scripts/addon.sh disable email --purge.
+  email_index:
+  email_drafts:
