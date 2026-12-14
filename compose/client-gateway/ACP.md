@@ -11,7 +11,14 @@ The gateway serves ACP v1. What it is built and tested against:
 | Hermes | `nousresearch/hermes-agent:v1.0.0`, legacy protocol on the dashboard's `/api/ws` (`dashboard.sessions: legacy`) | 2026-12-11 |
 
 The schema files are copied unchanged from the ACP repository's release assets. To move the pin,
-replace both files, update this table, and run `scripts/test-client-gateway-*.py`.
+replace both files, update this table and `ACP_SCHEMA_VERSION` in `client_gateway/connection.py`,
+and run `scripts/test-client-gateway-*.py`.
+
+`initialize` reports `agentInfo.version` as `<gateway>+acp.<schema>`, currently
+`1.0.0+acp.1.31.0`. The first part is `GATEWAY_VERSION` in `client_gateway/connection.py`, bumped
+by hand when a gateway change is one a client could notice; the second is the schema pin above.
+Compose passes the gateway no stack tag, so the version names the gateway build, not the stack
+release.
 
 Transport choices that follow the RFD: the server sends `Acp-Connection-Id` on the 101 response;
 one JSON-RPC message per text frame; sessions are routed by `sessionId` in the body, with no

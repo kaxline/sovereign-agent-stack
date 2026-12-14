@@ -53,6 +53,9 @@ async def checks(c: Checks) -> None:
         c.expect(set(caps["sessionCapabilities"]) >= {"list", "resume", "close", "delete"}, "session caps")
         c.expect(isinstance(caps["_meta"][NS]["extensions"], dict), "extensions listed under the namespace")
         c.expect(init["agentInfo"]["name"] == "hermes", f"agentInfo names the identity: {init['agentInfo']}")
+        from client_gateway.connection import AGENT_VERSION
+
+        c.expect(init["agentInfo"]["version"] == AGENT_VERSION, f"agentInfo.version is AGENT_VERSION: {init['agentInfo']}")
 
         await expect_error(c, a.request("nope/method"), -32601, "method_not_found", "unknown method")
         await expect_error(c, a.request("session/new", {"cwd": 5}), -32602, "invalid_params", "bad cwd")

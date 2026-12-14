@@ -21,7 +21,7 @@ import json
 import logging
 import time
 import uuid
-from typing import Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
 
 from .backend import Backend, Identity, Replay
 from .errors import (
@@ -38,11 +38,19 @@ from .errors import (
     param_list,
 )
 from .sessions import SessionHub
-from .validate import Validator
+
+if TYPE_CHECKING:
+    from .validate import Validator
 
 log = logging.getLogger("client_gateway.connection")
 
 PROTOCOL_VERSION = 1
+# agentInfo.version on initialize: this gateway build, then the ACP schema it is
+# pinned to (the table in ACP.md). Bump GATEWAY_VERSION by hand when a change
+# to the gateway is one a client could notice, and list it in the CHANGELOG.
+GATEWAY_VERSION = "1.0.0"
+ACP_SCHEMA_VERSION = "1.31.0"
+AGENT_VERSION = f"{GATEWAY_VERSION}+acp.{ACP_SCHEMA_VERSION}"
 # Stack extensions this gateway serves, with a version integer each.
 EXTENSIONS: dict[str, int] = {}
 
@@ -65,7 +73,6 @@ class Connection:
         backend: Backend,
         hub: SessionHub,
         validator: Validator | None = None,
-        version: str = "dev",
     ) -> None:
         self.id = str(uuid.uuid4())
         self.transport = transport
@@ -73,7 +80,6 @@ class Connection:
         self.backend = backend
         self.hub = hub
         self.validator = validator
-        self.version = version
         self._send_lock = asyncio.Lock()
         self._ids = itertools.count(1)
         self._outgoing: dict[int, asyncio.Future] = {}
@@ -277,7 +283,7 @@ async def _initialize(conn: Connection, params: dict) -> dict:
     ident = conn.identity
     return {
         "protocolVersion": PROTOCOL_VERSION,
-        "agentInfo": {"name": ident.name, "title": ident.title, "version": conn.version},
+        "agentInfo": {"name": ident.name, "title": ident.title, "version": AGENT_VERSION},
         "agentCapabilities": {
             "loadSession": True,
             "promptCapabilities": {"image": False, "audio": False, "embeddedContext": True},

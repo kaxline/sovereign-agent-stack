@@ -92,6 +92,11 @@ the stack under another app.
 
 ### Fixed
 
+- Client gateway: `initialize` reports `agentInfo.version` as
+  `<gateway>+acp.<schema>`, now `1.0.0+acp.1.31.0`, so a client can tell
+  which gateway build it reached. It was always `dev`: the
+  `CLIENT_GATEWAY_VERSION` variable it read was set nowhere, and the gateway
+  no longer reads it. See "ACP pin" in `compose/client-gateway/ACP.md`.
 - messages-mcp's `/watermark` answers 503 when its index can't be opened, as
   mail-mcp's does. It answered 200 `unavailable`, which the messages triage
   job took for a new watermark, so each index outage cost a model run or two.
