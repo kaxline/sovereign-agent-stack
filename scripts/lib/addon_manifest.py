@@ -120,7 +120,6 @@ it with condition service_completed_successfully (compose_oneshots()).
 
 from __future__ import annotations
 
-import datetime
 import fnmatch
 import json
 import os
@@ -146,20 +145,11 @@ from addonspec.rules import (  # noqa: E402
     REMOVED_SERVICE_FIELDS, SHARE_TOKEN_PATH_RE, ENDPOINT_SECRETS, SETTING_REF_RE,
     SECRET_REF_RE, HEADER_RE, INSTANCE_ACCESS_LEVELS, SLUG_RE, KEY_TEXT_RE,
 )
-
-
-def short_id(manifest_id: str) -> str:
-    return manifest_id.rsplit(".", 1)[-1]
-
-
-def canonical(manifest: dict) -> str:
-    """The only layout allowed in the repo. sync-profiles.sh reads the
-    `builtin` block with awk, which needs a fixed layout."""
-    return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
-
-
-def is_str_list(value) -> bool:
-    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+from addonspec.model import (  # noqa: E402
+    short_id, canonical, is_str_list, truthy, mcp_entries, hook, share_auth_secrets,
+    generated_env, data_schemas, data_volumes, value_fits_type, raw_mcp_list,
+    raw_instance_template, service_gate, setting_for_flag,
+)
 
 
 def _unknown(obj: dict, allowed, where: str) -> list[str]:
@@ -512,17 +502,6 @@ def validate(manifest, repo=_AUTO) -> list[str]:
     return errors
 
 
-def share_auth_secrets(entries: list) -> dict | None:
-    """The `mcp.instances.auth.secret` map of the first entry that has one."""
-    for entry in entries:
-        inst = entry.get("instances") if isinstance(entry, dict) else None
-        auth = inst.get("auth") if isinstance(inst, dict) else None
-        secret = auth.get("secret") if isinstance(auth, dict) else None
-        if isinstance(secret, dict) and secret:
-            return secret
-    return None
-
-
 def _validate_share(share, entries: list, repo, services=None, settings=None) -> list[str]:
     """`share` (CR 0044 R1): whether and how a provider's gateway may share one
     instance with a Circle. {levels, forward, memberKeys?, handout?}.
@@ -632,20 +611,6 @@ def _validate_share_listen(listen, services, settings) -> list[str]:
         errors.append("share.listen services' gate flag must be the flag of a bool setting, "
                       "the setting that turns the listeners on")
     return errors
-
-
-def service_gate(spec):
-    when = spec.get("when") if isinstance(spec, dict) else None
-    gate = when.get("gate") if isinstance(when, dict) else None
-    return gate if isinstance(gate, str) else None
-
-
-def setting_for_flag(settings, flag) -> str | None:
-    """The bool setting whose flag is FLAG, or None."""
-    for name, spec in sorted((settings or {}).items() if isinstance(settings, dict) else []):
-        if isinstance(spec, dict) and spec.get("type") == "bool" and spec.get("flag") == flag:
-            return name
-    return None
 
 
 def listen_setting(manifest: dict) -> str | None:
@@ -897,11 +862,6 @@ def _validate_generate(generate) -> list[str]:
     return errors
 
 
-def generated_env(manifest: dict) -> list[str]:
-    """`generate` as "ENV:encoding:bytes" strings, for plan-enable."""
-    return [f"{g['env']}:{g['encoding']}:{g['bytes']}" for g in manifest.get("generate", [])]
-
-
 def _validate_backup(backup) -> list[str]:
     if not isinstance(backup, dict):
         return ["backup must be an object {secrets, recommended}"]
@@ -930,22 +890,6 @@ def _validate_web(web, services) -> list[str]:
     if not (isinstance(path, str) and URL_PATH_RE.match(path)):
         errors.append("web.path must be an absolute URL path (/ then letters, digits, . _ ~ / -)")
     return errors
-
-
-def data_schemas(manifest: dict) -> list[str]:
-    """Shared-Postgres schemas the add-on's data lives in (data.schemas)."""
-    data = manifest.get("data")
-    if isinstance(data, dict) and is_str_list(data.get("schemas")):
-        return list(data["schemas"])
-    return []
-
-
-def data_volumes(manifest: dict) -> list[str]:
-    """Compose volume names the add-on's data lives in (data.volumes)."""
-    data = manifest.get("data")
-    if isinstance(data, dict) and isinstance(data.get("volumes"), list):
-        return list(data["volumes"])
-    return []
 
 
 def compose_hermes_user(compose_text: str) -> set[str]:
@@ -1005,15 +949,6 @@ def compose_oneshots(compose_text: str) -> set[str]:
                                 stripped):
             found.add(current)
     return found
-
-
-def hook(manifest: dict, name: str) -> dict | None:
-    """The hook `name` (init, connect, disconnect), or None."""
-    where = manifest.get("instances") if name in INSTANCE_HOOKS else manifest.get("hooks")
-    if name not in INSTANCE_HOOKS and name not in HOOK_NAMES:
-        return None
-    found = where.get(name) if isinstance(where, dict) else None
-    return found if isinstance(found, dict) else None
 
 
 def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
@@ -1080,28 +1015,6 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
             elif s["flag"] not in flags:
                 err(f"{at}.flag must name a flag listed in gates")
     return errors
-
-
-def value_fits_type(t: str, value) -> bool:
-    """Whether value has the Python type a setting of type t holds."""
-    if t in ("string", "url", "path", "secret"):
-        return isinstance(value, str)
-    if t in ("int", "port"):
-        return isinstance(value, int) and not isinstance(value, bool) and (
-            t == "int" or 0 < value < 65536)
-    if t == "bool":
-        return isinstance(value, bool)
-    if t == "list":
-        return is_str_list(value)
-    if t == "date":
-        if not (isinstance(value, str) and DATE_RE.match(value)):
-            return False
-        try:
-            datetime.date.fromisoformat(value)
-        except ValueError:
-            return False
-        return True
-    return True
 
 
 def _mcp_service_keys(entry) -> set[str]:
@@ -1397,11 +1310,6 @@ def load_dir(addons_dir: Path) -> list[tuple[Path, object, str | None]]:
     return out
 
 
-def raw_mcp_list(manifest) -> list:
-    raw = manifest.get("mcp") if isinstance(manifest, dict) else None
-    return raw if isinstance(raw, list) else [raw]
-
-
 def dir_conflicts(loaded) -> dict[Path, list[str]]:
     """Errors that only show across the manifests of one addons dir, by path.
     Two add-ons may not declare the same mcp.name or the same data.schemas
@@ -1475,18 +1383,6 @@ def check_builtin_file(path: Path, manifest, parse_error: str | None) -> list[st
     if not errors and path.read_text(encoding="utf-8") != canonical(manifest):
         errors.append("not canonical JSON (json.dumps(indent=2) plus a newline)")
     return errors
-
-
-def truthy(value: str | None) -> bool:
-    return (value or "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def mcp_entries(manifest: dict) -> list[dict]:
-    """The manifest's mcp entries: `[mcp]` for an object, the list as is."""
-    mcp = manifest.get("mcp")
-    if isinstance(mcp, list):
-        return mcp
-    return [mcp] if mcp else []
 
 
 def _mcp_url(manifest: dict, mcp: dict, environ) -> str:
@@ -1748,17 +1644,6 @@ def mcp_urls(addons_dir: Path, environ=os.environ) -> list[str]:
             if u not in urls:
                 urls.append(u)
     return urls
-
-
-def raw_instance_template(entry) -> str | None:
-    """mcp.instances.name of an entry in a manifest that may be invalid, when it
-    has the {slug}-after-a-prefix shape."""
-    inst = entry.get("instances") if isinstance(entry, dict) else None
-    name = inst.get("name") if isinstance(inst, dict) else None
-    if not (isinstance(name, str) and name.count("{slug}") == 1 and not name.startswith("{slug}")
-            and NAME_RE.match(name.replace("{slug}", "x"))):
-        return None
-    return name
 
 
 def store_slugs(store: Path) -> tuple[list[str], list[str]]:

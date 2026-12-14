@@ -6,4 +6,5 @@ code (compose_text, addon_view, addon_cli, addon_store) stays flat in
 scripts/lib, and no module here imports it at module level.
 
     rules     constants: field sets, name rules, stack-owned values
+    model     accessors over a parsed manifest; imports rules
 """
