@@ -7,4 +7,6 @@ scripts/lib, and no module here imports it at module level.
 
     rules     constants: field sets, name rules, stack-owned values
     model     accessors over a parsed manifest; imports rules
+    validate  manifest validation and addons/ loading; imports rules, model
+    instances the instance store, key files and instance URLs; imports rules
 """

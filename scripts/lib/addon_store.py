@@ -17,8 +17,9 @@ value; messages name the setting only.
 Other modules call instance_schema() (the manifest's instance settings),
 instance_values() (one instance's non-secret values as stored, {} when its file
 is missing or unreadable), slugs() and SLUG_RE. The slug rule, the slug lister
-and the file reader live in addon_manifest, which the bootstrap runs without
-this module; the functions here wrap them.
+and the file reader live in addonspec (rules and instances), which the
+bootstrap runs without this module; the functions here wrap them through
+addon_manifest.
 """
 
 from __future__ import annotations
