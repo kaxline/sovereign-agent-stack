@@ -270,19 +270,20 @@ if [ ! -f "${root}/scripts/addon.sh" ]; then
   exit 1
 fi
 
-# env_flags_json and truthy read bool words in any case, under the bash in use.
+# env_flags_json and truthy read bool words in any case, ends trimmed, under
+# the bash in use.
 mkdir -p "${tmp}/flags"
-printf 'A_ENABLED=TRUE\nB_ENABLED="Off"\nC_ENABLED=yes\nD_ENABLED=\nE_URL=http://x\nA_ENABLED=0\nF=On\n' \
+printf 'A_ENABLED=TRUE\nB_ENABLED="Off"\nC_ENABLED=yes\nD_ENABLED=\nE_URL=http://x\nA_ENABLED=0\nF=On\nG_ENABLED=" on "\n' \
   > "${tmp}/flags/.env"
 # shellcheck disable=SC2016 # the script runs under $BASH_UNDER_TEST
 got="$(cd "${tmp}/flags" && "$BASH_UNDER_TEST" -c 'set -euo pipefail
 eval "$(sed -n -e "/^bool_word() /,/^}$/p" -e "/^truthy() /,/^}$/p" -e "/^env_flags_json() /,/^}$/p" "$1")"
 command -v env_flags_json >/dev/null && command -v truthy >/dev/null || exit 3
 printf "%s " "$(env_flags_json)"
-for v in ON True 1 yes off FALSE 0 "" maybe; do truthy "$v" && printf 1 || printf 0; done' _ "${root}/scripts/addon.sh" 2>&1)" || true
-want='{"A_ENABLED":"1","B_ENABLED":"0","C_ENABLED":"1","D_ENABLED":"0","F":"1"} 111100000'
+for v in ON True 1 yes " 1 " off FALSE 0 "" maybe " no "; do truthy "$v" && printf 1 || printf 0; done' _ "${root}/scripts/addon.sh" 2>&1)" || true
+want='{"A_ENABLED":"1","B_ENABLED":"0","C_ENABLED":"1","D_ENABLED":"0","F":"1","G_ENABLED":"1"} 11111000000'
 if [ "$got" = "$want" ]; then
-  ok "bool words in any case map to flags, first .env line wins"
+  ok "bool words in any case, padded or not, map to flags, first .env line wins"
 else
   bad "bool words in any case map to flags: got '${got}', want '${want}'"
 fi

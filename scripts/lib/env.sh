@@ -43,7 +43,8 @@ env_get_file() {
 # spaces at either end. The rule of addon_manifest.truthy, so a flag means the
 # same to the scripts and the add-on manifest. bootstrap-api-profile.sh
 # (is_true) and 06-buzz-localhost-proxy.sh run in the hermes container without
-# this file and carry copies; change them together.
+# this file and carry copies, and addon.sh keeps a fork-free one (bool_word);
+# change them together.
 env_truthy() {
   local v
   v="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
