@@ -1,0 +1,52 @@
+# The signal add-on's services. docker-compose.yml includes this file with
+# project_directory: ., so relative paths resolve against the repo root.
+
+services:
+  # ----------------------------------------------------------------------
+  # signal-cli — native HTTP JSON-RPC daemon for Hermes Signal messaging
+  # Profile: signal (toggled by HERMES_SIGNAL_ENABLED; addons/signal/addon.json)
+  #
+  # Hermes expects the real signal-cli daemon (--http), not
+  # bbernhard/signal-cli-rest-api. Bind-mount the host linked store
+  # (SIGNAL_CLI_DATA_DIR, usually ~/.local/share/signal-cli). Stop any host
+  # signal-cli daemon first — only one receiver per account.
+  # Port 8080 is compose-internal only (SearXNG already owns host :8080).
+  # ----------------------------------------------------------------------
+  signal-cli:
+    profiles: ["signal"]
+    container_name: ${CONTAINER_PREFIX:-}signal-cli
+    image: ${SIGNAL_CLI_IMAGE:-registry.gitlab.com/packaging/signal-cli/signal-cli-jre:v0-14-10-1}
+    restart: unless-stopped
+    # Match the Mac/Linux user that owns SIGNAL_CLI_DATA_DIR.
+    # scripts/sync-signal-profile.sh sets these from `id -u` / `id -g` when enabling.
+    user: "${SIGNAL_CLI_UID:-1000}:${SIGNAL_CLI_GID:-1000}"
+    environment:
+      - SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:-}
+    # packaging image ENTRYPOINT is signal-cli; --config points at the mount.
+    # SIGNAL_ACCOUNT / SIGNAL_CLI_DATA_DIR are required when the profile is on
+    # (enforced by scripts/sync-signal-profile.sh), not via ${VAR:?} here —
+    # compose still parses this service when the profile is off.
+    command:
+      - --config
+      - /var/lib/signal-cli
+      - -a
+      - ${SIGNAL_ACCOUNT:-}
+      - daemon
+      - --http
+      - 0.0.0.0:8080
+    volumes:
+      - ${SIGNAL_CLI_DATA_DIR:-./data/signal-cli-placeholder}:/var/lib/signal-cli
+    tmpfs:
+      - /tmp:exec
+    # No host publish — Hermes reaches http://signal-cli:8080 on the compose network.
+    healthcheck:
+      # Image may lack curl; /dev/tcp is enough to prove the HTTP daemon is up.
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
