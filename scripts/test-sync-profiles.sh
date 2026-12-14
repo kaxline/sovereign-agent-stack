@@ -39,6 +39,12 @@ for v in on True '" 1 "'; do
   sync
   expect "flag ${v} adds profile" COMPOSE_PROFILES core,rag
 done
+# A quote at one end only is part of the value, as env_get reads it: "1 is off.
+for v in '"1' "1'"; do
+  printf "COMPOSE_PROFILES=core\nLIGHTRAG_MCP_ENABLED=%s\n%b" "$v" "$keys" > "${tmp}/.env"
+  sync
+  expect "flag ${v} adds no profile" COMPOSE_PROFILES core
+done
 printf "COMPOSE_PROFILES=core\nLIGHTRAG_MCP_ENABLED=1\nMAIL_MCP_ENABLED=0\n%b" "$keys" > "${tmp}/.env"
 sync
 

@@ -174,14 +174,16 @@ env_present() {
   local name="envv_$1"
   [[ -n "${!name+x}" ]]
 }
-# env_value KEY [DEFAULT]: sets $value to what env_get KEY DEFAULT prints.
+# env_value KEY [DEFAULT]: sets $value to what env_get KEY DEFAULT prints,
+# stripping one matching pair of quotes as env_get_file does.
 env_value() {
   local name="envv_$1"
   value="${!name-}"
-  value="${value%\"}"
-  value="${value#\"}"
-  value="${value%\'}"
-  value="${value#\'}"
+  if [[ ${#value} -ge 2 ]]; then
+    case "$value" in
+      \"*\" | \'*\') value="${value:1:${#value}-2}" ;;
+    esac
+  fi
   [[ -n "$value" ]] || value="${2:-}"
 }
 # env_set KEY VALUE: after upsert_env appends a key .env did not have.
