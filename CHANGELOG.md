@@ -92,6 +92,25 @@ the stack under another app.
 
 ### Fixed
 
+- messages-mcp's `/watermark` answers 503 when its index can't be opened, as
+  mail-mcp's does. It answered 200 `unavailable`, which the messages triage
+  job took for a new watermark, so each index outage cost a model run or two.
+  `mail-triage-cron.sh create` and `messages-triage-cron.sh create` now tell
+  an image without the route (404) from one without an index (503, a warning)
+  and from no answer, and `make doctor` reports a 503 as a warning.
+- Flag values with spaces at either end (`FLAG=" 1 "`) mean the same to
+  `addon.sh` as to the other scripts and the add-on manifest, and a value with
+  a quote at one end only (`FLAG="1`) means the same to `sync-profiles.sh` as
+  to `env_get`.
+- `scripts/model-use.sh --preset` with no name prints the usage instead of
+  failing on an unbound variable, and a preset name is matched literally.
+- `scripts/backup.sh restore` removes its plan file when it fails or refuses.
+- The client gateway exits 2 with a one-line message when
+  `CLIENT_GATEWAY_LISTEN_PORT` is not a port number, and the Bitwarden broker
+  exits 2 with "not starting" on a `BROWSER_PROVIDERS` it can't read. Both
+  printed a traceback.
+- The CRM skill names its tool as Hermes registers it
+  (`mcp__crm_main__execute_tool`).
 - The Bitwarden sign-in signer accepts vault items whose URI is an IPv6
   literal such as `https://[::1]:8080`. Its origin check wrote the host
   without brackets, so every such item failed with `origin_mismatch`.
