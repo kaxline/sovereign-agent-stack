@@ -49,17 +49,17 @@ for s in "${bad[@]}"; do
 done
 echo "ok: provision.sh"
 
-# --- addon_manifest data.schemas ---------------------------------------------
+# --- addonspec.validate data.schemas ----------------------------------------
 # Prints the slugs _validate_data accepts as a one-item data.schemas.
 accepted="$(python3 - "${ROOT}/scripts/lib" "${good[@]}" "${bad[@]}" << 'EOF'
 import sys
 sys.path.insert(0, sys.argv[1])
-import addon_manifest as m
+from addonspec import validate as m
 for s in sys.argv[2:]:
     if not m._validate_data({"schemas": [s]}, None):
         print(s)
 EOF
 )"
 expected="$(printf '%s\n' "${good[@]}")"
-[ "$accepted" = "$expected" ] || fail "addon_manifest data.schemas accepts: $(echo "$accepted" | tr '\n' ' ')"
-echo "ok: addon_manifest data.schemas"
+[ "$accepted" = "$expected" ] || fail "addonspec.validate data.schemas accepts: $(echo "$accepted" | tr '\n' ' ')"
+echo "ok: addonspec.validate data.schemas"
