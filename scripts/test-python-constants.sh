@@ -25,7 +25,7 @@ BASELINE='
 # tests are left out: patches define constants for the code they write into
 # Hermes, and tests define their own fixtures.
 names="$(git grep -hoE '^[A-Z][A-Z0-9_]{2,} *(: *[^=]+)?=' -- \
-  'scripts/*.py' 'scripts/lib/*.py' 'imessage/lib/*.py' 'imessage/mcp/*.py' \
+  'scripts/*.py' 'scripts/lib/*.py' 'scripts/lib/addonspec/*.py' 'imessage/lib/*.py' 'imessage/mcp/*.py' \
   'compose/bitwarden-broker/*/*.py' 'compose/email-imap/lib/*.py' 'compose/hermes/*.py' \
   ':!scripts/test-*' ':!scripts/fixtures/*' ':!compose/hermes/patch-*.py' \
   | sed -E 's/ *(:.*)?=$//' | sort -u)"

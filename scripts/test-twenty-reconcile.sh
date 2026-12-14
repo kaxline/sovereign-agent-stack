@@ -73,6 +73,7 @@ EOF2
 run() {
   docker run --rm --entrypoint sh -v "${tmp}:/t" -v "${ROOT}/addons:/addons:ro" \
     -v "${ROOT}/scripts/lib/addon_manifest.py:/addon_manifest.py:ro" \
+    -v "${ROOT}/scripts/lib/addonspec:/addonspec:ro" \
     -v "${ROOT}/compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro" \
     -e TWENTY_MCP_ENABLED="$1" -e TWENTY_LOCAL_ENABLED=1 "$image" \
     -c ". /t/fn.sh && register_addon_instance_servers ''" > "${tmp}/out" 2>&1 \

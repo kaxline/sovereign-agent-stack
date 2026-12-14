@@ -20,6 +20,7 @@ cp "${REPO}/scripts/addon.sh" "${REPO}/scripts/sync-profiles.sh" "${REPO}/script
 for f in env.sh data-root.sh secret.sh python.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py atomic_write.py; do
   cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/" 2>/dev/null || true
 done
+cp -R "${REPO}/scripts/lib/addonspec" "${root}/scripts/lib/"
 cp -R "${REPO}/addons" "${root}/addons"
 # addon_cli.py reads one-shots from the docker-compose.yml beside scripts/.
 cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-compose.yml"

@@ -23,6 +23,7 @@ done
 for f in env.sh data-root.sh secret.sh python.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py atomic_write.py hermes-yaml.sh agent-registry.sh buzz.sh; do
   cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/"
 done
+cp -R "${REPO}/scripts/lib/addonspec" "${root}/scripts/lib/"
 cp -R "${REPO}/addons" "${root}/addons"
 cp "${REPO}/docker-compose.yml" "${root}/docker-compose.yml"
 

@@ -1764,6 +1764,11 @@ block = service_block("hermes-api-bootstrap")
 check("the bootstraps mount addons/", "- ./addons:/bootstrap/addons:ro" in block)
 check("the bootstraps mount addon_manifest.py",
       "- ./scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro" in block)
+check("the bootstraps mount the addonspec package beside it",
+      "- ./scripts/lib/addonspec:/bootstrap/addonspec:ro" in block)
+check("the bootstrap's input hash covers the addonspec package",
+      'cat "$(dirname "$ADDON_MANIFEST_PY")"/addonspec/*.py 2>/dev/null || true'
+      in (ROOT / "compose/hermes/bootstrap-api-profile.sh").read_text())
 check("the bootstraps mount the Twenty instance store read-only",
       "- ${ASSISTANT_DATA_ROOT:-./data}/addons/twenty:/bootstrap/addon-data/twenty:ro" in block)
 check("the bootstraps set ADDON_DATA_DIR", "- ADDON_DATA_DIR=/bootstrap/addon-data" in block)

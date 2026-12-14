@@ -1644,9 +1644,11 @@ services:
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/caldav:/bootstrap/addon-data/caldav:ro
       # Vikunja list stores: instances/<slug>.json and secrets/<slug>.token_ro|token_rw.
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/vikunja:/bootstrap/addon-data/vikunja:ro
-      # Built-in add-on manifests and the reader for them (GPT Researcher so far).
+      # Built-in add-on manifests and the reader for them: addon_manifest.py and
+      # the addonspec package it imports from beside it.
       - ./addons:/bootstrap/addons:ro
       - ./scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro
+      - ./scripts/lib/addonspec:/bootstrap/addonspec:ro
     entrypoint: /bin/sh
     command: /bootstrap/bootstrap-api-profile.sh
 

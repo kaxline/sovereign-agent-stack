@@ -10,6 +10,15 @@ the stack under another app.
 
 ### Breaking
 
+- `scripts/lib/addon_manifest.py` now imports the `scripts/lib/addonspec`
+  package from its own directory, and both Hermes bootstraps mount it at
+  `/bootstrap/addonspec` beside `/bootstrap/addon_manifest.py`. A compose
+  override or test that mounts `addon_manifest.py` on its own must mount
+  `scripts/lib/addonspec` next to it, or every plan the bootstrap reads fails
+  with `ModuleNotFoundError: No module named 'addonspec'`. Copies of
+  `scripts/lib` need the whole folder. The CLI, the plan formats and
+  `addon.sh` output are unchanged.
+
 - The add-on manifest validator refuses keys it doesn't know in more places.
   A manifest that loaded before can now fail with one of these errors, and
   `addon.sh` then skips the add-on as it does any invalid manifest:

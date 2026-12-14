@@ -147,6 +147,7 @@ bootstrap_inputs_hash() {
     # A changed add-on manifest, or reader, changes what gets registered.
     echo "addons"
     cat "$ADDON_MANIFEST_PY" 2>/dev/null || true
+    cat "$(dirname "$ADDON_MANIFEST_PY")"/addonspec/*.py 2>/dev/null || true
     for _bih_f in "$ADDONS_DIR"/*/addon.json; do
       [ -f "$_bih_f" ] || continue
       echo "$_bih_f"

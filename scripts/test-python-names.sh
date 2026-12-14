@@ -21,7 +21,7 @@ ALLOWED='
 # Tracked files only, as they are in the working tree.
 pattern='(^|[^A-Za-z0-9_.])[a-z][a-z0-9_]*\._[a-z][a-z0-9_]*\('
 hits="$(git grep -nE "$pattern" -- \
-  'scripts/*.py' 'scripts/lib/*.py' 'imessage/lib/*.py' 'imessage/mcp/*.py' \
+  'scripts/*.py' 'scripts/lib/*.py' 'scripts/lib/addonspec/*.py' 'imessage/lib/*.py' 'imessage/mcp/*.py' \
   'compose/bitwarden-broker/*/*.py' 'compose/email-imap/lib/*.py' \
   ':!scripts/test-*' || true)"
 

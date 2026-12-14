@@ -32,9 +32,10 @@ and whether anyone is watching. Hermes implements an identity as a profile.
 `compose/hermes/bootstrap-api-profile.sh` is the Hermes adapter. Compose runs
 it as two one-shot services, `hermes-api-bootstrap` (the default profile, then
 a sweep over every profile) and `hermes-browser-bootstrap` (the `browser`
-profile only), before `hermes` starts. Both mount `addons/` and
-`addon_manifest.py` read-only at `/bootstrap/addons` and
-`/bootstrap/addon_manifest.py`, and the stores of add-ons with instances under
+profile only), before `hermes` starts. Both mount `addons/`,
+`addon_manifest.py` and the `addonspec` package it imports read-only at
+`/bootstrap/addons`, `/bootstrap/addon_manifest.py` and
+`/bootstrap/addonspec`, and the stores of add-ons with instances under
 `/bootstrap/addon-data`, also read-only. The functions that apply the plans:
 
 | Plan | Function |
