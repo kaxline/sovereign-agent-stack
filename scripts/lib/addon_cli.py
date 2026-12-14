@@ -356,7 +356,7 @@ def cmd_instances(args) -> None:
     published = ({name: {t: port for t, (_ip, port) in fig["ports"].items()}
                   for name, fig in services.items()} if services else None)
     for row in addon_view.instances_view(args.addons_dir, args.data_root / "addons", args.sid,
-                                         published, _flags_arg(args.flags)):
+                                         published, _flags_arg(args.flags), manifest):
         _dump(row)
 
 

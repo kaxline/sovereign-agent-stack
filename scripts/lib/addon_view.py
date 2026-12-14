@@ -48,7 +48,7 @@ def client_url(url: str, published: dict | None) -> str | None:
 
 
 def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
-                   environ=os.environ) -> list[dict]:
+                   environ=os.environ, manifest: dict | None = None) -> list[dict]:
     """One dict per stored instance of add-on SID, from resolve_instance for
     the default profile (an instance instances-plan leaves out, for a value
     holding | or a newline, is left out here too): slug, on,
@@ -67,12 +67,15 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
     it and a level is true when its token file exists (and, for rw, the
     instance is served there). An endpoint instance's access is its stored one,
     and its header, scheme and levels come from endpoint_auth and the member's
-    stored credentials. Key and token values are never read. The manifests
-    are loaded once; a bad instance file name is warned about on stderr."""
-    manifest = None
-    for path, m, errors in checked_dir(addons_dir):
-        if path.parent.name == sid and not errors:
-            manifest = m
+    stored credentials. Key and token values are never read. A bad instance
+    file name is warned about on stderr.
+
+    MANIFEST is SID's valid manifest when the caller has loaded it already;
+    otherwise the manifests in ADDONS_DIR are loaded and checked once."""
+    if manifest is None:
+        for path, m, errors in checked_dir(addons_dir):
+            if path.parent.name == sid and not errors:
+                manifest = m
     mcp = next((e for e in mcp_entries(manifest) if "instances" in e), None) if manifest else None
     if mcp is None:
         return []
