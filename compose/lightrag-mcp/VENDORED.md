@@ -11,10 +11,10 @@ No upstream source is copied here. The `Dockerfile` installs the PyPI release an
 files of the installed package in `site-packages` at build time. Upstream `master` is at
 `0047c88` (2026-06-09), which adds an `--ssl` flag and is not released.
 
-docker-compose.yml builds this directory as the `lightrag-mcp` service (profile `rag`),
+addons/lightrag/compose.yml builds this directory as the `lightrag-mcp` service (profile `rag`),
 serving streamable HTTP at `http://lightrag-mcp:8000/mcp` and calling LightRAG at
 `lightrag:9621` with `--api-key ${LIGHTRAG_API_KEY}`. LightRAG is `ghcr.io/hkuds/lightrag:v1.5.8`
-(`docker-compose.yml`). `addons/lightrag/addon.json` registers five of upstream's 17 tools:
+(the same file). `addons/lightrag/addon.json` registers five of upstream's 17 tools:
 `query_document`, `get_documents`, `get_pipeline_status`, `get_graph_labels`,
 `check_lightrag_health`.
 

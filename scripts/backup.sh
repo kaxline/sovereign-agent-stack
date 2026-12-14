@@ -17,7 +17,7 @@
 #   data-root   ASSISTANT_DATA_ROOT, when it is not ./data, without backups/
 #               and coding-roots/
 #   dir-KEY     a directory outside all of the above that a bind mount takes
-#               from .env: each ${KEY:-default} source in docker-compose.yml
+#               from .env: each ${KEY:-default} source in the compose files
 #               and compose/ (VIKUNJA_FILES_DIR, MAIL_DRAFTS_DIR, DB_DATA_DIR,
 #               ...), plus any *DATA_DIR in .env. Left out: the mail and
 #               Messages indexes, the uv cache and OpenCode's workspace

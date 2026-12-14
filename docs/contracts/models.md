@@ -104,8 +104,8 @@ These behaviours belong to `llm-proxy` and are not part of the interface:
 | Service | Base URL | Config source |
 |---|---|---|
 | Hermes, every profile | `http://llm-proxy:4000/v1`, `model.provider=custom`, `model.api_key=local-llm` | `compose/hermes/bootstrap-api-profile.sh` |
-| LightRAG | `/lightrag/v1` for the LLM, `/embed/v1` for embeddings | `docker-compose.yml` (`LIGHTRAG_LLM_CLIENT_HOST`, `EMBEDDING_CLIENT_HOST` override them) |
-| GPT Researcher, `gptr-mcp` | `OPENAI_BASE_URL=http://llm-proxy:4000/v1` for both their LLM and `EMBEDDING` settings | the `x-gptr` block in `docker-compose.yml` |
+| LightRAG | `/lightrag/v1` for the LLM, `/embed/v1` for embeddings | `addons/lightrag/compose.yml` (`LIGHTRAG_LLM_CLIENT_HOST`, `EMBEDDING_CLIENT_HOST` override them) |
+| GPT Researcher, `gptr-mcp` | `OPENAI_BASE_URL=http://llm-proxy:4000/v1` for both their LLM and `EMBEDDING` settings | the `x-gptr` block in `addons/gptr/compose.yml` |
 | OpenCode | every provider's `baseURL` and `apiKey` | `scripts/setup.sh` writes them into `opencode/opencode.local.json` |
 
 Hermes, LightRAG, GPT Researcher, `gptr-mcp` and OpenCode wait for the gateway's healthcheck

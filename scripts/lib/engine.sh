@@ -61,3 +61,36 @@ engine_kind() {
     echo unknown
   fi
 }
+
+# Docker Compose's version against the stack's floor. Prints the version (or
+# what `docker compose version --short` printed) and returns 0 at
+# COMPOSE_TESTED or later; 1 below COMPOSE_MIN, which lacks `include:` and
+# `depends_on: required:`; 2 in between, which may work but was never run;
+# 3 when compose doesn't answer or its version can't be read.
+# docs/extending.md#host-tools states the floor.
+COMPOSE_MIN=2.20.0
+COMPOSE_TESTED=2.38.2
+compose_floor() {
+  local v
+  v="$(docker compose version --short 2> /dev/null)" || return 3
+  v="${v#v}"
+  v="${v%%[-+]*}"
+  echo "$v"
+  [[ "$v" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || return 3
+  if _version_lt "$v" "$COMPOSE_MIN"; then return 1; fi
+  if _version_lt "$v" "$COMPOSE_TESTED"; then return 2; fi
+  return 0
+}
+
+# _version_lt A B: true when dotted version A sorts before B.
+_version_lt() {
+  local IFS=. i
+  local -a a b
+  read -ra a <<< "$1"
+  read -ra b <<< "$2"
+  for i in 0 1 2; do
+    if ((${a[i]:-0} < ${b[i]:-0})); then return 0; fi
+    if ((${a[i]:-0} > ${b[i]:-0})); then return 1; fi
+  done
+  return 1
+}

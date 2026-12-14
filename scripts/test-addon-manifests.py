@@ -65,7 +65,7 @@ refused("missing permissions", variant(permissions=None), "'permissions'")
 refused("bad id", variant(id="gptr"), "reverse-domain")
 refused("built-in without builtin block", variant(builtin=None), "builtin block")
 refused("an image in a built-in manifest", variant(services__server__image="x@sha256:" + "a" * 64),
-        "keeps its image in docker-compose.yml")
+        "keeps its image in its compose file")
 refused("pin outside tools", variant(mcp__pin=["nope"]), "mcp.pin")
 refused("writeTools outside tools", variant(mcp__writeTools=["nope"]), "mcp.writeTools")
 refused("core name collision", variant(mcp__name="searxng"), "collides")

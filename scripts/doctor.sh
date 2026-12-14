@@ -21,6 +21,8 @@ source "$ROOT/scripts/lib/python.sh"
 source "$ROOT/scripts/lib/projects.sh"
 # shellcheck source=lib/buzz.sh
 source "$ROOT/scripts/lib/buzz.sh"
+# shellcheck source=lib/engine.sh
+source "$ROOT/scripts/lib/engine.sh"
 
 # doctor_py [--mount PATH]... ARGS...: python3 for doctor's checks, through
 # fast_python (lib/python.sh): the host's python3 when it works, else the
@@ -47,11 +49,14 @@ else
   bad "docker is not installed"
 fi
 
-if docker compose version >/dev/null 2>&1; then
-  ok "docker compose v2 is available"
-else
-  bad "docker compose v2 is not available"
-fi
+compose_rc=0
+compose_v="$(compose_floor)" || compose_rc=$?
+case $compose_rc in
+  0) ok "docker compose ${compose_v} is available" ;;
+  1) bad "docker compose ${compose_v} is older than v${COMPOSE_MIN}; the stack's include: needs v${COMPOSE_MIN} or later" ;;
+  2) warn "docker compose ${compose_v} is older than v${COMPOSE_TESTED}, the oldest version the stack was tested on" ;;
+  *) bad "docker compose v2 is not available${compose_v:+ (version: ${compose_v})}" ;;
+esac
 
 if docker info >/dev/null 2>&1; then
   ok "Docker daemon is running"

@@ -4,7 +4,7 @@ Every piece of the stack that runs someone else's code with local changes: the H
 and its overlays, the Hermes WebUI image and the vendored MCP adapters. Each entry gives the
 pinned version, what is changed, whether the change has gone upstream and the command that re-tests it after a bump.
 Images the stack runs unchanged (LightRAG, SearXNG, `mcp-searxng`, Postgres, Neo4j and the rest)
-are pinned in `docker-compose.yml` and not listed.
+are pinned in the compose files and not listed.
 
 Before a patch to an upstream tool lands, it is filed upstream or the reason it isn't is
 recorded. A patch over about 50 lines or touching more than one upstream file needs a decision

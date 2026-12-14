@@ -84,4 +84,4 @@ If you discover a security issue in this repository, please open a private advis
 
 ## Dependency updates
 
-Container images are pinned to version tags in `docker-compose.yml` and `.env.example`. Bump deliberately, re-run `make doctor`, and monitor upstream CVEs for production-like deployments.
+Container images are pinned to version tags in the compose files (`docker-compose.yml` and `addons/<id>/compose.yml`) and `.env.example`. Bump deliberately, re-run `make doctor`, and monitor upstream CVEs for production-like deployments.

@@ -24,7 +24,9 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "${tmp}/bin" "${tmp}/home" "${tmp}/stack"
 
 ln -s "$BASH32" "${tmp}/bin/bash"
-printf '#!/bin/sh\nexit 0\n' > "${tmp}/bin/docker"
+# Answers setup.sh's Compose floor check (compose_floor) with the tested version.
+# shellcheck disable=SC2016  # expanded by the stub, not here
+printf '#!/bin/sh\n[ "$1 $2 $3" = "compose version --short" ] && echo 2.38.2\nexit 0\n' > "${tmp}/bin/docker"
 chmod +x "${tmp}/bin/docker"
 
 cd "$ROOT"

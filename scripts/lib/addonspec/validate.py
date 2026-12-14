@@ -185,7 +185,7 @@ def validate(manifest, repo=_AUTO) -> list[str]:
             if not (isinstance(svc.get("compose"), str) and svc["compose"]):
                 err(f"services.{name}.compose must name the compose service")
             if "image" in svc:
-                err(f"services.{name}: a built-in add-on keeps its image in docker-compose.yml")
+                err(f"services.{name}: a built-in add-on keeps its image in its compose file, not the manifest")
             for key, why in REMOVED_SERVICE_FIELDS.items():
                 if key in svc:
                     err(f"services.{name}: {why}")

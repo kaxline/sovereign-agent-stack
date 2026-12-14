@@ -201,7 +201,7 @@ env_unread="$(cd "$ROOT" && grep -oE '^#? ?[A-Z][A-Z0-9_]+=' .env.example | tr -
     done)"
 for k in $env_unread; do
   case " ${env_unread_baseline} " in *" ${k} "*) continue ;; esac
-  fail "${k} in .env.example is not read: compose never interpolates it and no script reads it; delete it or pass it through docker-compose.yml (a comment or docstring mention in a script also counts as a read)"
+  fail "${k} in .env.example is not read: compose never interpolates it and no script reads it; delete it or pass it through a compose file (a comment or docstring mention in a script also counts as a read)"
 done
 
 # Running and health checks go through svc_running, service_health and
