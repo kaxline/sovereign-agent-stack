@@ -14,6 +14,7 @@ on:
       # that run Chromium under the profile.
       - "compose/bitwarden-signin/**"
       - "docker-compose.yml"
+      - "addons/bitwarden/compose.yml"
       - "scripts/lib/**"
       # test-no-host-python.sh's image part runs it without host python3.
       - "scripts/sync-terminal-backend.sh"
@@ -28,6 +29,7 @@ on:
       - "compose/hermes/**"
       - "compose/bitwarden-signin/**"
       - "docker-compose.yml"
+      - "addons/bitwarden/compose.yml"
 
 jobs:
   image-tests:

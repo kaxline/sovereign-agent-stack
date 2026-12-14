@@ -1,0 +1,322 @@
+# The bitwarden add-on's services. docker-compose.yml includes this file with
+# project_directory: ., so relative paths resolve against the repo root.
+
+services:
+  # ----------------------------------------------------------------------
+  # Bitwarden broker — vault access for browser sign-ins (docs/bitwarden.md)
+  # Profile: bitwarden (BITWARDEN_ENABLED=1)
+  # API:     http://bitwarden-broker:8099 on the internal credentials network
+  #          (hermes only), with the bearer token in broker-api/api-token
+  # Data:    BITWARDEN_HOST_DATA_DIR (default ./data/addons/bitwarden): bw/,
+  #          broker/ and secrets/. Accounts: the add-on instance store,
+  #          ${ASSISTANT_DATA_ROOT}/addons/bitwarden/instances/<slug>.json
+  #          (read-only), with each client_id in secrets/<slug>/client_id; the
+  #          local account (make vault-init) is broker/local-account.json.
+  # The image also runs bitwarden-setup (profile bitwarden-tools, started by
+  # make targets only).
+  # ----------------------------------------------------------------------
+  bitwarden-broker:
+    profiles: ["bitwarden"]
+    container_name: ${CONTAINER_PREFIX:-}bitwarden-broker
+    build: &bitwarden-build
+      context: ./compose/bitwarden-broker
+    image: &bitwarden-image ${IMAGE_PREFIX:-assistant}-bitwarden-broker:local
+    restart: unless-stopped
+    # credentials (internal) carries the API, shared with hermes alone; browser
+    # (internal) is the route to the web-browser service's CDP gateway; vault
+    # (internal) reaches the local Vaultwarden through vaultwarden-tls.
+    # bitwarden-egress, which only the broker joins, is its route to Bitwarden's
+    # servers (bw login, unlock and sync) and, through host.docker.internal, to
+    # Boundary's relay on the host's loopback. None is joined by hermes-worker,
+    # the agent's shell. The broker no longer shares hermes' network namespace,
+    # so a recreate of hermes leaves it running.
+    networks: [credentials, browser, vault, bitwarden-egress]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    # The host user, as email-imap and the Hermes readers of instances/ run:
+    # the store keeps instances/ at 0700, owned by that user.
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp
+      # The Unix socket for manual unlocks (python3 -m broker.unlock, run with
+      # docker compose exec as the same user); nothing else mounts it. The
+      # broker creates the socket mode 0600 as HERMES_UID, which is the check;
+      # the sticky bit keeps another user from removing it. No uid= or gid=:
+      # Podman refuses both on a service tmpfs, and Docker refuses Podman's U
+      # (CR 0041).
+      - /run/bitwarden-sync:mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - BITWARDEN_INSTANCES_DIR=/store/instances
+      - BITWARDEN_DATA_DIR=/data
+      - BITWARDEN_SECRETS_DIR=/secrets
+      - BITWARDEN_SYNC_MINUTES=${BITWARDEN_SYNC_MINUTES:-10}
+      - BITWARDEN_ITEMS_SYNC_SECONDS=${BITWARDEN_ITEMS_SYNC_SECONDS:-60}
+      - BITWARDEN_IDLE_LOCK_MINUTES=${BITWARDEN_IDLE_LOCK_MINUTES:-0}
+      # On the credentials network, so the bearer token is the check (the broker
+      # refuses to start off loopback without BITWARDEN_API_TOKEN_FILE).
+      - BITWARDEN_LISTEN=0.0.0.0:8099
+      - BITWARDEN_API_TOKEN_FILE=/run/bitwarden/api-token
+      # The browsers a fill or a sign-in handover may be sent to, by name
+      # (docs/contracts/browser.md). stack is this stack's web-browser service.
+      # boundary is Boundary's relay, which writes its own endpoint and the
+      # broker's token into secrets/boundary.url and secrets/boundary.token;
+      # until it does, a fill naming it reports cdp_unavailable. Its endpoint
+      # must name the host (hosts), so the broker's egress never carries the
+      # token anywhere else.
+      - |
+        BROWSER_PROVIDERS={"stack": {"url": "ws://web-browser:9222/devtools/browser/credentials",
+        "token_file": "/run/browser/stack.token"}, "boundary": {"url_file": "/secrets/boundary.url",
+        "token_file": "/secrets/boundary.token", "hosts": ["host.docker.internal", "host.containers.internal"]}}
+      - BITWARDEN_SYNC_SOCKET=/run/bitwarden-sync/sync.sock
+      - BITWARDEN_SIGNIN_SOCKET=/run/bitwarden-signin/signin.sock
+      # The local Vaultwarden's CA, written by make vault-init. bw starts with
+      # a warning when the file is absent, so cloud accounts work without it.
+      - NODE_EXTRA_CA_CERTS=/secrets/local/tls/ca.crt
+    volumes:
+      # ASSISTANT_DATA_ROOT moves the store, not BITWARDEN_HOST_DATA_DIR.
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/bitwarden/instances:/store/instances:ro
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/secrets:/secrets:ro
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/bw:/data/bw
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/broker:/data/broker
+      # The API's bearer token, in its own folder so the one hermes mounts holds
+      # nothing else. scripts/vault.sh api-token creates it (make ensure-local).
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/broker-api:/run/bitwarden:ro
+      # The credential client's token for the web-browser service, the one file
+      # of its three the broker may read. Absent, the stack provider is unusable
+      # and a fill naming it reports cdp_unavailable.
+      - ${ASSISTANT_DATA_ROOT:-./data}/web-browser/secrets/credentials:/run/browser/stack.token:ro
+      # bitwarden-signin's socket. Read-only: connecting needs no write access
+      # to the mount, and the broker cannot replace the socket.
+      - bitwarden_signin:/run/bitwarden-signin:ro
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - >-
+          import urllib.request;
+          token = open("/run/bitwarden/api-token").read().strip();
+          urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8099/health",
+          headers={"Authorization": "Bearer " + token}), timeout=3)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Sign-in Chromium for Bitwarden logins, which is every item except the ones
+  # marked agent-in-page-fill (docs/bitwarden.md).
+  # The broker sends it the password or TOTP code over a Unix socket; it fills
+  # the login page in its own Chromium and hands the session cookies back, so
+  # agent code never holds the secret. Its own network (signin, with egress),
+  # no port, and the socket volume shared only with the broker. Built FROM the
+  # Hermes image hermes runs, so its Chromium matches the agent's.
+  bitwarden-signin:
+    profiles: ["bitwarden"]
+    container_name: ${CONTAINER_PREFIX:-}bitwarden-signin
+    build:
+      context: ./compose/bitwarden-signin
+      args:
+        HERMES_AGENT_IMAGE_TAG: ${HERMES_AGENT_IMAGE_TAG:-v1.0.0}
+    image: ${IMAGE_PREFIX:-assistant}-bitwarden-signin:local
+    restart: unless-stopped
+    # Reaps Chromium's crashpad handlers, which call setsid and so leave the
+    # process group the signer kills at the end of a session.
+    init: true
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    read_only: true
+    # The per-session Chromium profile (HOME, TMPDIR, cache, crash files).
+    tmpfs:
+      - /tmp:size=512m
+    mem_limit: 768m
+    cap_drop: [ALL]
+    # Docker's default profile plus the clone, unshare and chroot cases
+    # Chromium's namespace sandbox needs (see the comment key in the file).
+    # The signer never starts Chromium with --no-sandbox; under a profile that
+    # blocks the sandbox, /health reports sandbox_unavailable.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./compose/bitwarden-signin/seccomp.json
+    environment:
+      - BITWARDEN_SIGNIN_SOCKET=/run/bitwarden-signin/signin.sock
+      - BITWARDEN_SIGNIN_IDLE_MINUTES=${BITWARDEN_SIGNIN_IDLE_MINUTES:-5}
+      - BITWARDEN_SIGNIN_ACTION_SECONDS=${BITWARDEN_SIGNIN_ACTION_SECONDS:-30}
+    networks: [signin]
+    volumes:
+      - bitwarden_signin:/run/bitwarden-signin
+    # GET /health over the socket. A signer that answers is up, including
+    # sandbox_unavailable: it refuses sessions then, but in-page fills still
+    # work and `make doctor` and vault.sh status report the state. Unhealthy
+    # only when nothing answers or the status is not one of the three.
+    healthcheck:
+      test:
+        - CMD
+        - /opt/hermes/.venv/bin/python
+        - -c
+        - >-
+          import http.client, json, socket, sys;
+          c = http.client.HTTPConnection('localhost', timeout=3);
+          c.sock = socket.socket(socket.AF_UNIX);
+          c.sock.settimeout(3);
+          c.sock.connect('/run/bitwarden-signin/signin.sock');
+          c.request('GET', '/health');
+          sys.exit(json.load(c.getresponse()).get('status') not in ('ready', 'busy', 'sandbox_unavailable'))
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # One-shot, interactive: unlocks the user's own account to create the
+  # agent's folder or collection and move items into it (make vault-init,
+  # vault-add). Shares only the internal vault network with
+  # hermes (its route to the local Vaultwarden), listens on no port, and
+  # shares no volume with it. It writes an instance's scope after creating a
+  # collection (/store/instances) and the local account
+  # (/broker/local-account.json, /secrets/local/client_id).
+  bitwarden-setup:
+    profiles: ["bitwarden-tools"]
+    build: *bitwarden-build
+    image: *bitwarden-image
+    entrypoint: ["python3", "/app/setup/setup.py"]
+    stdin_open: true
+    tty: true
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - BITWARDEN_INSTANCES_DIR=/store/instances
+      - BITWARDEN_BROKER_DIR=/broker
+      - BITWARDEN_SECRETS_DIR=/secrets
+      - NODE_EXTRA_CA_CERTS=/secrets/local/tls/ca.crt
+    volumes:
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/bitwarden/instances:/store/instances
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/secrets:/secrets
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/broker:/broker
+      # Local mode's admin token and TLS material; no other service mounts this
+      # folder whole, and the broker none of it.
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/local:/local
+    networks: [bitwarden-setup, vault]
+
+  # ----------------------------------------------------------------------
+  # Local Vaultwarden for the Bitwarden broker's local mode (docs/bitwarden.md)
+  # Profile: vault (BITWARDEN_LOCAL_ENABLED=1)
+  # Web vault: https://vaultwarden.localhost:8222 through vaultwarden-tls
+  #          (localhost-bound; VAULTWARDEN_PORT). A name of its own keeps its
+  #          cookies apart from other localhost apps. The web vault refuses
+  #          plain HTTP, even on localhost, so the browser must trust
+  #          local/tls/ca.crt once.
+  # Broker:  https://vaultwarden.vault.internal through vaultwarden-tls
+  # Data:    BITWARDEN_HOST_DATA_DIR/vaultwarden. make vault-init writes the
+  #          admin token, its hash and the TLS files under local/, which only
+  #          bitwarden-setup mounts whole, and the CA certificate to
+  #          secrets/local/tls/ca.crt for the broker.
+  # Networks: hermes and the broker reach it only through vaultwarden-tls
+  #          (vault-backend). vaultwarden-tls publishes the loopback port
+  #          on vault-host.
+  # ----------------------------------------------------------------------
+  vaultwarden:
+    profiles: ["vault"]
+    container_name: ${CONTAINER_PREFIX:-}vaultwarden
+    image: vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+    restart: unless-stopped
+    environment:
+      - SIGNUPS_ALLOWED=false
+      - INVITATIONS_ALLOWED=true
+      - DOMAIN=https://vaultwarden.localhost:${VAULTWARDEN_PORT:-8222}
+      - DISABLE_ICON_DOWNLOAD=true
+      # The Argon2id hash only; the plaintext stays in local/admin_token, which
+      # only bitwarden-setup mounts. Vaultwarden reads any setting from <NAME>_FILE.
+      - ADMIN_TOKEN_FILE=/run/vaultwarden/admin_token.phc
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/vaultwarden:/data
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/local/vaultwarden:/run/vaultwarden:ro
+    # Not default or vault: nothing on hermes' networks reaches it in plain HTTP,
+    # and with no host port the browser comes through vaultwarden-tls too.
+    networks: [vault-backend]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/alive"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+
+  # TLS for the broker and bitwarden-setup, which reach it on vault-backend, and
+  # for the user's browser on the loopback port: bw and the web vault refuse
+  # plain-HTTP servers. compose/bitwarden-tls/
+  vaultwarden-tls:
+    profiles: ["vault"]
+    container_name: ${CONTAINER_PREFIX:-}vaultwarden-tls
+    image: ${VAULTWARDEN_TLS_IMAGE:-nginx:1.30.8-alpine}
+    restart: unless-stopped
+    # The web vault for the user's browser, as https://vaultwarden.localhost:8222.
+    ports:
+      - "127.0.0.1:${VAULTWARDEN_PORT:-8222}:443"
+    # nginx keeps its default capabilities: its master process starts as root
+    # to read the mode-600 server key, then the workers drop to the nginx user.
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # Matches no variable: the template has no ${...} of its own.
+      - NGINX_ENVSUBST_FILTER=^VAULTWARDEN_TLS_
+      - NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE=1
+    cpus: 0.5
+    volumes:
+      - ./compose/bitwarden-tls/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # The folder holding only the server pair; the CA's key stays out of this
+      # container. A folder mount, so a missing file never becomes a directory.
+      - ${BITWARDEN_HOST_DATA_DIR:-./data/addons/bitwarden}/local/tls/server:/etc/nginx/tls:ro
+    networks:
+      vault:
+        aliases: [vaultwarden.vault.internal]
+      vault-backend:
+      vault-host:
+    depends_on:
+      vaultwarden:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --no-check-certificate https://127.0.0.1/alive || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  # Internal: vaultwarden and vaultwarden-tls only (Ruling R20).
+  vault-backend:
+    internal: true
+  # vaultwarden-tls's loopback port publish; nothing else joins it.
+  vault-host:
+  # bitwarden-setup's route to Bitwarden's servers, apart from hermes.
+  bitwarden-setup:
+  # bitwarden-broker only: its route to Bitwarden's servers and to the host
+  # (Boundary's relay), apart from hermes, whose credentials network carries the
+  # broker's API.
+  bitwarden-egress: {}
+  # bitwarden-signin only: its Chromium's route to the sites it signs in to.
+  signin: {}
+
+volumes:
+  # bitwarden-signin's socket folder, mounted by it and bitwarden-broker
+  # (read-only) only. The local driver mounts one tmpfs that both containers
+  # share; it is emptied when neither is running. Root-owned at mode 1777: the
+  # signer creates signin.sock under umask 0177 and chmods it 0600 as
+  # HERMES_UID (_unix_server in compose/bitwarden-signin/signer/server.py),
+  # which is the check, and the sticky bit keeps another user from removing
+  # it. No uid= or gid=: Podman drops both from a local volume's o and mounts
+  # the tmpfs root-owned, so the signer could not create its socket (CR 0042,
+  # as CR 0041 did for /run/bitwarden-sync). A volume created with other
+  # options keeps them until it is removed with docker volume rm.
+  bitwarden_signin:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "mode=1777,size=1m"
