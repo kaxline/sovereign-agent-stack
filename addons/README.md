@@ -26,14 +26,15 @@ What reads a manifest:
 
 - `scripts/sync-profiles.sh` takes the `builtin` block (`flag`, `profile`,
   `seed`) as one more row of its flag-to-profile table.
-- Both `hermes-*-bootstrap` services mount this directory and
-  `scripts/lib/addon_manifest.py`, and register the `mcp` block on each
+- Both `hermes-*-bootstrap` services mount this directory,
+  `scripts/lib/addon_manifest.py` and the `scripts/lib/addonspec` package it
+  imports, and register the `mcp` block on each
   profile listed in `mcp.profiles` while the flag is on. A profile left out
   gets no entry, and turning the flag off drops the entries. `mcp` is
   optional: Bitwarden, n8n, Signal and Buzz have none.
 
 Optional fields beyond the basics, checked by `addon_manifest.py validate`
-except where noted:
+(`scripts/lib/addonspec/validate.py`) except where noted:
 
 - `gateway`: `{platform, sync}` for an add-on that switches a Hermes chat
   platform instead of (or besides) registering an MCP server. `platform` is

@@ -5,7 +5,45 @@ finds clashes between manifests, and checked_dir() combines them: every plan
 builder reads manifests through it. The share block's accessors (share_block,
 listen_setting, endpoint_auth) live here because they validate the block
 before reading it. Imports rules and model, and compose_text only on the host
-once the repo root is found."""
+once the repo root is found.
+
+A built-in manifest may list `gates`, each {flag, profile, seed}: one more
+sync-profiles.sh row, so a second flag can switch on part of an add-on. An
+`mcp` entry or a `services` entry names one with "when": {"gate": FLAG}.
+
+Settings (and the schema of `instances`, {name, settings}) take the types in
+SETTING_TYPES. A setting with neither `default` nor `optional: true` is
+required; a secret setting may not have a default; a bool setting may name a
+`flag`, which must be a gate flag. Names that map to the same
+ADDON_<SHORT>_<NAME> key (differing only by case, - or _) are refused. Two
+`mcp` entries may not point at the same service. An `mcp` entry with `instances`
+(built-in only) registers one server per add-on instance and has no `service`,
+`path` or `name`: {name: "<prefix>{slug}", url: a template with
+{setting:<url or string setting>}, {access} (ro or rw, the level the profile
+gets) and {slug}, access?: "{setting:<choice setting offering only read and
+write>}" that caps the level, auth?: {header, scheme, secret: {ro, rw}} naming
+secret instance settings, headers?: {<header>: a template with
+{setting:<url or string setting>} and at most one {secret:<secret setting>}
+across all headers}, in place of auth, gate?: {setting: a bool instance
+setting, flag: builtin.flag or a gate}}. Without auth or a secret header the
+entry takes no key. With headers the url may be the same for every instance. An instance file
+may hold `bind`, the stack's per-instance binding: a map from profile to ro or
+rw that replaces mcp.profiles for that instance (bind_problem() has the
+rules). The name's prefix may not
+be a core server name or prefix. The entry keeps transport, timeout,
+connectTimeout, env, tools, pin, writeTools and profiles. mcp-plan skips it;
+instances-plan (instances_plan()) lists one line per instance in the add-on's
+store for the bootstrap to register. `services.<name>.mounts` and
+`commands` are checked as validate() describes them. mcp.auth was removed in
+0.3.21; mcp.instances.auth replaces it. `data.volumes` lists the
+compose volume names `scripts/addon.sh disable --purge` removes;
+scripts/test-addon-manifests.py checks they exist in docker-compose.yml.
+`data.schemas` lists the shared-Postgres schemas it drops, with their
+svc_<schema> roles (needs uses postgres; no two add-ons may share one).
+`web` ({service, path}) is the page a person opens: addon.sh list resolves
+it to a URL on the port compose publishes for that service's `port`.
+`gateway` ({platform, sync}) marks a Hermes chat platform; addon.sh runs
+its sync script when the flags change (_validate_gateway())."""
 
 from __future__ import annotations
 

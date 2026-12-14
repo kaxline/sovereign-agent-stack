@@ -17,7 +17,12 @@ the stack under another app.
   `scripts/lib/addonspec` next to it, or every plan the bootstrap reads fails
   with `ModuleNotFoundError: No module named 'addonspec'`. Copies of
   `scripts/lib` need the whole folder. The CLI, the plan formats and
-  `addon.sh` output are unchanged.
+  `addon.sh` output are unchanged. Python code that imports `addon_manifest`
+  gets the names in its `__all__`; `instances_view`, `client_url` and
+  `rw_served` moved to the host-only `scripts/lib/addon_view.py`, and
+  `compose_hermes_user` and `compose_oneshots` to
+  `scripts/lib/compose_text.py`. `addon.sh instances` no longer repeats other
+  add-ons' warnings on stderr.
 
 - The add-on manifest validator refuses keys it doesn't know in more places.
   A manifest that loaded before can now fail with one of these errors, and

@@ -2,7 +2,21 @@
 mcp_urls, mcp_keywords and service_names, and the cron fence family
 (cron_fence, cron_fence_toolsets, cron_client_allow). Line formats are the
 adapter contract in docs/contracts/agent.md and docs/contracts/tools.md.
-Imports rules, model, validate and instances."""
+Imports rules, model, validate and instances.
+
+cron_fence() lists the MCP server names and URLs the bootstrap's
+fence_mail_from_cron keeps out of platform_toolsets.cron: every MCP entry of
+every add-on whose permissions.cron is not true. With cron "ro" the add-on's name is not fenced and
+only its URLs other than the ro service's are, so a cron job keeps the ro
+entry and loses the rw one. An invalid manifest is fenced by whatever MCP
+name it carries, so a broken manifest can't open cron. An mcp.instances entry
+is fenced by the name and URL of each instance in the store (<data_dir>/<add-on
+directory>), and a URL without placeholders by itself, except with cron "ro", where the entries stay in cron with the
+key of the profile the job runs on; only api-server is held to the ro key. cron_fence_toolsets()
+does the same for the plugin toolsets of add-ons with a vaultBackend.
+cron_client_allow() lists the URLs of add-ons with permissions.cronClientAllow
+true, where the fence lets a client's entry marked cron_fence: allowed stay in
+cron (an mcp.instances URL only without placeholders)."""
 
 from __future__ import annotations
 

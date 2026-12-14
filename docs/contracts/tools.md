@@ -82,12 +82,12 @@ the storage page under [add-on store](storage.md#add-on-store).
 An instance file (`instances/<slug>.json`) may hold `bind`, the stack's per-instance binding: a map from
 identity to `ro` or `rw` that replaces `mcp.profiles` for that instance. An
 identity it leaves out gets no entry. It may raise `ro` to `rw`, but never on
-`api-server`, the unattended identity. `addon_manifest.bind_problem()` has
-the rules, and `addon.sh connect` and `configure --instance` write it.
+`api-server`, the unattended identity. `bind_problem()` in
+`scripts/lib/addonspec/instances.py` has the rules, and `addon.sh connect` and `configure --instance` write it.
 
 A slug is a lowercase letter followed by up to 30 lowercase letters, digits
-or `-`: `^[a-z][a-z0-9-]{0,30}\Z` (`SLUG_RE` in `addon_manifest.py`, which
-`addon_store.py` re-exports). An adapter that reads the store validates slugs
+or `-`: `^[a-z][a-z0-9-]{0,30}\Z` (`SLUG_RE` in `scripts/lib/addonspec/rules.py`,
+which `addon_manifest.py` and `addon_store.py` re-export). An adapter that reads the store validates slugs
 against the same rule and skips a file whose name fails it. The Actual
 launcher has its own copy in `compose/actual-mcp/src/launcher/rows.ts`.
 

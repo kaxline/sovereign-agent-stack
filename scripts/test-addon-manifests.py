@@ -1771,6 +1771,20 @@ check("the bootstraps mount the addonspec package beside it",
 check("the bootstrap's input hash covers the addonspec package",
       'cat "$(dirname "$ADDON_MANIFEST_PY")"/addonspec/*.py 2>/dev/null || true'
       in (ROOT / "compose/hermes/bootstrap-api-profile.sh").read_text())
+# addon_manifest.py is the import surface the bootstrap, addon_cli, addon_store
+# and Boundary read; the host-only modules stay out of it.
+FACADE = (ROOT / "scripts/lib/addon_manifest.py").read_text()
+check("addon_manifest.py names ENDPOINT_SECRETS (Boundary's addonShare.ts looks for it)",
+      "ENDPOINT_SECRETS" in FACADE and "ENDPOINT_SECRETS" in am.__all__)
+check("every name in addon_manifest.__all__ is defined",
+      all(hasattr(am, n) for n in am.__all__), str([n for n in am.__all__ if not hasattr(am, n)]))
+HOST_ONLY = {n for mod in (compose_text, addon_view) for n, v in vars(mod).items()
+             if getattr(v, "__module__", None) == mod.__name__}
+check("addon_manifest re-exports nothing compose_text or addon_view defines",
+      HOST_ONLY and not HOST_ONLY & set(vars(am)), str(sorted(HOST_ONLY & set(vars(am)))))
+check("addonspec imports compose_text and addon_view only inside functions",
+      not any(re.search(r"^(?:import|from) (?:compose_text|addon_view)\b", f.read_text(), re.M)
+              for f in (ROOT / "scripts/lib/addonspec").glob("*.py")))
 check("the bootstraps mount the Twenty instance store read-only",
       "- ${ASSISTANT_DATA_ROOT:-./data}/addons/twenty:/bootstrap/addon-data/twenty:ro" in block)
 check("the bootstraps set ADDON_DATA_DIR", "- ADDON_DATA_DIR=/bootstrap/addon-data" in block)
