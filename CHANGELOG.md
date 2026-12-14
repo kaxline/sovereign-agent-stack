@@ -92,6 +92,9 @@ the stack under another app.
 
 ### Fixed
 
+- The hermes bootstrap's skip stamp now covers the web-browser token file, by
+  mtime. After the token file was replaced by hand, the next start skipped the
+  bootstrap and attended profiles kept the old `WEB_BROWSER_AGENT_TOKEN`.
 - messages-mcp's `/watermark` answers 503 when its index can't be opened, as
   mail-mcp's does. It answered 200 `unavailable`, which the messages triage
   job took for a new watermark, so each index outage cost a model run or two.
@@ -176,6 +179,9 @@ the stack under another app.
   `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
+- `HERMES_PROJECTS_LIBRARY_ROOT` and `HERMES_PROJECTS_LIBRARY_DENYLIST` are no
+  longer read. Nothing in the stack set them: the projects library is always
+  `/opt/projects`, with no folder excluded by name.
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from
   `COMPOSE_PROFILES`. That was the profile's name before `core`; no compose
   profile has it now, so a value left in `.env` selects nothing.

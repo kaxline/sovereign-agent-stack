@@ -159,6 +159,7 @@ scripts/test-profile-ownership.sh               ci
 scripts/test-project-brief-prefill.py           ci
 scripts/test-project-index-refresh.sh           ci
 scripts/test-project-sources.py                 ci
+scripts/test-projects-library.py               ci image
 scripts/test-python-names.sh                    ci
 scripts/test-python-constants.sh                ci
 scripts/test-reasoning-promotion-gate.py        image
