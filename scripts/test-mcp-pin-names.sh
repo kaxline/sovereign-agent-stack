@@ -38,4 +38,9 @@ pin_mcp_tools "" crm-main get_tool_catalog learn_tools
 [ "$pinned" = "get_tool_catalog mcp__crm_main__get_tool_catalog learn_tools mcp__crm_main__learn_tools" ] \
   || fail "pin_mcp_tools pins the sanitized names ($pinned)"
 
+# Skills, add-on files and docs that spell a tool name show the model or reader
+# the registered form, so a hyphen in the server segment is always wrong there.
+hyphenated="$(grep -rnE 'mcp__[A-Za-z0-9_]*-' "${ROOT}/compose/hermes/skills" "${ROOT}/addons" "${ROOT}/docs" 2>/dev/null || true)"
+[ -z "$hyphenated" ] || fail "tool names with a hyphen in the server segment: ${hyphenated}"
+
 printf 'OK MCP pin names\n'

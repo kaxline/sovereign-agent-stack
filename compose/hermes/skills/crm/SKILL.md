@@ -1,6 +1,6 @@
 ---
 name: crm
-description: "Look up and update the user's CRM (Twenty): people, companies, opportunities, notes, tasks. Use for 'who is X at Y', 'add Z as a contact', 'log a note on the Acme deal', 'what opportunities are open', or anything about contacts, leads, deals or accounts. Uses the crm-<workspace> MCP tools (mcp__crm-main__execute_tool and so on)."
+description: "Look up and update the user's CRM (Twenty): people, companies, opportunities, notes, tasks. Use for 'who is X at Y', 'add Z as a contact', 'log a note on the Acme deal', 'what opportunities are open', or anything about contacts, leads, deals or accounts. Uses the crm-<workspace> MCP tools (mcp__crm_main__execute_tool and so on; Hermes turns the hyphen in a server name into _)."
 version: 1.0.0
 author: assistant stack (repo-shipped)
 license: MIT
