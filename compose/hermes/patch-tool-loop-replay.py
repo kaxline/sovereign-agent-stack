@@ -16,7 +16,9 @@ note to the result; with hard stops on, the third ends the turn
 call that returns something new is not counted, so re-reading a page after it
 changes stays allowed. Poller tools are exempt, as upstream exempts them.
 
-Run after patch-tool-loop-notes.py. Run scripts/test-tool-loop-replay.py on
+Run after patch-tool-loop-notes.py: the halt calls the ``_queue_loop_note``
+helper that overlay defines, so this one refuses when its marker is missing.
+Run scripts/test-tool-loop-replay.py on
 Hermes bumps.
 """
 from __future__ import annotations
@@ -28,6 +30,8 @@ GUARDRAILS = HERMES / "agent" / "tool_guardrails.py"
 RUN_AGENT = HERMES / "run_agent.py"
 METRICS = HERMES / "hermes_cli" / "observability" / "shared_metrics_harness.py"
 MARKER = "# assistant-stack: stale-replay loop guard"
+# patch-tool-loop-notes.py's MARKER, the line before its _queue_loop_note def.
+NOTES_MARKER = "# assistant-stack: tool-loop notes outside the untrusted wrapper"
 
 GUARDRAIL_EDITS = [
     # Thresholds, next to upstream's cycle constants.
@@ -119,7 +123,7 @@ def main() -> None:
     # Hermes bump never leaves a half-patched guard.
     edit_files([
         FileEdit(GUARDRAILS, GUARDRAIL_EDITS),
-        FileEdit(RUN_AGENT, RUN_AGENT_EDITS, marker="stale_replay_halt"),
+        FileEdit(RUN_AGENT, RUN_AGENT_EDITS, marker="stale_replay_halt", requires=[NOTES_MARKER]),
         FileEdit(METRICS, METRICS_EDITS, marker='"stale_replay_halt": "stale_replay"'),
     ], MARKER, TAG)
 
