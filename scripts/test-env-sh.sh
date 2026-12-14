@@ -269,6 +269,22 @@ for s in $env_reader_hits; do
   fail "${s} reads a .env file with grep | cut; use env_get or env_get_file"
 done
 
+# Data-root and ~ expansion live in lib/data-root.sh (AS-0171). Named exceptions:
+# doctor-kit.sh reads ASSISTANT_DATA_ROOT with env_get, which follows ENV_FILE
+# where data_root_raw reads ${ROOT}/.env; addon.sh's data_env_json expands a ~
+# in any data.paths variable, and expand_user_path would also make a relative
+# value absolute from ROOT, which changes what the add-on hooks receive.
+data_root_exceptions="scripts/lib/doctor-kit.sh scripts/addon.sh"
+# shellcheck disable=SC2016  # a regex: $ and {} match those characters
+data_root_hits="$(cd "$ROOT" && git grep -lE '/#\\~|== "~/"\*|ASSISTANT_DATA_ROOT:-' -- scripts upgrades Makefile \
+  ':!scripts/test-*' ':!scripts/lib/data-root.sh' || true)"
+for s in $data_root_hits; do
+  case " ${data_root_exceptions} " in
+    *" ${s} "*) continue ;;
+  esac
+  fail "${s} expands ~ or reads ASSISTANT_DATA_ROOT itself; use expand_user_path or data_root_raw from lib/data-root.sh"
+done
+
 # --- lib/env.sh: upsert_env and remove_env -------------------------------
 
 f="${tmp}/a.env"
