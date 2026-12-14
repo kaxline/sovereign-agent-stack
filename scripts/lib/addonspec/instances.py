@@ -173,6 +173,12 @@ class InstanceRow:
     headers: str = ""
     trust: str = ""
 
+    def plan_fields(self) -> list[str]:
+        """The row as the fields of an instances-plan line, in order."""
+        return [self.name, self.title, "1" if self.on else "0", self.url, self.keyenv,
+                self.keyfile, self.timeout, self.connect, " ".join(self.pins), self.reason,
+                self.header, self.scheme, " ".join(self.tools), self.headers, self.trust]
+
 
 def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile: str,
                      environ=os.environ) -> InstanceRow:

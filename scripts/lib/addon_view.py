@@ -8,24 +8,17 @@ addon_manifest does not re-export it. addon_cli imports it."""
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from addonspec.rules import (
-    SETTING_REF_RE,
-)
-from addonspec.model import (
-    mcp_entries, service_gate, truthy,
-)
-from addonspec.validate import (
-    checked_dir, endpoint_auth, share_block,
-)
+from addonspec.rules import SETTING_REF_RE
+from addonspec.model import mcp_entries, service_gate, truthy
+from addonspec.validate import checked_dir, endpoint_auth, share_block
 from addonspec.instances import (
-    instance_url, instance_with_defaults, is_endpoint, store_slugs,
+    instance_url, instance_with_defaults, is_endpoint, resolve_instance, store_slugs,
 )
-from addonspec.plans import (
-    instances_plan,
-)
+from addonspec.plans import plan_line
 
 
 def client_url(url: str, published: dict | None) -> str | None:
@@ -56,8 +49,9 @@ def client_url(url: str, published: dict | None) -> str | None:
 
 def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
                    environ=os.environ) -> list[dict]:
-    """One dict per stored instance of add-on SID, from the default profile's
-    instances-plan line (an instance with no plan line is left out): slug, on,
+    """One dict per stored instance of add-on SID, from resolve_instance for
+    the default profile (an instance instances-plan leaves out, for a value
+    holding | or a newline, is left out here too): slug, on,
     access, trust, url (the instance's own level of urls, None when it has
     none), header, scheme, levels ({"ro", "rw"}: whether that level's key file
     exists) and endpoint, then urls ({"ro", "rw"}).
@@ -73,7 +67,8 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
     it and a level is true when its token file exists (and, for rw, the
     instance is served there). An endpoint instance's access is its stored one,
     and its header, scheme and levels come from endpoint_auth and the member's
-    stored credentials. Key and token values are never read."""
+    stored credentials. Key and token values are never read. The manifests
+    are loaded once; a bad instance file name is warned about on stderr."""
     manifest = None
     for path, m, errors in checked_dir(addons_dir):
         if path.parent.name == sid and not errors:
@@ -84,12 +79,11 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
     inst = mcp["instances"]
     schema = manifest["instances"]["settings"]
     store = Path(data_dir) / sid
-    rows, url_rows = {}, {}
     flag_on = {**environ, manifest["builtin"]["flag"]: "1"}
-    for target, env in ((rows, environ), (url_rows, flag_on)):
-        for line in instances_plan(addons_dir, data_dir, "default", env):
-            fields = line.split("|")
-            target[fields[0]] = fields
+    slugs, bad = store_slugs(store)
+    for f in bad:
+        print(f"warning: {sid}: skipping instance file {f}: a slug is lowercase letters, "
+              "digits and -, starting with a letter", file=sys.stderr)
     secrets = (inst.get("auth") or {}).get("secret") or {}
     share = share_block(manifest) or {}
     share_auth = share.get("auth")
@@ -97,15 +91,18 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
     has_access = "{access}" in inst["url"]
     access_setting = SETTING_REF_RE.fullmatch(inst["access"]).group(1) if "access" in inst else None
     out = []
-    for slug in store_slugs(store)[0]:
-        fields = rows.get(inst["name"].replace("{slug}", slug))
-        if fields is None:
+    for slug in slugs:
+        row = resolve_instance(manifest, mcp, store, slug, "default", environ)
+        if plan_line(row.plan_fields(), None) is None:
             continue
+        url_row = resolve_instance(manifest, mcp, store, slug, "default", flag_on)
+        if plan_line(url_row.plan_fields(), None) is None:
+            url_row = row
         values = instance_with_defaults(store, slug, schema) or {}
         endpoint_inst = is_endpoint(values)
         access = values.get("access" if endpoint_inst else access_setting) \
             if (endpoint_inst or access_setting) else None
-        raw_url = url_rows.get(fields[0], fields)[3]
+        raw_url = url_row.url
         served_rw = rw_served(values, mcp["profiles"])
         own = "ro"
         if has_access and not endpoint_inst:
@@ -133,13 +130,13 @@ def instances_view(addons_dir: Path, data_dir: Path, sid: str, published: dict,
                       and _listener_on(manifest, listen, lv, environ)
                       for lv in ("ro", "rw")}
         else:
-            header, scheme = fields[10], fields[11]
+            header, scheme = row.header, row.scheme
             levels = {lv: bool(secrets.get(lv)) and (store / "secrets" / f"{slug}.{secrets[lv]}").is_file()
                       for lv in ("ro", "rw")}
         out.append({
-            "slug": slug, "on": fields[2] == "1",
+            "slug": slug, "on": row.on,
             "access": access if isinstance(access, str) else "",
-            "trust": "untrusted" if fields[14] == "untrusted" else "trusted",
+            "trust": "untrusted" if row.trust == "untrusted" else "trusted",
             "url": urls[own] if raw_url else None, "header": header, "scheme": scheme,
             "levels": levels,
             "endpoint": endpoint_inst,

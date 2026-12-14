@@ -468,7 +468,6 @@ null
 {'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
 {'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view twenty env=on none
 {'slug': 'badaccess', 'on': False, 'access': 'admin', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
@@ -480,7 +479,6 @@ stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowerca
 {'slug': 'readonly', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://crm2.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm2.example.com/mcp?mode=meta', 'rw': 'https://crm2.example.com/mcp?mode=meta'}}
 {'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
 {'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view twenty env=off published
 {'slug': 'badaccess', 'on': False, 'access': 'admin', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
@@ -494,7 +492,6 @@ stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowerca
 {'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
 {'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view twenty env=off none
 {'slug': 'badaccess', 'on': False, 'access': 'admin', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
@@ -507,79 +504,54 @@ stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowerca
 {'slug': 'shared', 'on': True, 'access': 'read', 'trust': 'untrusted', 'url': 'https://peer.example.com/crm?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': True, 'urls': {'ro': 'https://peer.example.com/crm?mode=meta', 'rw': 'https://peer.example.com/crm?mode=meta'}}
 {'slug': 'userinfo', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view caldav env=on published
 {'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
 {'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
 {'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view caldav env=on none
 {'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
 {'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
 {'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view caldav env=off published
 {'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
 {'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
 {'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20006/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20006/mcp', 'rw': 'http://127.0.0.1:20006/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view caldav env=off none
 {'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
 {'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
 {'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view vikunja env=on published
 {'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/api/v2/mcp', 'rw': 'http://127.0.0.1:20025/api/v2/mcp'}}
 {'slug': 'remote', 'on': True, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view vikunja env=on none
 {'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://vikunja:3456/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://vikunja:3456/api/v2/mcp', 'rw': 'http://vikunja:3456/api/v2/mcp'}}
 {'slug': 'remote', 'on': True, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view vikunja env=off published
 {'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/api/v2/mcp', 'rw': 'http://127.0.0.1:20025/api/v2/mcp'}}
 {'slug': 'remote', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view vikunja env=off none
 {'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://vikunja:3456/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://vikunja:3456/api/v2/mcp', 'rw': 'http://vikunja:3456/api/v2/mcp'}}
 {'slug': 'remote', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view actual env=on published
 {'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20003/home/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20003/home/mcp', 'rw': None}}
 {'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
 {'slug': 'rwbound', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20004/rwbound/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20003/rwbound/mcp', 'rw': 'http://127.0.0.1:20004/rwbound/mcp'}}
 {'slug': 'served', 'on': True, 'access': '', 'trust': 'trusted', 'url': 'http://127.0.0.1:20003/served/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20003/served/mcp', 'rw': 'http://127.0.0.1:20004/served/mcp'}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view actual env=on none
 {'slug': 'home', 'on': True, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
 {'slug': 'rwbound', 'on': True, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'served', 'on': True, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view actual env=off published
 {'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
 {'slug': 'rwbound', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'served', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view actual env=off none
 {'slug': 'home', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'peer', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://peer.example.com:5007/budget', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': True, 'urls': {'ro': 'http://peer.example.com:5007/budget', 'rw': 'http://peer.example.com:5007/budget'}}
 {'slug': 'rwbound', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'served', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
-stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## instances_view gptr env=on published
 ## instances_view gptr env=on none
 ## instances_view gptr env=off published

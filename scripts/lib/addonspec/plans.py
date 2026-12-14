@@ -11,24 +11,20 @@ import re
 import sys
 from pathlib import Path
 
-from .rules import (
-    SLUG_RE, TOOL_RE,
-)
+from .rules import SLUG_RE, TOOL_RE
 from .model import (
     entry_params, is_str_list, mcp_entries, raw_instance_template, raw_mcp_list, truthy,
     without_write_tools,
 )
-from .validate import (
-    checked_dir,
-)
+from .validate import checked_dir
 from .instances import (
-    InstanceRow, endpoint_url, instance_header_secret, instance_url, instance_with_defaults,
+    endpoint_url, instance_header_secret, instance_url, instance_with_defaults,
     is_endpoint, resolve_instance, store_slugs,
 )
 
 
 
-def _plan_line(fields: list[str], where: str | None) -> str | None:
+def plan_line(fields: list[str], where: str | None) -> str | None:
     """FIELDS joined with |, or None when a value holds | or a newline, which
     would split the line. WHERE names what is skipped in a warning on stderr;
     None skips without one."""
@@ -222,7 +218,7 @@ def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
                 tools, pins = without_write_tools(mcp, tools), without_write_tools(mcp, pins)
             fields = [mcp["name"], mcp.get("title", manifest["title"]), enabled, access, url, timeout, connect,
                       mcp["transport"], " ".join(tools), " ".join(pins), url]
-            line = _plan_line(fields, path.parent.name)
+            line = plan_line(fields, path.parent.name)
             if line is None:
                 continue
             managed.add(url.rstrip("/"))
@@ -233,7 +229,7 @@ def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
         urls = [u for u in urls if u.rstrip("/") not in managed]
         if urls:
             fields = [name, title, "0", "", urls[0], "0", "0", "http", "", "", " ".join(urls)]
-            line = _plan_line(fields, None)
+            line = plan_line(fields, None)
             if line is not None:
                 lines[pos] = line
     return [l for l in lines if l is not None]
@@ -334,7 +330,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
     lines = []
 
     def emit(fields: list[str], where: str) -> None:
-        line = _plan_line(fields, where)
+        line = plan_line(fields, where)
         if line is not None:
             lines.append(line)
 
@@ -372,16 +368,9 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
                 print(f"warning: {sid_dir}: skipping instance file {f}: a slug is lowercase letters, "
                       "digits and -, starting with a letter", file=sys.stderr)
             for slug in slugs:
-                emit(_row_fields(resolve_instance(manifest, mcp, store, slug, profile, environ)),
+                emit(resolve_instance(manifest, mcp, store, slug, profile, environ).plan_fields(),
                      f"{sid_dir}/{slug}")
     return lines
-
-
-def _row_fields(row: InstanceRow) -> list[str]:
-    """ROW as the fields of an instances-plan line, in the documented order."""
-    return [row.name, row.title, "1" if row.on else "0", row.url, row.keyenv, row.keyfile,
-            row.timeout, row.connect, " ".join(row.pins), row.reason, row.header, row.scheme,
-            " ".join(row.tools), row.headers, row.trust]
 
 
 def vault_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
@@ -397,7 +386,7 @@ def vault_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
         enabled = "1" if truthy(environ.get(manifest["builtin"]["flag"])) else "0"
         fields = [vb["name"], enabled, vb["profiles"].get(profile, ""), vb["plugin"],
                   " ".join(vb["tools"])]
-        line = _plan_line(fields, path.parent.name)
+        line = plan_line(fields, path.parent.name)
         if line is not None:
             lines.append(line)
     return lines
