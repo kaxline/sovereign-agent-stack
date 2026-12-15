@@ -5,8 +5,17 @@ Two clients, each with its own token and its own rules:
 - ``stack`` is the agent runtime (Hermes' driver and its dialog supervisor). It
   gets the contract's refused list: whole-jar cookie reads and writes, the
   storage domains, ``Fetch`` except the dialog-bridge pattern, ``IO.read`` and
-  the two ``Target`` escapes out of the gateway. Everything else passes, so a
-  Hermes release that calls a new method is not broken by this file.
+  the ``Target`` methods that would carry calls past these rules. Everything
+  else passes, so a Hermes release that calls a new method is not broken by this
+  file.
+
+  The rules read only the outer method, so every session the agent opens must be
+  flat: its calls then arrive here one by one with a ``sessionId``. A non-flat
+  session is driven by wrapping a call in ``Target.sendMessageToTarget``, which
+  would hide ``Network.getAllCookies`` or a ``file:`` navigation inside a string,
+  so that method is refused, and ``Target.attachToTarget`` and
+  ``Target.setAutoAttach`` pass only with ``flatten: true``. Hermes attaches
+  flattened everywhere (browser/supervisor.py, tools/browser_cdp_tool.py).
 - ``credentials`` is the credential backend (the Bitwarden broker). It gets an
   allowlist instead: the handful of methods a fill and a sign-in handover need.
   ``Network.setCookies`` is on it, which the agent client is refused, because the
@@ -55,7 +64,13 @@ _AGENT_REFUSED = {
     "Storage.clearDataForOrigin", "Storage.clearDataForStorageKey",
     "IO.read",
     "Target.exposeDevToolsProtocol", "Target.attachToBrowserTarget",
+    "Target.sendMessageToTarget",
 }
+
+# Methods that open sessions, which the agent client must open flat. CDP's
+# default is non-flat, so ``flatten`` has to be ``true``; for setAutoAttach only
+# when it turns auto-attach on.
+_ATTACH = {"Target.attachToTarget", "Target.setAutoAttach"}
 
 # Fetch methods that only answer a request already paused by an allowed
 # Fetch.enable. Anything else in the domain is refused, auth included.
@@ -98,6 +113,16 @@ def _url_verdict(params) -> tuple[str, str]:
     return ALLOW, "ok"
 
 
+def _attach_verdict(method: str, params) -> tuple[str, str]:
+    if not isinstance(params, dict):
+        return REFUSE, "not_flat"
+    if method == "Target.setAutoAttach" and params.get("autoAttach") is not True:
+        return ALLOW, "ok"
+    if params.get("flatten") is not True:
+        return REFUSE, "not_flat"
+    return ALLOW, "ok"
+
+
 def _fetch_verdict(method: str, params) -> tuple[str, str]:
     if method in _FETCH_ALLOWED:
         return ALLOW, "ok"
@@ -135,6 +160,8 @@ def verdict(role: str, method: str, params=None) -> tuple[str, str]:
         return REFUSE, "method_refused"
     if method.startswith("Fetch."):
         return _fetch_verdict(method, params)
+    if method in _ATTACH:
+        return _attach_verdict(method, params)
     if method in _NAVIGATION:
         return _url_verdict(params)
     return ALLOW, "ok"

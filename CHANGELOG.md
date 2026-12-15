@@ -113,6 +113,18 @@ the stack under another app.
 
 ### Fixed
 
+- The `web-browser` gateway refuses `Target.sendMessageToTarget` to the agent
+  client, and lets `Target.attachToTarget`, and `Target.setAutoAttach` with
+  `autoAttach: true`, through only with `flatten: true`. A non-flat session
+  carried refused calls (`Network.getAllCookies`, `IO.read`, a `file:`
+  navigation) inside a string the gateway didn't read. Hermes attaches
+  flattened, so its browser tools are unaffected; another CDP client on the
+  `stack` endpoint must do the same. The credential client's allowlist is
+  unchanged.
+- opencode-mcp resolves `.`, `..` and doubled slashes in a directory before
+  matching it against the coding roots, and gives OpenCode the resolved path.
+  `coding_start_task` accepted `<root>/../sibling` as inside the root and sent
+  it on unchanged; it now answers `needs_access` for the resolved path.
 - `crm.sh key` on a hosted Twenty with multi-workspace on: an owner of several
   workspaces got `ambiguous_workspace` from every call, because a hosted
   instance never stored `workspace_id`, and the sign-in sent the base address
