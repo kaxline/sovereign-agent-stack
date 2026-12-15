@@ -37,34 +37,14 @@ def check(label: str, ok: bool, detail: str = "") -> None:
         print(f"FAIL: {label}{': ' + detail if detail else ''}")
 
 
-MANIFEST = {
-    "id": "io.example.test.email",
-    "settings": {
-        "since": {"type": "date"},
-        "bodies": {"type": "bool", "default": False},
-        "attachments": {"type": "bool", "default": False},
-        "max_body_chars": {"type": "int", "default": 100000},
-        "interval": {"type": "int", "default": 900},
-    },
-    "instances": {"name": "account", "settings": {
-        "host": {"type": "string"},
-        "port": {"type": "port", "optional": True},
-        "security": {"type": "choice", "options": ["tls", "starttls", "plain"], "optional": True},
-        "user": {"type": "string"},
-        "address": {"type": "string", "optional": True},
-        "addresses": {"type": "list", "optional": True},
-        "mailboxes": {"type": "list"},
-        "drafts_mailbox": {"type": "string", "optional": True},
-        "password": {"type": "secret"},
-        "tls_ca": {"type": "secret", "optional": True},
-    }},
-}
+MANIFEST = json.loads((ROOT / "addons" / "email" / "addon.json").read_text(encoding="utf-8"))
 PASSWORD = "hunter2-synthetic-pw"
 BOXES = ["INBOX", "Saved 'old'"]
 
 
 def account(host="imap.example.com", **extra):
-    return {"host": host, "user": "me@example.com", "mailboxes": BOXES, "password": PASSWORD, **extra}
+    return {"host": host, "user": "me@example.com", "address": "me@example.com", "mailboxes": BOXES,
+            "password": PASSWORD, **extra}
 
 
 def build(root: Path, accounts: dict, settings: dict | None = None) -> tuple[Path, Path]:
@@ -78,6 +58,39 @@ def build(root: Path, accounts: dict, settings: dict | None = None) -> tuple[Pat
 
 def render(cfg, inst) -> str:
     return ea.render(cfg, inst, index_path="/data/index/index.sqlite")
+
+
+# The real manifest, so a change to its settings shows up here.
+check("the instance group is accounts", MANIFEST["instances"]["name"] == "accounts", str(MANIFEST["instances"]))
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    check("with no account, enable is held back on instances:accounts",
+          "instances:accounts" in st.missing(MANIFEST, root), str(st.missing(MANIFEST, root)))
+    st.apply_settings(MANIFEST, root, {"since": "2026-01-01", "drafts": True})
+    st.apply_instance(MANIFEST, root, "work", account())
+    check("account() fills every required setting of the real manifest", st.missing(MANIFEST, root) == [],
+          str(st.missing(MANIFEST, root)))
+    st.apply_instance(MANIFEST, root, "bare", {k: v for k, v in account().items() if k != "address"})
+    check("address is required", st.missing(MANIFEST, root) == ["bare.address"], str(st.missing(MANIFEST, root)))
+    try:
+        st.apply_settings(MANIFEST, root, {"interval": 299})
+        check("an interval below 300 is refused", False, "stored")
+    except st.InputError as exc:
+        check("an interval below 300 is refused", exc.setting == "interval", str(exc))
+    st.apply_settings(MANIFEST, root, {"interval": 300})
+    check("an interval of 300 is stored", ea.interval(st.addon_dir(root, MANIFEST) / "config") == 300)
+    # The store keeps an instance as given; the manifest's port and security
+    # defaults must be the ones the indexer falls back to.
+    spec = MANIFEST["instances"]["settings"]
+    d = st.addon_dir(root, MANIFEST)
+    (d / "instances" / "bare.json").unlink()
+    item = tomllib.loads(render(d / "config", d / "instances"))["accounts"]
+    work = next(a for a in item if a["id"] == "work")
+    conn = ea.mail_imap_conn.account_settings(work, Path("/"), where="work")
+    check("the indexer's port and security defaults match the manifest's",
+          "port" not in work and "security" not in work
+          and (conn["port"], conn["security"]) == (spec["port"]["default"], spec["security"]["default"]),
+          f"{work} {conn}")
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -158,25 +171,26 @@ HOSTILE = 'a"b\\c\nd]e = 1\n[x]'
 HOSTILE_HOST = 'a"b\\c]e=1[x]'  # a host can't hold whitespace; the indexer would refuse it
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()
-    cfg, inst = build(root, {"work": {"host": HOSTILE, "user": HOSTILE, "mailboxes": [HOSTILE, "ok"],
-                                      "password": PASSWORD}}, {"since": "2026-01-01"})
+    cfg, inst = build(root, {"work": {"host": HOSTILE, "user": HOSTILE, "address": "me@example.com",
+                                      "mailboxes": [HOSTILE, "ok"], "password": PASSWORD}}, {"since": "2026-01-01"})
     try:
         render(cfg, inst)
         check("a host with whitespace is refused", False, "no exception")
     except ValueError as exc:
         check("a host with whitespace is refused, naming the slug", str(exc).startswith("work: "), str(exc))
-    cfg, inst = build(root, {"work": {"host": HOSTILE_HOST, "user": HOSTILE, "mailboxes": [HOSTILE, "ok"],
-                                      "password": PASSWORD}})
+    cfg, inst = build(root, {"work": {"host": HOSTILE_HOST, "user": HOSTILE, "address": "me@example.com",
+                                      "mailboxes": [HOSTILE, "ok"], "password": PASSWORD}})
     try:
         parsed = tomllib.loads(render(cfg, inst))
         acct = parsed["accounts"][0]
         check("hostile values round-trip exactly",
-              acct["host"] == HOSTILE_HOST and acct["user"] == HOSTILE and acct["mailboxes"] == [HOSTILE, "ok"],
+              acct["host"] == HOSTILE_HOST and acct["user"] == HOSTILE and acct["address"] == "me@example.com"
+              and acct["mailboxes"] == [HOSTILE, "ok"],
               str(acct))
         check("hostile values add no keys or tables",
               set(parsed) == {"source", "index", "since", "bodies", "attachments", "max_body_chars", "accounts"}
               and len(parsed["accounts"]) == 1
-              and set(acct) == {"id", "host", "user", "mailboxes"}, str(parsed))
+              and set(acct) == {"id", "host", "user", "address", "mailboxes"}, str(parsed))
     except Exception as exc:  # noqa: BLE001
         check("hostile values parse", False, repr(exc))
     (cfg / "settings.env").write_text("ADDON_EMAIL_SINCE='x\"\\y [evil] bodies = true'\n")
@@ -188,6 +202,12 @@ with tempfile.TemporaryDirectory() as tmp:
         check("a hostile since is refused", True)
     except Exception as exc:  # noqa: BLE001
         check("a hostile since is quoted or refused", False, repr(exc))
+    cfg, inst = build(root, {"work": {"address": HOSTILE}})
+    try:
+        render(cfg, inst)
+        check("a hostile address is refused", False, "no exception")
+    except ValueError as exc:
+        check("a hostile address is refused, naming the slug", str(exc).startswith("work.address: "), str(exc))
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()

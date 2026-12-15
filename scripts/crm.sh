@@ -19,6 +19,10 @@ source "${ROOT}/scripts/lib/mcp-probe.sh"
 source "${ROOT}/scripts/lib/addon-human.sh"
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
+# shellcheck source=lib/member-key.sh
+source "${ROOT}/scripts/lib/member-key.sh"
+# shellcheck source=lib/addon-hook.sh
+source "${ROOT}/scripts/lib/addon-hook.sh"
 # shellcheck disable=SC2034  # read by lib/json-lines.sh
 JL_PREFIX=crm
 JL_JSON=0
@@ -95,6 +99,7 @@ EOF
 # JSON lines and stderr text follow docs/extending.md#json-lines. Results go
 # to fd 3, the stdout jl_init saved; json_mode sends stray stdout to stderr.
 json_mode() {
+  # shellcheck disable=SC2034  # read by lib/json-lines.sh
   JL_JSON=1
   exec 1>&2
 }
@@ -106,15 +111,6 @@ json_safe() {
     *\"* | *\\*) return 1 ;;
   esac
   [[ "$1" != *[[:cntrl:]]* ]]
-}
-
-# scripts/lib/addon_cli.py, called as scripts/addon.sh's cli() calls it. It
-# takes no lock.
-addon_cli() {
-  local mounts=(--mount "$DATA_ROOT")
-  path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
-  stack_python "${mounts[@]}" "${ROOT}/scripts/lib/addon_cli.py" \
-    --addons-dir "$ADDONS" --data-root "$DATA_ROOT" "$@"
 }
 
 stored() {
@@ -133,10 +129,7 @@ load_rows() {
     [[ -f "$f" ]] && { any=1; break; }
   done
   if [[ -n "$any" ]]; then
-    local mounts=(--mount "$DATA_ROOT")
-    path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
-    ROWS="$(ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" stack_python "${mounts[@]}" \
-      --env ASSISTANT_DATA_ROOT --env ADDONS_DIR -I "${ROOT}/scripts/twenty_admin.py" list)" \
+    ROWS="$(stack_python_store -I "${ROOT}/scripts/twenty_admin.py" list)" \
       || jl_die "can't read the workspaces in ${STORE}"
   fi
   ROWS_LOADED=1
@@ -216,16 +209,15 @@ SQL
 # (bash's dynamic scope); the values reach the container as environment, not
 # argv.
 crm_admin() {
-  local base="http://twenty-server:3000" data pf="$password_file" name
+  local base="$LOCAL_URL" data pf="$password_file" name
   data="$(data_dir)"
-  local opts=(--network-of twenty-server --mount "$data" --mount "$STORE")
-  path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
+  local opts=(--network-of twenty-server --mount "$data")
   if [[ -n "$pf" ]]; then
     [[ "$pf" == /* ]] || pf="${ROOT}/${pf}"
     opts+=(--mount "$(dirname "$pf")")
   fi
   for name in TWENTY_BASE_URL TWENTY_USERNAME TWENTY_PASSWORD TWENTY_PASSWORD_FILE \
-    TWENTY_MULTIWORKSPACE ASSISTANT_DATA_ROOT ADDONS_DIR TWENTY_DATA_DIR; do
+    TWENTY_MULTIWORKSPACE TWENTY_DATA_DIR; do
     opts+=(--env "$name")
   done
   [[ "${STACK_PYTHON:-}" == host ]] && base="http://127.0.0.1:$(env_get TWENTY_PORT 3000)"
@@ -234,10 +226,8 @@ crm_admin() {
   TWENTY_PASSWORD="$password" \
   TWENTY_PASSWORD_FILE="$pf" \
   TWENTY_MULTIWORKSPACE="$(env_get TWENTY_MULTIWORKSPACE 0)" \
-  ASSISTANT_DATA_ROOT="$DATA_ROOT" \
-  ADDONS_DIR="$ADDONS" \
   TWENTY_DATA_DIR="$data" \
-    stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "$@"
+    stack_python_store "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "$@"
 }
 
 # Reads the owner login from .env into the caller's username, password and
@@ -318,11 +308,10 @@ to_phases() {
 # add-on's flag value (1 after init has turned it on). Returns 1 with no output
 # when the plan can't be read. Key values never leave the plan.
 registered_mcp() {
-  local mounts=(--mount "$DATA_ROOT") profile plan="" one
-  path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
+  local profile plan="" one
   for profile in default api-server; do
     one="$(TWENTY_MCP_ENABLED="$1" TWENTY_LOCAL_ENABLED="$(env_get TWENTY_LOCAL_ENABLED 0)" \
-      stack_python "${mounts[@]}" --env TWENTY_MCP_ENABLED --env TWENTY_LOCAL_ENABLED \
+      stack_python_store --env TWENTY_MCP_ENABLED --env TWENTY_LOCAL_ENABLED \
       -I "${ROOT}/scripts/lib/addon_manifest.py" instances-plan "$ADDONS" "${DATA_ROOT}/addons" "$profile")" \
       || return 1
     plan="${plan}${one}"$'\n'
@@ -457,23 +446,17 @@ for name in ("key_ro", "key_rw"):
     print("has_" + name[4:] + "\t" + ("1" if ok else "0"))
 '
 
+# connect_probe's extra arm: Twenty answers 403 to a key without access.
+probe_refused() {
+  [[ "$1" != 403 ]] || jl_fail no_access "$JL_STEP" "Twenty refuses $2 (HTTP 403)"
+}
+
 # addon.sh's connect hook. Checks the values on stdin and each key against
 # <url>/mcp; stores nothing (addon.sh writes the instance after this passes).
 cmd_connect() {
-  local slug="" json=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      # addon.sh connect --force: the hook checks the new values as for a
-      # new workspace, and addon.sh replaces the stored one.
-      --replace) shift ;;
-      *) jl_die "unknown option for connect: $1" bad_input ;;
-    esac
-  done
-  [[ -n "$json" ]] || jl_die "connect is addon.sh's hook: crm.sh connect --slug S --json, values on stdin" bad_input
+  hook_parse crm.sh connect "" "$@"
   json_mode
-  jl_need_slug "$slug"
+  local slug="$HOOK_SLUG"
 
   local tmpd
   tmpd="$(umask 077 && mktemp -d)"
@@ -481,61 +464,16 @@ cmd_connect() {
   local parsed
   parsed="$(stack_python --mount "$tmpd" -I -c "$CONNECT_PY" "$tmpd")" \
     || jl_fail bad_input "" "couldn't read the values on stdin"
-  local name value url="" access="" local_="" has_ro="" has_rw=""
-  while IFS="$(printf '\t')" read -r name value; do
-    case "$name" in
-      error) jl_fail bad_input "" "$value" ;;
-      url) url="$value" ;;
-      access) access="$value" ;;
-      local) local_="$value" ;;
-      has_ro) has_ro="$value" ;;
-      has_rw) has_rw="$value" ;;
-    esac
-  done <<EOF
-$parsed
-EOF
-  [[ "$url" != - && -n "$url" ]] || jl_fail bad_input "" "url must be an http(s) URL"
-  [[ "$access" != - && -n "$access" ]] || jl_fail bad_input "" "access must be read or write"
-  [[ "$local_" != bad ]] || jl_fail bad_input "" "local must be true or false"
-  [[ "$local_" == 1 ]] || local_=0
-
-  url="$(jl_norm_url "$url")"
-  local is_local_url=0
-  [[ "$url" == "$LOCAL_URL" ]] && is_local_url=1
-  if [[ "$local_" == 1 && "$is_local_url" == 0 ]]; then
-    jl_fail local_mismatch "$JL_STEP" "local is true, but the URL isn't ${LOCAL_URL}"
-  fi
-  if [[ "$local_" == 0 && "$is_local_url" == 1 ]]; then
-    jl_fail local_mismatch "$JL_STEP" "${LOCAL_URL} is the local instance; send local: true"
-  fi
-  if [[ "$local_" == 1 ]] && ! env_true TWENTY_LOCAL_ENABLED; then
-    jl_fail local_off "$JL_STEP" "the local instance is off (TWENTY_LOCAL_ENABLED=0)"
-  fi
-  if [[ "$access" == write && "$has_rw" != 1 ]]; then
-    jl_fail missing_key "$JL_STEP" "write access needs key_rw"
-  fi
-  if [[ "$access" == read && "$has_ro" != 1 ]]; then
-    jl_fail missing_key "$JL_STEP" "read access needs key_ro"
-  fi
+  connect_values "$parsed"
+  local url
+  url="$(jl_norm_url "$CV_URL")"
+  connect_local_checks "$url" "$LOCAL_URL" "the local instance" TWENTY_LOCAL_ENABLED key
 
   # The host reaches the local instance on its published port.
   local check="$url"
-  [[ "$local_" == 1 ]] && check="http://127.0.0.1:$(env_get TWENTY_PORT 3000)"
-  local kind code
-  for kind in key_rw key_ro; do
-    [[ -f "${tmpd}/${kind}" ]] || continue
-    JL_STEP="check-${kind//_/-}"
-    jl_setup "$JL_STEP" running ",\"message\":$(jl_str "${kind}: checking")"
-    code="$(mcp_status "$check" "${tmpd}/${kind}")"
-    case "$code" in
-      200) jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "${kind}: Twenty accepts it")" ;;
-      401) jl_fail login_refused "$JL_STEP" "Twenty rejects ${kind} (HTTP 401)" ;;
-      403) jl_fail no_access "$JL_STEP" "Twenty refuses ${kind} (HTTP 403)" ;;
-      timeout) jl_fail timeout "$JL_STEP" "no answer from ${url}/mcp within ${MCP_PROBE_TIMEOUT} seconds" ;;
-      000) jl_fail server_unreachable "$JL_STEP" "no answer from ${url}/mcp; check the URL" ;;
-      *) jl_fail server_unreachable "$JL_STEP" "${url}/mcp answered HTTP ${code} for ${kind}" ;;
-    esac
-  done
+  [[ "$CV_LOCAL" == 1 ]] && check="http://127.0.0.1:$(env_get TWENTY_PORT 3000)"
+  connect_probe Twenty "$url" "$check" "$tmpd" key "" /mcp probe_refused
+  local kind
   for kind in key_rw key_ro; do
     [[ -f "${tmpd}/${kind}" ]] || continue
     JL_STEP="check-tools"
@@ -558,24 +496,8 @@ EOF
 # addon.sh's disconnect hook. addon.sh removes the instance files afterwards;
 # for a local workspace the note says the workspace stays in Twenty.
 cmd_disconnect() {
-  local slug="" json=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      *) jl_die "unknown option for disconnect: $1" bad_input ;;
-    esac
-  done
-  [[ -n "$json" ]] || jl_die "disconnect is addon.sh's hook: crm.sh disconnect --slug S --json (crm.sh remove forgets a workspace)" bad_input
-  json_mode
-  jl_need_slug "$slug"
-  # Read straight from the file (addon_store writes json.dumps(indent=2)), so
-  # an unreadable store can't fail the hook.
-  if [[ "$(jl_get --json "${STORE}/instances/${slug}.json" local)" == true ]]; then
-    jl_done "\"account\":$(jl_value "$slug"),\"message\":$(jl_str "The workspace and its keys still exist in Twenty; delete them there if you're done with them")"
-  else
-    jl_done "\"account\":$(jl_value "$slug")"
-  fi
+  disconnect_hook crm.sh " (crm.sh remove forgets a workspace)" \
+    "The workspace and its keys still exist in Twenty; delete them there if you're done with them" "$@"
 }
 
 # add (make crm-add): asks for the keys in a terminal and pipes the
@@ -673,15 +595,8 @@ cmd_access() {
   if [[ "$access" == write && "$(row_get "$slug" key_rw)" != true ]]; then
     jl_die "${slug} has no TWENTY_KEY_RW; write access needs one" missing_key
   fi
-  local errf rrc=0
-  errf="$(mktemp)"
-  jl_on_exit "rm -f '$errf'"
-  printf '{"access":"%s"}' "$access" | "${ADDON_SH:-${ROOT}/scripts/addon.sh}" configure twenty --instance "$slug" > /dev/null 2> "$errf" \
-    || jl_die "couldn't store the access setting for ${slug}: $(grep -v '^[[:space:]]*$' "$errf" | tail -1 || true)"
-  jl_log "Set TWENTY_ACCESS=${access} for ${slug}"
-  hermes_reload "$errf" || rrc=$?
-  [[ "$rrc" != 1 ]] || jl_die "stored the access, but a Hermes bootstrap failed: $(grep -v '^[[:space:]]*$' "$errf" | tail -1 || true)"
-  [[ "$rrc" != 2 ]] || jl_log "warning: vault.sh reload-plugins failed; run make hermes-reload"
+  configure_reload twenty "$slug" "{\"access\":\"${access}\"}" jl_die \
+    "couldn't store the access setting for ${slug}" "stored the access" "Set TWENTY_ACCESS=${access} for ${slug}"
 }
 
 # The slug open, login-link and key use without --slug: main, else the only
@@ -721,94 +636,15 @@ cmd_login_link() {
   crm_admin login-link --slug "$slug"
 }
 
-# key_finish ACTION JSON RC OUT: ends a key command from twenty_admin.py key's
-# stdout. On success OUT is "id<TAB>token" lines for create, "id<TAB>name<TAB>
-# revoked(0|1)" lines for list and empty for revoke; on failure one
-# "CODE<TAB>message" line (anything else is command_failed).
-key_finish() {
-  local action="$1" json="$2" rc="$3" out="$4" line code msg id token name revoked list="" sep=""
-  if [[ "$rc" != 0 ]]; then
-    line="${out%%$'\n'*}"
-    code=command_failed
-    msg="twenty_admin.py key ${action} failed (exit ${rc})"
-    if [[ "$line" == *$'\t'* && "${line%%$'\t'*}" =~ ^[a-z_]+$ ]]; then
-      code="${line%%$'\t'*}"
-      msg="${line#*$'\t'}"
-    fi
-    jl_fail "$code" "" "$msg"
-  fi
-  case "$action" in
-    create)
-      IFS=$'\t' read -r id token <<< "$out"
-      [[ -n "$id" && -n "$token" ]] || jl_fail command_failed "" "the key helper returned no token"
-      if [[ "$json" == 1 ]]; then
-        jl_done "\"id\":$(jl_value "$id"),\"token\":$(jl_value "$token")"
-      else
-        printf '%s\n' "$token" >&3
-      fi ;;
-    revoke) jl_done "" ;;
-    list)
-      while IFS=$'\t' read -r id name revoked; do
-        [[ -n "$id" ]] || continue
-        if [[ "$json" == 1 ]]; then
-          list="${list}${sep}{\"id\":$(jl_value "$id"),\"name\":$(jl_value "$name"),\"revoked\":$([[ "$revoked" == 1 ]] && echo true || echo false)}"
-          sep=,
-        else
-          printf '%s %s\n' "$id" "$name" >&3
-        fi
-      done <<< "$out"
-      jl_done "\"keys\":[${list}]" ;;
-  esac
-}
-
 # One person's API key on the local instance or a hosted workspace, run by
 # Boundary. The result goes to fd 3: with --json one done line, without it the
 # token (create) or "id name" lines (list). A failure is the protocol's error
 # line (docs/crm.md lists the names).
 cmd_key() {
-  local action="${1:-}" name="" access="" id="" slug="" owner_stdin="" login="" json="$JL_JSON"
-  [[ $# -eq 0 ]] || shift
-  case "$action" in
-    create | revoke | list) ;;
-    *) jl_die "usage: crm.sh key create|revoke|list (crm.sh --help)" bad_input ;;
-  esac
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --name) jl_need_value "$@"; name="$2"; shift 2 ;;
-      --access) jl_need_value "$@"; access="$2"; shift 2 ;;
-      --id) jl_need_value "$@"; id="$2"; shift 2 ;;
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --owner-stdin) owner_stdin=1; shift ;;
-      --json) shift ;;
-      *) jl_die "unknown option for key ${action}: $1" bad_input ;;
-    esac
-  done
+  key_parse crm.sh "" email "$@"
   exec 1>&2
-  [[ -z "$slug" ]] || jl_need_slug "$slug"
-  local args=()
-  case "$action" in
-    create)
-      [[ -n "$name" ]] || jl_die "key create needs --name" bad_input
-      [[ "$access" == read || "$access" == write ]] || jl_die "key create needs --access read or write" bad_input
-      [[ -z "$id" ]] || jl_die "unknown option for key create: --id" bad_input
-      args+=(--name "$name" --access "$access") ;;
-    revoke)
-      [[ -n "$id" ]] || jl_die "key revoke needs --id" bad_input
-      [[ -z "$name$access" ]] || jl_die "key revoke takes only --id and --slug" bad_input
-      args+=(--id "$id") ;;
-    list)
-      [[ -n "$name" ]] || jl_die "key list needs --name" bad_input
-      [[ -z "$id$access" ]] || jl_die "key list takes only --name and --slug" bad_input
-      args+=(--name "$name") ;;
-  esac
-  if [[ -n "$owner_stdin" ]]; then
-    # Read with the builtin, before anything else can consume stdin. The login
-    # then travels only through this shell's memory and a pipe to
-    # twenty_admin.py: no argv, no environment, no container env.
-    IFS= read -r -d '' login || true
-    [[ -n "${login//[[:space:]]/}" ]] || jl_die "--owner-stdin needs {\"email\", \"password\"} on stdin; stdin is empty" bad_input
-    args+=(--owner-stdin)
-  fi
+  local action="$KEY_ACTION" slug="$KEY_SLUG" owner_stdin="$KEY_OWNER_STDIN"
+  local args=("${KEY_ARGS[@]}")
   load_rows
   [[ -n "$slug" ]] || slug="$(default_slug)"
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init or make crm-add" not_found
@@ -823,24 +659,20 @@ cmd_key() {
     local username password password_file
     owner_env_check --require
     out="$(crm_admin "${args[@]}")" || rc=$?
-    key_finish "$action" "$json" "$rc" "$out"
+    key_finish "twenty_admin.py key" "$action" "$rc" "$out" revoked
     return
   fi
-  local opts=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR)
-  path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
-  if [[ -n "$owner_stdin" ]]; then
-    # printf is a builtin: the pipe's writer is a subshell, not a new program.
-    out="$(printf '%s' "$login" | ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}")" || rc=$?
-    key_finish "$action" "$json" "$rc" "$out"
-    return
+  local opts=()
+  if [[ -z "$owner_stdin" ]]; then
+    [[ -n "${TWENTY_OWNER_EMAIL:-}" && -n "${TWENTY_OWNER_PASSWORD:-}" ]] \
+      || jl_die "set TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD in the environment for workspace '${slug}'" missing_settings
+    opts=(--env TWENTY_OWNER_EMAIL --env TWENTY_OWNER_PASSWORD)
   fi
-  [[ -n "${TWENTY_OWNER_EMAIL:-}" && -n "${TWENTY_OWNER_PASSWORD:-}" ]] \
-    || jl_die "set TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD in the environment for workspace '${slug}'" missing_settings
-  opts+=(--env TWENTY_OWNER_EMAIL --env TWENTY_OWNER_PASSWORD)
-  out="$(ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-    stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}")" || rc=$?
-  key_finish "$action" "$json" "$rc" "$out"
+  # printf is a builtin: the pipe's writer is a subshell, not a new program.
+  # Without --owner-stdin the login is empty and twenty_admin.py reads nothing.
+  out="$(printf '%s' "$KEY_LOGIN" \
+    | stack_python_store ${opts[@]+"${opts[@]}"} -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}")" || rc=$?
+  key_finish "twenty_admin.py key" "$action" "$rc" "$out" revoked
 }
 
 cmd_open() {

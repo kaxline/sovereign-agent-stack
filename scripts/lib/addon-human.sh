@@ -2,7 +2,8 @@
 # and scripts/crm.sh run addon.sh connect, disconnect and configure for their
 # make targets and print their own "[prefix]" lines instead of JSON.
 #
-# Needs ROOT, stack_python and lib/env.sh (hermes_bootstraps_forced). ADDON_SH and VAULT_SH, when set, replace
+# Needs ROOT, stack_python, lib/env.sh (hermes_bootstraps_forced) and, for
+# configure_reload, lib/json-lines.sh. ADDON_SH and VAULT_SH, when set, replace
 # scripts/addon.sh and scripts/vault.sh (test hooks).
 # shellcheck shell=bash
 
@@ -52,4 +53,22 @@ sys.exit(0 if seen else 3)
 hermes_reload() {
   hermes_bootstraps_forced > /dev/null 2> "$1" < /dev/null || return 1
   "${VAULT_SH:-${ROOT}/scripts/vault.sh}" reload-plugins > /dev/null 2>&1 < /dev/null || return 2
+}
+
+# configure_reload SID SLUG JSON FAIL NOT_STORED STORED [LOG]: pipes JSON to
+# addon.sh configure SID --instance SLUG, then hermes_reload. FAIL is a
+# function called with one message, which ends the run: "NOT_STORED: <last
+# stderr line>" when configure fails, "STORED, but a Hermes bootstrap failed:
+# <last stderr line>" when a bootstrap does. A failed reload-plugins is only a
+# warning. LOG, when given, is logged between the two steps.
+configure_reload() {
+  local sid="$1" slug="$2" json="$3" fail="$4" not_stored="$5" stored="$6" log="${7:-}" errf rrc=0
+  errf="$(mktemp)"
+  jl_on_exit "rm -f '$errf'"
+  printf '%s' "$json" | "${ADDON_SH:-${ROOT}/scripts/addon.sh}" configure "$sid" --instance "$slug" > /dev/null 2> "$errf" \
+    || "$fail" "${not_stored}: $(grep -v '^[[:space:]]*$' "$errf" | tail -1 || true)"
+  [[ -z "$log" ]] || jl_log "$log"
+  hermes_reload "$errf" || rrc=$?
+  [[ "$rrc" != 1 ]] || "$fail" "${stored}, but a Hermes bootstrap failed: $(grep -v '^[[:space:]]*$' "$errf" | tail -1 || true)"
+  [[ "$rrc" != 2 ]] || jl_log "warning: vault.sh reload-plugins failed; run make hermes-reload"
 }
