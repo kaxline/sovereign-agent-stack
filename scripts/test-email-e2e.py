@@ -2,7 +2,7 @@
 """The email add-on end to end, through scripts/addon.sh, against GreenMail.
 
 Synthetic mail only: GreenMail and the users, passwords and messages from
-scripts/test-mail-imap.py exist only for this run. Everything runs in a
+scripts/lib/greenmail_imap.py exist only for this run. Everything runs in a
 throwaway compose project, email-e2e-<random>, from a copy of this checkout in
 a temp directory: its own .env (copied from .env.example), ASSISTANT_DATA_ROOT
 in the temp directory, IMAGE_PREFIX and CONTAINER_PREFIX set to the project
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import email
 import email.policy
-import importlib.util
+import imaplib
 import json
 import os
 import secrets
@@ -42,13 +42,13 @@ sys.path.insert(0, str(REPO / "compose" / "mail-mcp"))
 sys.path.insert(0, str(REPO / "scripts" / "lib"))
 import testkit  # noqa: E402,F401  SIGTERM raises SystemExit, so the finally in main() removes the compose project
 
-_spec = importlib.util.spec_from_file_location("test_mail_imap", HERE / "test-mail-imap.py")
-tmi = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(tmi)
+import greenmail_imap as tmi  # noqa: E402
 
 import drafts  # noqa: E402  compose/mail-drafts-mcp
-import mail_imap_conn  # noqa: E402  compose/email-imap/lib, on the path through tmi
+import mail_imap_conn  # noqa: E402  compose/email-imap/lib, on the path through greenmail_imap
+import mail_index as mi  # noqa: E402  compose/email-imap/lib
 import mail_query as mq  # noqa: E402  compose/mail-mcp
+import synthetic_mail as sm  # noqa: E402
 
 PASSWORD = tmi.PASSWORD
 WRONG_PASSWORD = "synthetic-wrong-pw"  # given to one account to check a refused login
@@ -389,7 +389,7 @@ def run(stack: Stack) -> None:
     os.environ[tmi.PASSWORD_ENV] = PASSWORD
     host_cfg = tmi.write_config(stack.tmp, port, {user: SCOPE[slug] for slug, user in INSTANCES.items()},
                                 index=stack.tmp / "host" / "index.sqlite", name="host")
-    tmi.mi.run(tmi.mi.load_config(host_cfg))
+    mi.run(mi.load_config(host_cfg))
     want = tmi.rows(stack.tmp / "host" / "index.sqlite")
     expect(set(got) == set(want) and len(got) > 0,
            f"the add-on indexes the same {len(want)} messages as the host IMAP source")
@@ -484,11 +484,11 @@ def run(stack: Stack) -> None:
     home_before = {mid for mid, r in index_rows("before-refused").items() if r["account"] == "home"}
     stack.addon_ok("configure", "email", "--instance", "home", values={"password": WRONG_PASSWORD})
     conn = tmi.admin(port, "work")
-    fresh = tmi.sm.build_message(tmi.sm.Spec(
-        rowid=998, account="work", mailbox="INBOX", sender=("Avery Kim", "avery@example.com"), to=[tmi.sm.WORK_ME],
+    fresh = sm.build_message(sm.Spec(
+        rowid=998, account="work", mailbox="INBOX", sender=("Avery Kim", "avery@example.com"), to=[sm.WORK_ME],
         subject="New for work while home is refused", date="Fri, 09 Oct 2026 09:00:00 +0000", text="Hello."))
-    conn.append("INBOX", "()", tmi.imaplib.Time2Internaldate(time.time()),
-                fresh.as_bytes(policy=tmi.sm.POLICY.clone(linesep="\r\n")))
+    conn.append("INBOX", "()", imaplib.Time2Internaldate(time.time()),
+                fresh.as_bytes(policy=sm.POLICY.clone(linesep="\r\n")))
     conn.logout()
     seen = len(pass_lines(stack))
     stack.compose("restart", "email-indexer")
