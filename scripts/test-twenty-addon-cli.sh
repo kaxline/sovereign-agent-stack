@@ -23,6 +23,8 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 BASH_UNDER_TEST=bash
 [ -x /bin/bash ] && BASH_UNDER_TEST=/bin/bash
 
@@ -32,17 +34,11 @@ tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap '[ -n "${KEEP_TMP:-}" ] && echo "kept $tmp" || rm -rf "$tmp"' EXIT
 root="${tmp}/stack"
 data="${tmp}/dataroot"
-mkdir -p "${root}/scripts/lib" "$data" "${tmp}/bin" "${tmp}/out"
+mkdir -p "$data" "${tmp}/bin" "${tmp}/out"
+testkit_addon_stack "$root" scripts/sync-profiles.sh scripts/crm.sh scripts/twenty_admin.py
 # addon.sh's reload step calls vault.sh reload-plugins.
 printf '#!/bin/sh\nexit 0\n' > "${root}/scripts/vault.sh"
 chmod +x "${root}/scripts/vault.sh"
-for f in addon.sh sync-profiles.sh crm.sh twenty_admin.py; do
-  cp "${REPO}/scripts/${f}" "${root}/scripts/"
-done
-for f in env.sh data-root.sh secret.sh python.sh mcp-probe.sh addon-human.sh json-lines.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py addon_view.py atomic_write.py compose_text.py; do
-  cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/"
-done
-cp -R "${REPO}/scripts/lib/addonspec" "${root}/scripts/lib/"
 cp -R "${REPO}/addons" "${root}/addons"
 cp "${REPO}/docker-compose.yml" "${root}/"
 # The env readers take a key's first line, so ASSISTANT_DATA_ROOT and
@@ -95,10 +91,7 @@ unset ASSISTANT_DATA_ROOT ADDONS_DIR COMPOSE_PROJECT_NAME CRM_WORKSPACES_DIR ENV
 repo_before="$(git -C "$REPO" status --porcelain 2>/dev/null || true)"
 store="${data}/addons/twenty"
 
-fail=0
 n=0
-ok() { echo "ok: $1"; }
-bad() { echo "FAIL: $1"; fail=1; }
 
 # addon [args...] < stdin: addon.sh with stdout in $out, stderr in $err and
 # the exit code in $rc.
@@ -142,7 +135,6 @@ no_keys() {
   done
   ok "$1: no key in the output"
 }
-mode_of() { stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1"; }
 has_line() { grep -q "$1" "$2"; }
 lacks_line() { ! grep -q "$1" "$2"; }
 absent() { for p in "$@"; do [ ! -e "$p" ] || return 1; done; }
@@ -380,9 +372,4 @@ ok "no key in any stub argv"
 t "no temp file left in TMPDIR" test -z "$(ls -A "${tmp}/hosttmp")"
 t "the repo's working tree is unchanged" test "$(git -C "$REPO" status --porcelain 2>/dev/null || true)" = "$repo_before"
 
-if [ "$fail" = 0 ]; then
-  echo "all Twenty add-on CLI checks passed"
-else
-  echo "Twenty add-on CLI checks FAILED"
-  exit 1
-fi
+finish "all Twenty add-on CLI checks passed"

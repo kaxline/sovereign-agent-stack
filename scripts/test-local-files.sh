@@ -9,8 +9,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export STACK_PYTHON=host
 
-fail=0
-bad() { printf 'FAIL: %s\n' "$1" >&2; fail=1; }
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 
 # A scratch ROOT holding the tracked templates and .env.example.
 new_root() {
@@ -38,7 +38,7 @@ for f in compose/hermes/api-server.env compose/hermes/browser.env searxng/settin
   [[ -f "$root/$f" ]] || bad "$f was not created"
 done
 # terminal-ssh.yml mounts the worker key; make up used to leave it to setup.sh.
-[[ "$(stat -c %a "$root/compose/hermes/worker/ssh/id_ed25519" 2>/dev/null || stat -f %Lp "$root/compose/hermes/worker/ssh/id_ed25519")" == 600 ]] \
+[[ "$(mode_of "$root/compose/hermes/worker/ssh/id_ed25519")" == 600 ]] \
   || bad "the worker private key is not mode 600"
 grep -q 'hermes-worker$' "$root/compose/hermes/worker/ssh/id_ed25519.pub" || bad "the worker public key has no hermes-worker comment"
 api_key="$(key_of "$root/compose/hermes/api-server.env" API_SERVER_KEY)"
@@ -137,5 +137,4 @@ if grep -nE '^(ensure_hermes_env_files|sync_searxng_secret|ensure_opencode_local
   bad "a local-file function is defined outside scripts/lib/local-files.sh"
 fi
 
-[[ "$fail" == 0 ]] || exit 1
-echo "local-files: ok"
+finish "local-files: ok"

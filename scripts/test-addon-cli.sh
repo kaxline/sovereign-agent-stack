@@ -7,6 +7,8 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 BASH_UNDER_TEST=bash
 [ -x /bin/bash ] && BASH_UNDER_TEST=/bin/bash
 
@@ -15,12 +17,8 @@ BASH_UNDER_TEST=bash
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 root="${tmp}/stack"
-mkdir -p "${root}/scripts/lib" "${tmp}/bin" "${tmp}/out"
-cp "${REPO}/scripts/addon.sh" "${REPO}/scripts/sync-profiles.sh" "${REPO}/scripts/fixture-init.sh" "${REPO}/scripts/fixture-prepare.sh" "${REPO}/scripts/fixture-connect.sh" "${root}/scripts/" 2>/dev/null || true
-for f in env.sh data-root.sh secret.sh python.sh json-lines.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py addon_view.py atomic_write.py compose_text.py; do
-  cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/" 2>/dev/null || true
-done
-cp -R "${REPO}/scripts/lib/addonspec" "${root}/scripts/lib/"
+mkdir -p "${tmp}/bin" "${tmp}/out"
+testkit_addon_stack "$root" scripts/sync-profiles.sh scripts/fixture-init.sh scripts/fixture-prepare.sh scripts/fixture-connect.sh
 cp -R "${REPO}/addons" "${root}/addons"
 # addon_cli.py reads one-shots from the docker-compose.yml beside scripts/.
 cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-compose.yml"
@@ -196,10 +194,7 @@ export STUB_LOG="${tmp}/stub.log"
 : > "$STUB_LOG"
 unset ASSISTANT_DATA_ROOT COMPOSE_PROJECT_NAME 2>/dev/null || true
 
-fail=0
 n=0
-ok() { echo "ok: $1"; }
-bad() { echo "FAIL: $1"; fail=1; }
 
 # addon [args...] < stdin: runs addon.sh, output to out/N, exit code to $rc.
 addon() {
@@ -335,7 +330,7 @@ expect_rc "enable once settings are complete" 0
 if [ "$(envval FIXTURE_ADDON_ENABLED)" = 1 ]; then ok "enable sets the flag"; else bad "enable sets the flag"; fi
 if logged "compose up -d --wait fixture-worker"; then ok "enable starts the service"; else bad "enable starts the service"; cat "$STUB_LOG"; fi
 if logged "compose run --rm --no-deps -T fixture-worker fixture-seed-init --json"; then ok "the first enable runs the init hook"; else bad "the first enable runs the init hook"; cat "$STUB_LOG"; fi
-if [ "$(stat -c %a "${root}/data/addons/fixture/state.json" 2> /dev/null || stat -f %Lp "${root}/data/addons/fixture/state.json")" = 600 ] \
+if [ "$(mode_of "${root}/data/addons/fixture/state.json")" = 600 ] \
   && python3 -c 'import json,sys; i=json.load(open(sys.argv[1]))["init"]; sys.exit(0 if i["version"]=="1.0.0" and i["at"].endswith("Z") else 1)' "${root}/data/addons/fixture/state.json"; then
   ok "enable records init in state.json"
 else
@@ -1463,7 +1458,7 @@ if [ ! -e "${root}/data/fixture" ] && [ ! -e "${root}/data/addons/fixture" ]; th
 STUB_LS_DIR="${root}/data/addons/mounted" addon enable mounted
 expect_rc "enable mounted" 0
 if logged "ls: config instances secrets "; then ok "enable creates config, instances and secrets before compose up"; else bad "enable creates config, instances and secrets before compose up"; cat "$STUB_LOG"; fi
-if [ "$(stat -c %a "${root}/data/addons/mounted/secrets" 2> /dev/null || stat -f %Lp "${root}/data/addons/mounted/secrets")" = 700 ]; then ok "the prepared secrets directory is 0700"; else bad "the prepared secrets directory is 0700"; fi
+if [ "$(mode_of "${root}/data/addons/mounted/secrets")" = 700 ]; then ok "the prepared secrets directory is 0700"; else bad "the prepared secrets directory is 0700"; fi
 
 # HERMES_UID/GID on Linux: refused before any flag is written.
 setenv() { sed "s/^$1=.*/$1=$2/" "${root}/.env" > "${root}/.env.new" && mv "${root}/.env.new" "${root}/.env"; }
@@ -2032,8 +2027,4 @@ rm -f "${root}/scripts/budget.sh"
 export ADDONS_DIR="$saved_addons_dir"
 cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-compose.yml"
 
-if [ "$fail" = 0 ]; then
-  echo "all addon.sh checks passed"
-else
-  exit 1
-fi
+finish "all addon.sh checks passed"

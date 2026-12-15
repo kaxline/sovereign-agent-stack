@@ -15,6 +15,8 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 BASH_UNDER_TEST=bash
 [ -x /bin/bash ] && BASH_UNDER_TEST=/bin/bash
 
@@ -25,14 +27,8 @@ trap 'chmod -R u+rwx "$tmp" 2> /dev/null; [ -n "${KEEP_TMP:-}" ] && echo "kept $
 root="${tmp}/stack"
 data="${tmp}/dataroot"
 bw="${tmp}/bwdata"
-mkdir -p "${root}/scripts/lib" "${tmp}/bin" "${tmp}/out"
-for f in addon.sh sync-profiles.sh vault.sh; do
-  cp "${REPO}/scripts/${f}" "${root}/scripts/"
-done
-for f in env.sh data-root.sh secret.sh python.sh json-lines.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py addon_view.py atomic_write.py compose_text.py; do
-  cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/"
-done
-cp -R "${REPO}/scripts/lib/addonspec" "${root}/scripts/lib/"
+mkdir -p "${tmp}/bin" "${tmp}/out"
+testkit_addon_stack "$root" scripts/sync-profiles.sh scripts/vault.sh
 cp -R "${REPO}/addons" "${root}/addons"
 cp "${REPO}/docker-compose.yml" "${root}/"
 # The env readers take a key's first line, so these replace the example's
@@ -84,10 +80,7 @@ unset ASSISTANT_DATA_ROOT ADDONS_DIR BITWARDEN_HOST_DATA_DIR BITWARDEN_ENABLED C
 
 repo_before="$(git -C "$REPO" status --porcelain 2> /dev/null || true)"
 
-fail=0
 n=0
-ok() { echo "ok: $1"; }
-bad() { echo "FAIL: $1"; fail=1; }
 addon() {
   n=$((n + 1))
   out="${tmp}/out/${n}"
@@ -106,7 +99,6 @@ sys.exit(0 if eval(sys.argv[3]) else 1)' "$out" "$1" "${2:-True}" 2> /dev/null
 }
 show() { sed 's/^/    /' "$out"; sed 's/^/    err: /' "$err"; }
 envval() { sed -n "s/^$1=//p" "${root}/.env" | tail -1; }
-mode_of() { stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1"; }
 
 # --- First enable on a store-less install -----------------------------------
 addon enable bitwarden --json
@@ -164,4 +156,4 @@ else
   bad "the repo is untouched"
 fi
 
-if [ "$fail" = 0 ]; then echo "PASS"; else echo "FAILED"; exit 1; fi
+finish "PASS"

@@ -14,11 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # A stack copy with only what the script needs, and its data root in tmp.
 stack="${tmp}/stack"
-mkdir -p "${stack}/scripts/lib"
-cp "${ROOT}/scripts/project-index-refresh.sh" "${ROOT}/scripts/project-index.py" "${stack}/scripts/"
-for f in env.sh data-root.sh python.sh projects.sh coding-roots.sh coding_roots.py project_sources.py; do
-  cp "${ROOT}/scripts/lib/${f}" "${stack}/scripts/lib/"
-done
+testkit_stack "$stack" scripts/project-index-refresh.sh
 cp "${ROOT}/docker-compose.yml" "${stack}/"
 printf 'ASSISTANT_DATA_ROOT=%s\n' "${tmp}/data" > "${stack}/.env"
 

@@ -10,7 +10,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "${ROOT}/scripts/lib/testkit.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 data="${tmp}/data"
 ASSISTANT_DATA_ROOT="$data" "${ROOT}/scripts/addon-dirs.sh" 2> "${tmp}/err" || fail "addon-dirs.sh exits 0"

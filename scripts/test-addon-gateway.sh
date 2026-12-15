@@ -10,20 +10,16 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 BASH_UNDER_TEST=bash
 [ -x /bin/bash ] && BASH_UNDER_TEST=/bin/bash
 
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 root="${tmp}/stack"
-mkdir -p "${root}/scripts/lib" "${tmp}/bin" "${tmp}/out" "${tmp}/synthetic-signal"
-for f in addon.sh sync-profiles.sh sync-signal-profile.sh sync-buzz-profile.sh; do
-  cp "${REPO}/scripts/${f}" "${root}/scripts/"
-done
-for f in env.sh data-root.sh secret.sh python.sh json-lines.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py addon_view.py atomic_write.py compose_text.py hermes-yaml.sh agent-registry.sh buzz.sh; do
-  cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/"
-done
-cp -R "${REPO}/scripts/lib/addonspec" "${root}/scripts/lib/"
+mkdir -p "${tmp}/bin" "${tmp}/out" "${tmp}/synthetic-signal"
+testkit_addon_stack "$root" scripts/sync-profiles.sh scripts/sync-signal-profile.sh scripts/sync-buzz-profile.sh
 cp -R "${REPO}/addons" "${root}/addons"
 cp "${REPO}/docker-compose.yml" "${root}/docker-compose.yml"
 
@@ -59,9 +55,6 @@ SIGNAL_CLI_UID=501
 SIGNAL_CLI_GID=20
 EOF
 
-fails=0
-ok() { echo "ok: $1"; }
-bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 n=0
 addon() {
   n=$((n + 1))
@@ -165,8 +158,4 @@ if grep -q '^BUZZ_PRIVATE_KEY=' "$f"; then ok "disable keeps the agent's key"; e
 rows="$("$BASH_UNDER_TEST" scripts/sync-profiles.sh --list | grep -c '^HERMES_SIGNAL_ENABLED ' || true)"
 if [ "$rows" = 1 ]; then ok "sync-profiles --list shows HERMES_SIGNAL_ENABLED once"; else bad "sync-profiles --list shows HERMES_SIGNAL_ENABLED once (got $rows)"; fi
 
-if [ "$fails" -gt 0 ]; then
-  echo "${fails} failed"
-  exit 1
-fi
-echo "all gateway add-on checks passed"
+finish "all gateway add-on checks passed"
