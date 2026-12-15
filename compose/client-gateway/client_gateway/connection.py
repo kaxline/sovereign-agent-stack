@@ -11,6 +11,15 @@ When the socket drops, every request task is cancelled except ``session/prompt``
 a turn keeps running with nobody watching. A session closes (``close_session``)
 once no connection watches it and no turn runs on it, so at the drop or when its
 last turn ends.
+
+Every frame to the client, responses and notifications alike, goes through one
+bounded queue per connection that a writer task drains, so frames keep their
+order. Frames a connection sends in answer to its own requests (responses,
+error replies, a load's replay) wait for room in the queue. Fan-out from a
+session (``SessionHub.notify`` and ``request``) never waits: when it finds the
+queue holding ``OUTBOX_LIMIT`` frames, the client is closed with
+``CLOSE_TOO_SLOW`` and dropped from every session it watched, as if its socket
+had dropped.
 """
 
 from __future__ import annotations
@@ -21,7 +30,7 @@ import json
 import logging
 import time
 import uuid
-from typing import Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
 
 from .backend import Backend, Identity, Replay
 from .errors import (
@@ -38,11 +47,25 @@ from .errors import (
     param_list,
 )
 from .sessions import SessionHub
-from .validate import Validator
+
+if TYPE_CHECKING:
+    from .validate import Validator
 
 log = logging.getLogger("client_gateway.connection")
 
 PROTOCOL_VERSION = 1
+# agentInfo.version on initialize: this gateway build, then the ACP schema it is
+# pinned to (the table in ACP.md). Bump GATEWAY_VERSION by hand when a change
+# to the gateway is one a client could notice, and list it in the CHANGELOG.
+GATEWAY_VERSION = "1.0.0"
+ACP_SCHEMA_VERSION = "1.31.0"
+AGENT_VERSION = f"{GATEWAY_VERSION}+acp.{ACP_SCHEMA_VERSION}"
+# Frames a connection may have waiting for its socket before it is closed.
+OUTBOX_LIMIT = 256
+# WebSocket close code and reason for a client that stopped reading (1008:
+# policy violation).
+CLOSE_TOO_SLOW = 1008
+CLOSE_TOO_SLOW_REASON = "client too slow"
 # Stack extensions this gateway serves, with a version integer each.
 EXTENSIONS: dict[str, int] = {}
 
@@ -52,6 +75,7 @@ class Transport:
 
     async def send_text(self, text: str) -> None: ...
     async def receive_text(self) -> str: ...
+    async def close(self, code: int, reason: str) -> None: ...
 
 
 Handler = Callable[["Connection", dict], Awaitable[object]]
@@ -65,7 +89,6 @@ class Connection:
         backend: Backend,
         hub: SessionHub,
         validator: Validator | None = None,
-        version: str = "dev",
     ) -> None:
         self.id = str(uuid.uuid4())
         self.transport = transport
@@ -73,8 +96,17 @@ class Connection:
         self.backend = backend
         self.hub = hub
         self.validator = validator
-        self.version = version
-        self._send_lock = asyncio.Lock()
+        self._outbox: asyncio.Queue[str] = asyncio.Queue(maxsize=OUTBOX_LIMIT)
+        # Started by the first frame out; run() cancels it when the socket ends.
+        self._writer: asyncio.Task | None = None
+        # The close of a socket whose client fell behind, which can take the
+        # websocket close timeout; run() waits for it.
+        self._closer: asyncio.Task | None = None
+        # Set when the writer takes a frame or the connection closes; wakes
+        # senders waiting for room.
+        self._room = asyncio.Event()
+        # Sessions a too-slow close left with no watcher; run() closes the idle ones.
+        self._orphaned: set[str] = set()
         self._ids = itertools.count(1)
         self._outgoing: dict[int, asyncio.Future] = {}
         self._incoming: dict[object, asyncio.Task] = {}
@@ -85,18 +117,66 @@ class Connection:
 
     # -- sending -----------------------------------------------------------
 
-    async def _send(self, frame: dict) -> None:
+    async def _send(self, frame: dict, wait: bool = True) -> None:
+        """Queue a frame for the writer. With ``wait`` (a frame in answer to this
+        client's own request), wait while the queue is full; without it
+        (fan-out), close the connection instead. Returns at once once closed."""
         if self._closed:
             return
+        if self._writer is None:
+            self._writer = asyncio.create_task(self._write())
         text = json.dumps(frame, separators=(",", ":"))
-        async with self._send_lock:
+        while not self._closed:
+            try:
+                self._outbox.put_nowait(text)
+                return
+            except asyncio.QueueFull:
+                if not wait:
+                    self._too_slow()
+                    return
+            self._room.clear()
+            await self._room.wait()
+
+    def _mark_closed(self) -> None:
+        self._closed = True
+        self._room.set()
+
+    async def _write(self) -> None:
+        while True:
+            text = await self._outbox.get()
+            self._room.set()
             try:
                 await self.transport.send_text(text)
             except Exception:
-                self._closed = True
+                self._mark_closed()
+                self._fail_outgoing()
+                return
 
-    async def send_notification(self, method: str, params: dict) -> None:
-        await self._send({"jsonrpc": "2.0", "method": method, "params": params})
+    def _fail_outgoing(self) -> None:
+        """Requests to the client end with ConnectionError: no answer can come."""
+        for fut in self._outgoing.values():
+            if not fut.done():
+                fut.set_exception(ConnectionError(f"conn {self.id} is closed"))
+
+    def _too_slow(self) -> None:
+        log.warning("conn %s closing: client too slow, %d frames unsent", self.id, self._outbox.qsize())
+        self._mark_closed()
+        self._fail_outgoing()
+        self._orphaned.update(self.hub.detach_all(self))
+        if self._writer is not None:
+            self._writer.cancel()
+        self._closer = asyncio.create_task(self._close_transport())
+
+    async def _close_transport(self) -> None:
+        try:
+            await self.transport.close(CLOSE_TOO_SLOW, CLOSE_TOO_SLOW_REASON)
+        except Exception as exc:
+            log.info("conn %s close failed: %s", self.id, type(exc).__name__)
+
+    async def send_notification(self, method: str, params: dict, wait: bool = False) -> None:
+        """Fan-out by default: a full queue closes the connection. ``wait=True``
+        for notifications that answer this client's own request."""
+        await self._send({"jsonrpc": "2.0", "method": method, "params": params}, wait=wait)
 
     async def send_request(self, method: str, params: dict) -> dict:
         """Send a request to the client and wait for its result. Cancelling the
@@ -109,7 +189,7 @@ class Connection:
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._outgoing[rid] = fut
         try:
-            await self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+            await self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}, wait=False)
             if self._closed:
                 raise ConnectionError(f"conn {self.id} closed while sending {method}")
             return await fut
@@ -134,14 +214,19 @@ class Connection:
                 except Exception:
                     log.exception("conn %s frame handling failed", self.id)
         finally:
-            self._closed = True
+            self._mark_closed()
             for task in [*self._incoming.values(), *self._notifications]:
                 if task not in self._turns:
                     task.cancel()
             for fut in self._outgoing.values():
                 if not fut.done():
                     fut.cancel()
-            orphaned = self.hub.detach_all(self)
+            if self._writer is not None:
+                self._writer.cancel()
+                await asyncio.gather(self._writer, return_exceptions=True)
+            if self._closer is not None:
+                await asyncio.gather(self._closer, return_exceptions=True)
+            orphaned = self._orphaned | set(self.hub.detach_all(self))
             log.info("conn %s closed (turns left running: %d)", self.id, len(self._turns))
             for sid in orphaned:
                 await self.close_if_idle(sid)
@@ -277,7 +362,7 @@ async def _initialize(conn: Connection, params: dict) -> dict:
     ident = conn.identity
     return {
         "protocolVersion": PROTOCOL_VERSION,
-        "agentInfo": {"name": ident.name, "title": ident.title, "version": conn.version},
+        "agentInfo": {"name": ident.name, "title": ident.title, "version": AGENT_VERSION},
         "agentCapabilities": {
             "loadSession": True,
             "promptCapabilities": {"image": False, "audio": False, "embeddedContext": True},
@@ -318,7 +403,7 @@ async def _session_load(conn: Connection, params: dict) -> dict:
 
     # The history goes to this connection only; other watchers already have it.
     async def replay(update: dict) -> None:
-        await conn.send_notification("session/update", {"sessionId": sid, "update": update})
+        await conn.send_notification("session/update", {"sessionId": sid, "update": update}, wait=True)
 
     return await _open_session(conn, sid, params, replay)
 

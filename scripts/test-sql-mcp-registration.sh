@@ -16,7 +16,7 @@ bootstrap="${ROOT}/compose/hermes/bootstrap-api-profile.sh"
 registration_harness sql
 trap 'rm -rf "$REG_TMP"' EXIT
 
-unset SQL_MCP_RO_URL SQL_MCP_RW_URL SQL_MCP_TIMEOUT SQL_MCP_CONNECT_TIMEOUT
+unset SQL_MCP_RO_URL SQL_MCP_RW_URL SQL_MCP_TIMEOUT
 RO="http://sql-mcp-ro:8000/sse"
 RW="http://sql-mcp-rw:8000/sse"
 RO_TITLE="SQL (read-only, agent_ro)"
@@ -39,7 +39,7 @@ for flag in 1 true yes; do
   export SQL_MCP_ENABLED="$flag"
   run api-server; got
   expect_calls "SQL_MCP_ENABLED='${flag}': api-server registers sql read-only" \
-    "register:api-server:sql:${RO_TITLE}:${RO}:60:30:${TOOLS}" \
+    "register:api-server:sql:${RO_TITLE}:${RO}:60:${TOOLS}" \
     "drop:api-server:sql:${RO}" \
     "set:api-server:mcp_servers.sql.transport=sse" \
     "pin:api-server:sql:${TOOLS}" \
@@ -49,7 +49,7 @@ for flag in 1 true yes; do
     p="${profile:-default}"
     expect_calls "SQL_MCP_ENABLED='${flag}': ${p} registers sql read/write" \
       "drop:${p}::${RO}" \
-      "register:${p}:sql:${RW_TITLE}:${RW}:60:30:${TOOLS}" \
+      "register:${p}:sql:${RW_TITLE}:${RW}:60:${TOOLS}" \
       "drop:${p}:sql:${RW}" \
       "set:${p}:mcp_servers.sql.transport=sse" \
       "pin:${p}:sql:${TOOLS}"
@@ -57,10 +57,10 @@ for flag in 1 true yes; do
 done
 
 # The URL and timeout variables still override the manifest.
-export SQL_MCP_RO_URL="http://x:1/sse" SQL_MCP_RW_URL="http://y:2/sse" SQL_MCP_TIMEOUT=90 SQL_MCP_CONNECT_TIMEOUT=10
+export SQL_MCP_RO_URL="http://x:1/sse" SQL_MCP_RW_URL="http://y:2/sse" SQL_MCP_TIMEOUT=90
 run api-server; got
 expect_calls "SQL_MCP_*_URL and timeouts override the manifest on api-server" \
-  "register:api-server:sql:${RO_TITLE}:http://x:1/sse:90:10:${TOOLS}" \
+  "register:api-server:sql:${RO_TITLE}:http://x:1/sse:90:${TOOLS}" \
   "drop:api-server:sql:http://x:1/sse" \
   "set:api-server:mcp_servers.sql.transport=sse" \
   "pin:api-server:sql:${TOOLS}" \
@@ -68,11 +68,11 @@ expect_calls "SQL_MCP_*_URL and timeouts override the manifest on api-server" \
 run browser; got
 expect_calls "SQL_MCP_*_URL and timeouts override the manifest on browser" \
   "drop:browser::http://x:1/sse" \
-  "register:browser:sql:${RW_TITLE}:http://y:2/sse:90:10:${TOOLS}" \
+  "register:browser:sql:${RW_TITLE}:http://y:2/sse:90:${TOOLS}" \
   "drop:browser:sql:http://y:2/sse" \
   "set:browser:mcp_servers.sql.transport=sse" \
   "pin:browser:sql:${TOOLS}"
-unset SQL_MCP_RO_URL SQL_MCP_RW_URL SQL_MCP_TIMEOUT SQL_MCP_CONNECT_TIMEOUT
+unset SQL_MCP_RO_URL SQL_MCP_RW_URL SQL_MCP_TIMEOUT
 
 # reconcile_stack_eager_tools re-pins the same tools under both names.
 SQL_MCP_ENABLED=1

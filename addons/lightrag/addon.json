@@ -5,11 +5,6 @@
   "title": "LightRAG",
   "tagline": "Ask questions of your knowledge base from chat",
   "description": "Runs LightRAG over the active WORKSPACE with Neo4j as its graph store, and gives Hermes five read-only tools through lightrag-mcp on the default, api-server and browser profiles. The upstream MCP server has 17 tools; the 12 that change the knowledge graph are never registered. Disabling keeps rag_storage, inputs and the Neo4j graph. See docs/knowledge-bases.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.13",
   "builtin": {
     "flag": "LIGHTRAG_MCP_ENABLED",
     "profile": "rag",
@@ -36,11 +31,9 @@
     "name": "lightrag",
     "title": "LightRAG",
     "timeout": 120,
-    "connectTimeout": 30,
     "env": {
       "url": "LIGHTRAG_MCP_URL",
-      "timeout": "LIGHTRAG_MCP_TIMEOUT",
-      "connectTimeout": "LIGHTRAG_MCP_CONNECT_TIMEOUT"
+      "timeout": "LIGHTRAG_MCP_TIMEOUT"
     },
     "tools": [
       "query_document",

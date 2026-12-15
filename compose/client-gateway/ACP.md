@@ -11,7 +11,14 @@ The gateway serves ACP v1. What it is built and tested against:
 | Hermes | `nousresearch/hermes-agent:v1.0.0`, legacy protocol on the dashboard's `/api/ws` (`dashboard.sessions: legacy`) | 2026-12-11 |
 
 The schema files are copied unchanged from the ACP repository's release assets. To move the pin,
-replace both files, update this table, and run `scripts/test-client-gateway-*.py`.
+replace both files, update this table and `ACP_SCHEMA_VERSION` in `client_gateway/connection.py`,
+and run `scripts/test-client-gateway-*.py`.
+
+`initialize` reports `agentInfo.version` as `<gateway>+acp.<schema>`, currently
+`1.0.0+acp.1.31.0`. The first part is `GATEWAY_VERSION` in `client_gateway/connection.py`, bumped
+by hand when a gateway change is one a client could notice; the second is the schema pin above.
+Compose passes the gateway no stack tag, so the version names the gateway build, not the stack
+release.
 
 Transport choices that follow the RFD: the server sends `Acp-Connection-Id` on the 101 response;
 one JSON-RPC message per text frame; sessions are routed by `sessionId` in the body, with no
@@ -65,6 +72,19 @@ runtime, either at the drop or when its last turn ends. A client that reconnects
 `session/resume` or `session/load` while the turn still runs gets its remaining updates and
 requests; the client is attached before the gateway calls Hermes, so a request raised during the
 call reaches it. After the session closes, `session/load` or `session/resume` opens it again.
+
+## Slow clients
+
+Every frame to a client, responses and notifications, waits in one queue per connection that the
+gateway writes to the socket in order. Frames that answer the client's own request (responses,
+error replies and a `session/load` replay) wait for room in the queue, so a long replay reaches the
+client whole. Updates and requests from a session go to each watcher's queue without waiting for
+any socket, so a client that stops reading does not hold up the other watchers or the turn. When
+one of those finds 256 frames waiting in a connection's queue, the gateway closes the socket with
+code 1008 and reason `client too slow`, and treats it as a dropped connection: it stops watching its
+sessions, its requests other than `session/prompt` are cancelled, its turns keep running, and
+permission requests waiting on it count as unanswered. A client that reconnects and loads the
+session gets its history with `session/load`.
 
 ## Errors
 

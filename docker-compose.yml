@@ -48,6 +48,9 @@ x-db-profiles: &db-profiles ["db", "todo"]
 x-neo4j-profiles: &neo4j-profiles ["neo4j", "rag"]
 
 x-sql-mcp: &service-sql-mcp
+  extends:
+    file: ./compose/base.yml
+    service: hardened
   profiles: *db-profiles
   image: ${SQL_MCP_IMAGE:-crystaldba/postgres-mcp:0.3.0}
   restart: unless-stopped
@@ -73,6 +76,9 @@ services:
   # stay in memory. Clients use the placeholder local-llm.
   # ----------------------------------------------------------------------
   llm-proxy:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}llm-proxy
     build:
@@ -136,6 +142,7 @@ services:
   # Bolt:    bolt://neo4j:7687        (used by LightRAG inside the compose network)
   # ----------------------------------------------------------------------
   neo4j:
+    # Not hardened: observed: entrypoint chowns /var/lib/neo4j, which fails read-only and without CHOWN
     profiles: *neo4j-profiles
     container_name: ${CONTAINER_PREFIX:-}lightrag-neo4j
     image: ${NEO4J_IMAGE:-neo4j:5.26-community}
@@ -172,6 +179,7 @@ services:
   # Activate with: docker compose --profile searxng-prod up -d
   # ----------------------------------------------------------------------
   valkey:
+    # Not hardened: redis-compatible entrypoint drops root; the redis image failed read-only without SETUID (valkey untested)
     container_name: ${CONTAINER_PREFIX:-}searxng-valkey
     profiles: ["searxng-prod"]
     image: docker.io/valkey/valkey:7-alpine
@@ -192,6 +200,7 @@ services:
   # UI/API:  http://localhost:8080   (localhost-bound; JSON API enabled)
   # ----------------------------------------------------------------------
   searxng:
+    # Not hardened: observed: entrypoint copies a template to /etc/searxng/settings.yml when missing and caches under /var/cache
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}searxng
     image: ${SEARXNG_IMAGE:-docker.io/searxng/searxng:2026.12.6-410179429}
@@ -218,6 +227,9 @@ services:
   # Vendored from lead-gen; local changes are listed in search_gate.py.
   # ----------------------------------------------------------------------
   search-gate:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["search-gate"]
     container_name: ${CONTAINER_PREFIX:-}search-gate
     build:
@@ -255,6 +267,9 @@ services:
   # MCP:     http://mcp-searxng:3000/mcp   (compose-internal only)
   # ----------------------------------------------------------------------
   mcp-searxng:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}mcp-searxng
     image: ${MCP_SEARXNG_IMAGE:-isokoliuk/mcp-searxng:2.13.0}
@@ -291,6 +306,7 @@ services:
   # No host port. Data: DB_DATA_DIR (default ./data/db). docs/database.md
   # ----------------------------------------------------------------------
   postgres-db:
+    # Not hardened: observed: entrypoint chmods /run/postgresql and chowns the data directory, which fail read-only and without CHOWN
     profiles: *db-profiles
     container_name: ${CONTAINER_PREFIX:-}postgres-db
     image: ${DB_IMAGE:-postgres:18-alpine}
@@ -317,6 +333,7 @@ services:
   # One-shot role/schema reconciliation; re-runs on every up. See
   # compose/postgres/provision.sh.
   db-provision:
+    # Not hardened: one-shot psql provisioning from the postgres image (untested)
     profiles: *db-profiles
     container_name: ${CONTAINER_PREFIX:-}db-provision
     image: ${DB_IMAGE:-postgres:18-alpine}
@@ -371,6 +388,7 @@ services:
   # Point LLM_BINDING_HOST at http://ollama:11434 when using this profile.
   # ----------------------------------------------------------------------
   ollama:
+    # Not hardened: writes /root/.ollama and runs as root (untested)
     profiles: ["ollama"]
     container_name: ${CONTAINER_PREFIX:-}ollama
     image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.21}
@@ -389,6 +407,7 @@ services:
   # One-shot model pull for the demo chat + embed pair. Re-run with:
   #   docker compose --profile ollama run --rm ollama-pull
   ollama-pull:
+    # Not hardened: one-shot ollama client (untested)
     profiles: ["ollama"]
     image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.21}
     container_name: ${CONTAINER_PREFIX:-}ollama-pull
@@ -424,6 +443,7 @@ services:
   # Data root: make data-dir-show / docs/data-dir.md (Hermes state stays in ./data/hermes)
   # ----------------------------------------------------------------------
   hermes-api-bootstrap:
+    # Not hardened: one-shot that writes profile files into /opt/data; not a long-lived service (untested)
     profiles: ["core"]
     image: nousresearch/hermes-agent:${HERMES_AGENT_IMAGE_TAG:-v1.0.0}
     restart: "no"
@@ -457,17 +477,14 @@ services:
       - LIGHTRAG_MCP_URL=${LIGHTRAG_MCP_URL:-http://lightrag-mcp:8000/mcp}
       - LIGHTRAG_MCP_ENABLED=${LIGHTRAG_MCP_ENABLED:-0}
       - LIGHTRAG_MCP_TIMEOUT=${LIGHTRAG_MCP_TIMEOUT:-120}
-      - LIGHTRAG_MCP_CONNECT_TIMEOUT=${LIGHTRAG_MCP_CONNECT_TIMEOUT:-30}
       # CalDAV calendars: one MCP entry per account in the add-on's instance store. docs/calendar.md
       - CALDAV_MCP_ENABLED=${CALDAV_MCP_ENABLED:-0}
       - CALDAV_MCP_TIMEOUT=${CALDAV_MCP_TIMEOUT:-60}
-      - CALDAV_MCP_CONNECT_TIMEOUT=${CALDAV_MCP_CONNECT_TIMEOUT:-30}
       # Email aliases: one MCP entry per account in the add-on's instance store. docs/email-aliases.md
       - EMAIL_ALIAS_ENABLED=${EMAIL_ALIAS_ENABLED:-0}
       # Twenty CRM: one MCP entry per workspace in the add-on's instance store. docs/crm.md
       - TWENTY_MCP_ENABLED=${TWENTY_MCP_ENABLED:-0}
       - TWENTY_MCP_TIMEOUT=${TWENTY_MCP_TIMEOUT:-60}
-      - TWENTY_MCP_CONNECT_TIMEOUT=${TWENTY_MCP_CONNECT_TIMEOUT:-30}
       # 0: local workspaces aren't registered (no twenty-server to reach).
       - TWENTY_LOCAL_ENABLED=${TWENTY_LOCAL_ENABLED:-0}
       # Twenty's instance store (one MCP entry per workspace), mounted below.
@@ -479,29 +496,24 @@ services:
       - OPENCODE_MCP_URL=${OPENCODE_MCP_URL:-http://opencode-mcp:8000/sse}
       - OPENCODE_MCP_ENABLED=${OPENCODE_MCP_ENABLED:-0}
       - OPENCODE_MCP_TIMEOUT=${OPENCODE_MCP_TIMEOUT:-600}
-      - OPENCODE_MCP_CONNECT_TIMEOUT=${OPENCODE_MCP_CONNECT_TIMEOUT:-30}
       # SQL MCP (db profile): ro on api-server, rw on default + browser.
       - SQL_MCP_ENABLED=${SQL_MCP_ENABLED:-0}
       - SQL_MCP_RO_URL=${SQL_MCP_RO_URL:-http://sql-mcp-ro:8000/sse}
       - SQL_MCP_RW_URL=${SQL_MCP_RW_URL:-http://sql-mcp-rw:8000/sse}
       - SQL_MCP_TIMEOUT=${SQL_MCP_TIMEOUT:-60}
-      - SQL_MCP_CONNECT_TIMEOUT=${SQL_MCP_CONNECT_TIMEOUT:-30}
       # Vikunja MCP (todo-mcp profile): one MCP entry per list store in the add-on's instance store.
       - VIKUNJA_MCP_ENABLED=${VIKUNJA_MCP_ENABLED:-0}
       # 0: the bundled instance (main) isn't registered (no vikunja to reach).
       - VIKUNJA_LOCAL_ENABLED=${VIKUNJA_LOCAL_ENABLED:-0}
       - VIKUNJA_MCP_TIMEOUT=${VIKUNJA_MCP_TIMEOUT:-60}
-      - VIKUNJA_MCP_CONNECT_TIMEOUT=${VIKUNJA_MCP_CONNECT_TIMEOUT:-30}
       # Mail MCP (mail profile): default + browser only, never api-server.
       - MAIL_MCP_ENABLED=${MAIL_MCP_ENABLED:-0}
       - MAIL_MCP_URL=${MAIL_MCP_URL:-http://mail-mcp:8000/mcp}
       - MAIL_MCP_TIMEOUT=${MAIL_MCP_TIMEOUT:-60}
-      - MAIL_MCP_CONNECT_TIMEOUT=${MAIL_MCP_CONNECT_TIMEOUT:-30}
       # Mail drafts MCP (mail-drafts profile): default + browser only, never api-server.
       - MAIL_DRAFTS_ENABLED=${MAIL_DRAFTS_ENABLED:-0}
       - MAIL_DRAFTS_MCP_URL=${MAIL_DRAFTS_MCP_URL:-http://mail-drafts-mcp:8000/mcp}
       - MAIL_DRAFTS_MCP_TIMEOUT=${MAIL_DRAFTS_MCP_TIMEOUT:-60}
-      - MAIL_DRAFTS_MCP_CONNECT_TIMEOUT=${MAIL_DRAFTS_MCP_CONNECT_TIMEOUT:-30}
       # Email add-on (profiles email, email-drafts): default + browser only, never api-server.
       - EMAIL_ENABLED=${EMAIL_ENABLED:-0}
       - EMAIL_DRAFTS_ENABLED=${EMAIL_DRAFTS_ENABLED:-0}
@@ -513,14 +525,12 @@ services:
       - GPTR_MCP_ENABLED=${GPTR_MCP_ENABLED:-0}
       - GPTR_MCP_URL=${GPTR_MCP_URL:-http://gptr-mcp:8000/sse}
       - GPTR_MCP_TIMEOUT=${GPTR_MCP_TIMEOUT:-900}
-      - GPTR_MCP_CONNECT_TIMEOUT=${GPTR_MCP_CONNECT_TIMEOUT:-30}
       # Bitwarden broker's login backend (bitwarden profile): default + browser only.
       - BITWARDEN_ENABLED=${BITWARDEN_ENABLED:-0}
       # Messages MCP (messages profile): default + browser only, never api-server.
       - MESSAGES_MCP_ENABLED=${MESSAGES_MCP_ENABLED:-0}
       - MESSAGES_MCP_URL=${MESSAGES_MCP_URL:-http://messages-mcp:8000/mcp}
       - MESSAGES_MCP_TIMEOUT=${MESSAGES_MCP_TIMEOUT:-60}
-      - MESSAGES_MCP_CONNECT_TIMEOUT=${MESSAGES_MCP_CONNECT_TIMEOUT:-30}
       # The default profile's webhook route for new-message events checks this.
       - MESSAGES_WEBHOOK_SECRET=${MESSAGES_WEBHOOK_SECRET:-}
       - MESSAGES_WEBHOOK_PORT=${MESSAGES_WEBHOOK_PORT:-8646}
@@ -574,6 +584,7 @@ services:
   # Port 8644 stays unpublished on purpose. hermes-webui reaches it in-network
   # at http://hermes:8644.
   hermes-browser-bootstrap:
+    # Not hardened: extends hermes-api-bootstrap; same reason
     extends:
       service: hermes-api-bootstrap
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
@@ -606,6 +617,7 @@ services:
   # depends_on and the workspace mounts come from extends below.
 
   hermes:
+    # Not hardened: s6-overlay as root; cont-init overlays write the image filesystem (untested)
     extends:
       file: ./docker-compose.hermes-terminal.yml
       service: hermes-${HERMES_TERMINAL_BACKEND:-ssh}
@@ -1031,6 +1043,7 @@ services:
   # plus a second copy of the agent's dependency tree to keep in sync.
   # ----------------------------------------------------------------------
   hermes-webui:
+    # Not hardened: entrypoint patches and writes the image filesystem as root (untested)
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}hermes-webui
     image: ghcr.io/nesquena/hermes-webui:${HERMES_WEBUI_IMAGE_TAG:-0.52.786}

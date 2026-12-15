@@ -113,19 +113,15 @@ def validate(manifest, repo=_AUTO) -> list[str]:
     mid = manifest.get("id", "")
     if "id" in manifest and not (isinstance(mid, str) and ID_RE.match(mid)):
         err("id must be reverse-domain, e.g. io.example.gptr")
-    for key in ("version", "minStackVersion", "maxStackVersion"):
-        if key in manifest and not (isinstance(manifest[key], str) and SEMVER_RE.match(manifest[key])):
-            err(f"{key} must be semver")
+    if "version" in manifest and not (isinstance(manifest["version"], str)
+                                      and SEMVER_RE.match(manifest["version"])):
+        err("version must be semver")
     for key in ("title", "tagline", "description"):
         if key in manifest and not (isinstance(manifest[key], str) and manifest[key].strip()):
             err(f"{key} must be a non-empty string")
     if "postInstallMessage" in manifest and not (isinstance(manifest["postInstallMessage"], str)
                                                  and manifest["postInstallMessage"].strip()):
         err("postInstallMessage must be a non-empty string")
-    pub = manifest.get("publisher")
-    if "publisher" in manifest and not (isinstance(pub, dict) and isinstance(pub.get("name"), str)
-                                        and isinstance(pub.get("url"), str)):
-        err("publisher must be {name, url}")
 
     for key, why in REMOVED_FIELDS.items():
         if key in manifest:
@@ -954,6 +950,8 @@ def _validate_mcp(mcp, services: dict, reads: bool,
         elif name in CORE_MCP_NAMES:
             err(f"mcp.name {name!r} collides with a server core registers")
     for key in ("timeout", "connectTimeout"):
+        if key == "connectTimeout" and key not in mcp:
+            continue
         if not (isinstance(mcp.get(key), int) and mcp[key] > 0):
             err(f"mcp.{key} must be a positive number of seconds")
     tools = mcp.get("tools")

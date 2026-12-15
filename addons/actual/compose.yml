@@ -28,6 +28,7 @@ services:
   # Upstream: https://github.com/actualbudget/actual (MIT)
   # ----------------------------------------------------------------------
   actual-server:
+    # Not hardened: observed: migrations mkdir under /app and /data; needs a run with a data volume (untested with one)
     profiles: ["budget-local"]
     container_name: ${CONTAINER_PREFIX:-}actual-server
     image: ${ACTUAL_SERVER_IMAGE:-actualbudget/actual-server:26.12.0@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316}
@@ -51,6 +52,9 @@ services:
   # compose/actual-mcp/VENDORED.md. Writes on. Serves only budgets whose bind
   # gives some profile rw.
   actual-mcp-rw:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["budget"]
     container_name: ${CONTAINER_PREFIX:-}actual-mcp-rw
     image: ${IMAGE_PREFIX:-assistant}-actual-mcp:local
@@ -80,6 +84,9 @@ services:
 
   # Same image with writes off: its tools/list has only the 18 read tools.
   actual-mcp-ro:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["budget"]
     container_name: ${CONTAINER_PREFIX:-}actual-mcp-ro
     image: ${IMAGE_PREFIX:-assistant}-actual-mcp:local
@@ -97,6 +104,9 @@ services:
   # Host-facing fronts (compose/actual-mcp/src/launcher/front.ts). Same image
   # as the servers behind them; one token per front.
   actual-mcp-ro-share:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["budget-share"]
     container_name: ${CONTAINER_PREFIX:-}actual-mcp-ro-share
     image: ${IMAGE_PREFIX:-assistant}-actual-mcp:local
@@ -125,6 +135,9 @@ services:
       start_period: 10s
 
   actual-mcp-rw-share:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["budget-share"]
     container_name: ${CONTAINER_PREFIX:-}actual-mcp-rw-share
     image: ${IMAGE_PREFIX:-assistant}-actual-mcp:local

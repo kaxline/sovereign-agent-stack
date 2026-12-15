@@ -111,13 +111,13 @@ case "$calls" in *"reconcile:default:"*" budget-home budget-main budget-solo") ;
 # budget-bad's bind leaves default out, so it registers nothing.
 calls="$(printf '%s\n' "$calls" | grep -E '^[a-z]+:default:budget-[a-z]+:')"
 expect_calls "budget-home registers rw with every tool, budget-main ro with the read tools" \
-  "register:default:budget-home:Actual Budget:${RW_HOME}:120:60:${ALL}" \
+  "register:default:budget-home:Actual Budget:${RW_HOME}:120:${ALL}" \
   "trust:default:budget-home:" \
   "pin:default:budget-home:${PINS}" \
-  "register:default:budget-main:Actual Budget:${RO_MAIN}:120:60:${READ}" \
+  "register:default:budget-main:Actual Budget:${RO_MAIN}:120:${READ}" \
   "trust:default:budget-main:" \
   "pin:default:budget-main:${PINS}" \
-  "register:default:budget-solo:Actual Budget:http://actual-mcp-rw:3000/solo/mcp:120:60:${ALL}" \
+  "register:default:budget-solo:Actual Budget:http://actual-mcp-rw:3000/solo/mcp:120:${ALL}" \
   "trust:default:budget-solo:" \
   "pin:default:budget-solo:${PINS}"
 echo "ok: register_addon_instance_servers (stubs)"

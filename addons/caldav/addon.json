@@ -5,11 +5,6 @@
   "title": "CalDAV calendars",
   "tagline": "Read and change CalDAV calendars from chat",
   "description": "Connects Hermes to CalDAV accounts (iCloud, Nextcloud, Fastmail and other CalDAV servers) through caldav-mcp, one caldav-<account> server per connected account. caldav-mcp holds no credentials: each entry sends the account's URL, username and password in X-Caldav-* headers, with the password as a reference to the profile's .env. The default and browser profiles get all 14 tools; calendar is personal data, so api-server and cron jobs get none. Clients may register their own entries at the same caldav-mcp URL under another name (Boundary uses calendar-<slug>); the bootstrap leaves them alone. See docs/calendar.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.15",
   "builtin": {
     "flag": "CALDAV_MCP_ENABLED",
     "profile": "calendar",
@@ -51,10 +46,8 @@
     },
     "transport": "http",
     "timeout": 60,
-    "connectTimeout": 30,
     "env": {
-      "timeout": "CALDAV_MCP_TIMEOUT",
-      "connectTimeout": "CALDAV_MCP_CONNECT_TIMEOUT"
+      "timeout": "CALDAV_MCP_TIMEOUT"
     },
     "tools": [
       "caldav_list_calendars",

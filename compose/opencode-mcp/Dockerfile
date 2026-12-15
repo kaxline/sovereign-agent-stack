@@ -12,6 +12,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY server.py ./
 
+# The server reads nothing but its environment and writes no files, so the
+# compose service can run with a read-only root and no capabilities.
+USER nobody
+
 ENV MCP_TRANSPORT=sse
 ENV MCP_HOST=0.0.0.0
 ENV MCP_PORT=8000

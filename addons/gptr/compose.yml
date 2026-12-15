@@ -26,6 +26,7 @@ services:
   # Uses SearXNG for retrieval; LLM via llm-proxy (OPENAI_BASE_URL)
   # ----------------------------------------------------------------------
   gpt-researcher:
+    # Not hardened: upstream API server writes outputs/ and logs/ under /usr/src/app; only n8n uses it (untested)
     profiles: ["automation"]
     container_name: ${CONTAINER_PREFIX:-}gpt-researcher
     image: ${GPTR_IMAGE:-gptresearcher/gpt-researcher:0.8.1}
@@ -63,6 +64,9 @@ services:
   # Vendored from https://github.com/assafelovic/gptr-mcp
   # ----------------------------------------------------------------------
   gptr-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: hardened
     profiles: ["research", "automation"]
     container_name: ${CONTAINER_PREFIX:-}gptr-mcp
     build:

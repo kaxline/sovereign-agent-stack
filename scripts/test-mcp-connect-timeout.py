@@ -76,7 +76,7 @@ script = (
     + "".join(func(n) for n in ("config_path_for", "hermes_config_set", "hermes_config_unset",
                                 "config_flush", "set_yaml_list", "register_mcp_server"))
     + "python3() { config_flush || exit 1; command python3 \"$@\"; }\n"
-    + 'register_mcp_server "" searxng SearXNG http://mcp-searxng:3000/mcp 60 "" searxng_web_search\n'
+    + 'register_mcp_server "" searxng SearXNG http://mcp-searxng:3000/mcp 60 searxng_web_search\n'
     + "config_flush\nconfig_flush\n"
 )
 out = subprocess.run(["sh", "-c", script], capture_output=True, text=True)

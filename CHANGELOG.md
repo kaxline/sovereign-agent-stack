@@ -10,6 +10,23 @@ the stack under another app.
 
 ### Breaking
 
+- The add-on manifest no longer has `publisher`, `minStackVersion` or
+  `maxStackVersion`, and `mcp.connectTimeout` (with `mcp.env.connectTimeout`)
+  is optional. The validator refuses the three removed keys like any unknown
+  top-level field (`manifest has unknown fields: ...`), so a third-party
+  manifest that still sets them is skipped until they are deleted. No built-in
+  add-on sets `connectTimeout` any more, so the `mcp-plan` and
+  `instances-plan` `connect_timeout` and `connect` fields are empty; the
+  fields stay in place for parsers. The Hermes bootstrap's
+  `register_mcp_server`, `write_bearer_mcp_entry` and `write_headers_mcp_entry`
+  lost their connect-timeout argument (it was never written). The
+  `hermes` service no longer sets `LIGHTRAG_MCP_CONNECT_TIMEOUT`,
+  `CALDAV_MCP_CONNECT_TIMEOUT`, `TWENTY_MCP_CONNECT_TIMEOUT`,
+  `OPENCODE_MCP_CONNECT_TIMEOUT`, `SQL_MCP_CONNECT_TIMEOUT`,
+  `VIKUNJA_MCP_CONNECT_TIMEOUT`, `MAIL_MCP_CONNECT_TIMEOUT`,
+  `MAIL_DRAFTS_MCP_CONNECT_TIMEOUT`, `GPTR_MCP_CONNECT_TIMEOUT` or
+  `MESSAGES_MCP_CONNECT_TIMEOUT`; setting them in `.env` has no effect (they
+  had none on Hermes v1.0.0). `LLM_CONNECT_TIMEOUT` is unchanged.
 - `HERMES_BROWSER_PROFILE_NAME` and `HERMES_API_PROFILE_NAME` are gone. The
   Hermes profiles are always `browser` and `api-server`; the bootstrap keys
   several settings on the name `browser`, so a rename dropped them. A value
@@ -96,6 +113,11 @@ the stack under another app.
 
 ### Fixed
 
+- Client gateway: `initialize` reports `agentInfo.version` as
+  `<gateway>+acp.<schema>`, now `1.0.0+acp.1.31.0`, so a client can tell
+  which gateway build it reached. It was always `dev`: the
+  `CLIENT_GATEWAY_VERSION` variable it read was set nowhere, and the gateway
+  no longer reads it. See "ACP pin" in `compose/client-gateway/ACP.md`.
 - The hermes bootstrap's skip stamp now covers the web-browser token file, by
   mtime. After the token file was replaced by hand, the next start skipped the
   bootstrap and attended profiles kept the old `WEB_BROWSER_AGENT_TOKEN`.
@@ -196,6 +218,32 @@ the stack under another app.
   a header whose template is exactly `{setting:<name>}` for an `optional`
   setting is left out when that setting is empty, instead of turning the
   instance off.
+- These services now run with a read-only root filesystem, all capabilities
+  dropped, `no-new-privileges` and a `/tmp` tmpfs (the `hardened` block in
+  `compose/base.yml`): `llm-proxy`, `search-gate`, `mcp-searxng`,
+  `sql-mcp-ro`, `sql-mcp-rw`, `lightrag-mcp`, `opencode-mcp`, `gptr-mcp`,
+  `caldav-mcp` and the four `actual-mcp-*` services. Each was started as a
+  throwaway container with those settings and stayed up, but no research,
+  query or budget call was run through it. A service that writes outside its
+  volumes and `/tmp` fails now; an overlay that adds such a write needs a
+  tmpfs or volume for it. `opencode-mcp` also runs as `nobody` instead of root
+  (the image sets `USER nobody`; rebuild it). Services left as they were have
+  their reason in a comment beside them and in
+  `scripts/lib/hardening_exceptions.py`, and
+  `scripts/test-compose-hardening.py` fails for a service that has neither.
+- `scripts/lint.sh` runs shellcheck over every tracked `*.sh` file outside
+  `scripts/lib/`, picking `-s sh` from the shebang, where it used to name five
+  files by hand and tolerate failures in one of them. The baseline of files it
+  skips is `SHELLCHECK_BASELINE`, and `scripts/test-lint-coverage.py` fails
+  for a tracked shell file that is neither linted nor in it.
+- Client gateway: a client that stops reading its socket no longer holds up
+  the other clients watching the same session, or the turn, until the
+  websocket ping closes it (about 40 s). Each connection now has its own
+  queue of outgoing frames. When a session's update or request finds 256
+  frames waiting in it, the gateway closes that socket with code 1008 and
+  reason `client too slow` and handles it as a dropped connection. Replies
+  to the client's own requests, including a `session/load` replay, wait for
+  room instead. See "Slow clients" in `compose/client-gateway/ACP.md`.
 - `HERMES_PROJECTS_LIBRARY_ROOT` and `HERMES_PROJECTS_LIBRARY_DENYLIST` are no
   longer read. Nothing in the stack set them: the projects library is always
   `/opt/projects`, with no folder excluded by name.

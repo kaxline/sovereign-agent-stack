@@ -10,7 +10,6 @@ auth and reveals nothing but liveness.
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from contextlib import asynccontextmanager
 
@@ -27,8 +26,6 @@ from .validate import Validator
 
 log = logging.getLogger("client_gateway")
 
-VERSION = os.environ.get("CLIENT_GATEWAY_VERSION", "dev")
-
 
 class _WsTransport:
     def __init__(self, ws: WebSocket) -> None:
@@ -39,6 +36,9 @@ class _WsTransport:
 
     async def receive_text(self) -> str:
         return await self.ws.receive_text()
+
+    async def close(self, code: int, reason: str) -> None:
+        await self.ws.close(code=code, reason=reason)
 
 
 def create_app(settings: Settings, backend: Backend) -> Starlette:
@@ -60,7 +60,7 @@ def create_app(settings: Settings, backend: Backend) -> Starlette:
         if identity is None:
             await ws.send_denial_response(PlainTextResponse("no such agent\n", status_code=404))
             return
-        conn = Connection(_WsTransport(ws), identity, backend, hub, validator, VERSION)
+        conn = Connection(_WsTransport(ws), identity, backend, hub, validator)
         await ws.accept(headers=[(b"acp-connection-id", conn.id.encode())])
         await conn.run()
 

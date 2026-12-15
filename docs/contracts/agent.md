@@ -41,7 +41,7 @@ profile only), before `hermes` starts. Both mount `addons/`,
 
 | Plan | Function |
 |---|---|
-| `mcp-plan` | `register_addon_mcp_servers` |
+| `mcp-plan` | `register_addon_mcp_servers`. It leaves out the `connect_timeout` field: Hermes v1.0.0 deprecated `mcp_servers.<name>.connect_timeout` and connects within its built-in 60 s, so the adapter removes the key from the entries it writes |
 | `instances-plan` | `register_addon_instance_servers`, which copies each key into the profile's `.env` as `<NAME>_<SUFFIX>` (`KEY` for an entry with `auth` and for an endpoint instance, the secret's name for a header secret: `CALDAV_PERSONAL_PASSWORD`) and puts only a header that references it in `config.yaml`. Field 15, `trust`, is `untrusted` for an instance whose stored trust is `untrusted` and empty otherwise; the adapter makes the agent ask before each call that is not read-only on an untrusted one (Hermes: `mcp_servers.<name>.trust: untrusted`, written by `set_mcp_trust`, which deletes the key when the field is empty) |
 | `vault-plan` | `register_addon_vault_backends` |
 | `mcp-urls` | `set_stack_mcp_parked_retry` (through `addon_mcp_urls`) |

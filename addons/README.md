@@ -93,7 +93,7 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
 - `mcp.instances`: an `mcp` entry that registers one
   server per instance in the add-on's store, instead of one fixed server. It
   has no `service`, `path` or `name`. Its fields, besides the usual
-  `transport`, `timeout`, `connectTimeout`, `env`, `tools`, `pin`,
+  `transport`, `timeout`, `env`, `tools`, `pin`,
   `writeTools` and `profiles`:
   - `name`: a prefix, then `{slug}` once, such as `crm-{slug}`. The prefix may
     not be a core server name or prefix. The bootstrap drops every entry under
@@ -135,7 +135,7 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
     true registers only while `flag` (`builtin.flag` or a gate) is on.
   With `auth` the bootstrap writes no `tools.include`, and `tools` only bounds
   what `pin` and `writeTools` may name; the key's role is the boundary. Of
-  `env` it reads `timeout` and `connectTimeout`; `env.url` is ignored.
+  `env` it reads `timeout`; `env.url` is ignored.
   The entry needs a top-level `instances` block that declares the settings it
   names. Removing an instance drops its entries and keys on the next
   bootstrap. Twenty, Actual, CalDAV and Vikunja use it.

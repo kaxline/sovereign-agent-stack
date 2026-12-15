@@ -5,11 +5,6 @@
   "title": "Email aliases",
   "tagline": "A separate SimpleLogin or addy.io alias for each site the agent signs up to",
   "description": "Connects SimpleLogin or addy.io accounts (hosted or self-hosted on a public host) so the agent can make one random alias per site it signs up to, through alias-mcp, one alias-<account> server per connected account. alias-mcp holds no credentials: each entry sends the account's service, URL, options and API key in X-Alias-* headers, with the key as a reference to the profile's .env. The agent can make, list and turn off the aliases it made; clients also enable and delete them with scripts/alias.sh. See docs/email-aliases.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.23",
   "builtin": {
     "flag": "EMAIL_ALIAS_ENABLED",
     "profile": "email-alias",
@@ -85,7 +80,6 @@
     },
     "transport": "http",
     "timeout": 60,
-    "connectTimeout": 30,
     "tools": [
       "alias_create",
       "alias_list",

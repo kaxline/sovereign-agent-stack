@@ -14,6 +14,7 @@ services:
   # Upstream: https://github.com/go-vikunja/vikunja (AGPL-3.0)
   # ----------------------------------------------------------------------
   vikunja:
+    # Not hardened: writes /app/vikunja/files and its database path; the observed run stopped on config before that (untested)
     profiles: ["todo"]
     container_name: ${CONTAINER_PREFIX:-}vikunja
     image: ${VIKUNJA_IMAGE:-vikunja/vikunja:2.8.0}
@@ -72,6 +73,7 @@ services:
   # todo.sh writes to data/addons/vikunja/proxy/, so there is no password to
   # keep. Anyone who can reach 127.0.0.1:3456 gets in. compose/vikunja-proxy/
   vikunja-proxy:
+    # Not hardened: nginx: entrypoint renders templates into /etc/nginx/conf.d, which fails read-only (observed on nginx 1.30)
     profiles: ["todo"]
     container_name: ${CONTAINER_PREFIX:-}vikunja-proxy
     image: ${VIKUNJA_PROXY_IMAGE:-nginx:1.30.8-alpine}

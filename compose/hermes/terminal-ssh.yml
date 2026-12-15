@@ -6,6 +6,7 @@ services:
   # Shell and file tools run here. No host port, no env_file, no secrets.
   # Hermes talks to it over the compose network as terminal.backend ssh.
   hermes-worker:
+    # Not hardened: sshd needs root, setuid and /run writes (untested)
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}hermes-worker
     hostname: hermes-worker

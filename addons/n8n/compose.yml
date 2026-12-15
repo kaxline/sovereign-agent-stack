@@ -32,6 +32,7 @@ services:
   # /home/node/.n8n as n8n; an overlay that rebinds one must rebind both.
   # ----------------------------------------------------------------------
   n8n-import:
+    # Not hardened: one-shot n8n CLI import (untested)
     <<: *service-n8n
     profiles: ["automation"]
     container_name: ${CONTAINER_PREFIX:-}n8n-import
@@ -56,6 +57,7 @@ services:
   # UI:  http://localhost:5678
   # ----------------------------------------------------------------------
   n8n:
+    # Not hardened: writes /home/node/.n8n and runs as node with a root entrypoint (untested)
     <<: *service-n8n
     profiles: ["automation"]
     container_name: ${CONTAINER_PREFIX:-}n8n

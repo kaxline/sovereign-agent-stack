@@ -5,11 +5,6 @@
   "title": "AI Text Detector",
   "tagline": "Score how likely a passage is to be AI-written, with Pangram or GPTZero",
   "description": "Runs detector, which holds the Pangram or GPTZero API key and sends text to that provider for an AI-writing score. Boundary calls it on 127.0.0.1 with a per-install token (data/addons/detector/secrets/http_token), without a chat turn. The agent setting (DETECTOR_AGENT_ENABLED, off by default) adds detector-mcp, which offers check_text on the default and browser profiles and holds no key; it is never offered to api-server or cron. Each check costs money on the provider account. See docs/detector.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.14",
   "builtin": {
     "flag": "DETECTOR_ENABLED",
     "profile": "detector",
@@ -49,7 +44,6 @@
     "transport": "http",
     "path": "/mcp",
     "timeout": 90,
-    "connectTimeout": 30,
     "tools": [
       "check_text"
     ],
