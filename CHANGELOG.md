@@ -57,7 +57,6 @@ the stack under another app.
 - The stack needs Docker Compose v2.20 or later (`include:` and
   `depends_on: required:`). `make doctor` and `setup.sh` fail below v2.20 and
   warn below v2.38.2, the oldest version the include layout was tested on.
-
 - `scripts/lib/addon_manifest.py` now imports the `scripts/lib/addonspec`
   package from its own directory, and both Hermes bootstraps mount it at
   `/bootstrap/addonspec` beside `/bootstrap/addon_manifest.py`. A compose
@@ -71,7 +70,6 @@ the stack under another app.
   `compose_hermes_user` and `compose_oneshots` to
   `scripts/lib/compose_text.py`. `addon.sh instances` no longer repeats other
   add-ons' warnings on stderr.
-
 - The add-on manifest validator refuses keys it doesn't know in more places.
   A manifest that loaded before can now fail with one of these errors, and
   `addon.sh` then skips the add-on as it does any invalid manifest:
@@ -87,7 +85,6 @@ the stack under another app.
   on an `int` setting, no greater than its `default`. Name, env-var, path,
   version and date fields no longer accept a value ending in a newline. Every
   built-in manifest passes.
-
 - `compose/hermes/005-remap-hermes-uid.sh` is gone, along with its
   cont-init mount on `hermes`. It remapped the `hermes` user before the
   image's `01-hermes-setup` because `usermod -u` chowned the `/opt/data`
