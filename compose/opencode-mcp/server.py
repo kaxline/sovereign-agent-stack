@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import posixpath
 import json
 import threading
 import time
@@ -75,7 +76,21 @@ def _coding_roots() -> List[str]:
 
 
 def _normalize_directory(directory: str) -> str:
-    return directory.rstrip("/") if directory else directory
+    """Resolve ``.``, ``..``, doubled and trailing slashes, lexically.
+
+    The roots are the access gate, so a path is resolved before it is matched
+    against them, and the resolved path is the one OpenCode gets. This container
+    has no coding roots mounted, so symlinks can't be resolved here; a link
+    inside a root is followed in the ``opencode`` container, which sees only the
+    roots and its own files.
+    """
+    if not directory:
+        return directory
+    resolved = posixpath.normpath(directory)
+    # POSIX keeps a leading "//" as its own root; nothing here means that.
+    if resolved.startswith("//"):
+        resolved = "/" + resolved.lstrip("/")
+    return resolved
 
 
 def _parse_path_aliases(raw: str) -> Dict[str, str]:

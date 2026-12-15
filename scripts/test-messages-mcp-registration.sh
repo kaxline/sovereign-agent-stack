@@ -93,7 +93,7 @@ perms="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); p=m["permi
 [ "$perms" = "['messages'] False False [('browser', 'ro'), ('default', 'rw')]" ] \
   || fail "messages reads messages, never sends, stays out of cron and off api-server ($perms)"
 
-grep -q '"messages-mcp:8000"' "$bootstrap" || fail "the cron fence must cover messages-mcp"
+grep -q '"messages-mcp:8000"' "${ROOT}/compose/hermes/cron_fence.py" || fail "the cron fence must cover messages-mcp"
 grep -q '"cron_job": "messages-triage"' "$bootstrap" || fail "the webhook route must fire messages-triage"
 # Not in a pipeline: a missing function must fail here, not pass the grep.
 webhook_src="$(fn_source "$bootstrap" configure_messages_webhook)" || exit 1

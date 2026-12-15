@@ -207,7 +207,13 @@ def run_driver(driver: str, stdin: str = "", tag: str = "", mounts=(), image: st
         extra += ["-v", f"{host}:{container}:ro"]
     cmd = [
         "docker", "run", "--rm", "-i", "--entrypoint", python,
-        "-v", f"{HERMES_DIR}:/bootstrap:ro", *extra, *docker_args, image, "-c", driver,
+        "-v", f"{HERMES_DIR}:/bootstrap:ro",
+        # The hermes service mounts it at /bootstrap/hermes_profiles.py; a file
+        # can't be mounted inside the read-only /bootstrap here, so it gets a folder
+        # of its own on PYTHONPATH.
+        "-v", f"{ROOT / 'scripts' / 'lib' / 'hermes_profiles.py'}:/stack-lib/hermes_profiles.py:ro",
+        "-e", "PYTHONPATH=/stack-lib",
+        *extra, *docker_args, image, "-c", driver,
     ]
     out = subprocess.run(cmd, input=stdin, capture_output=True, text=True)
     if out.returncode != 0 or "image ok" not in out.stdout:

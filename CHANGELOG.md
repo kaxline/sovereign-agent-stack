@@ -110,9 +110,70 @@ the stack under another app.
 - `scripts/corpus.sh ingest` needs LightRAG v1.5 or later. Against a server
   without `/documents/scan/status` it now stops with an error naming the
   version, where it used to wait on the track alone. The stack pins v1.5.8.
+- The Hermes bootstrap's cron fence (`fence_mail_from_cron`) runs
+  `compose/hermes/cron_fence.py`, which `hermes-api-bootstrap` and
+  `hermes-browser-bootstrap` mount read-only at `/bootstrap/cron_fence.py`
+  (AS-0058). An app that runs the bootstrap with its own mounts must add it;
+  without it the bootstrap stops at the fence.
+- The bootstrap's instance reconcile (`reconcile_addon_instance_servers`) runs
+  `compose/hermes/instance_reconcile.py`, mounted read-only at
+  `/bootstrap/instance_reconcile.py` in the same two services (AS-0058). An app
+  with its own mounts must add it too; without it the bootstrap stops after
+  registering add-on instances. Both modules import
+  `/bootstrap/profile_config.py`. The config either writes is unchanged, and
+  the bootstrap's inputs hash covers both, so the first start after upgrading
+  runs the full bootstrap once.
+
+### Upgrade steps
+
+`upgrades/v0.3.24.sh` does these when `scripts/upgrade.sh` crosses this
+release:
+
+- Rebuilds the images whose source changed, for the profiles
+  `COMPOSE_PROFILES` lists: `client-gateway`, `web-browser`,
+  `bitwarden-broker` and `bitwarden-signin`, `opencode` and `opencode-mcp`,
+  `lightrag-mcp`, `mail-mcp`, `email-indexer`, `email-mcp`, `email-outbox`
+  and `messages-mcp`. Reloads Hermes for the new overlays and mounts.
+- Removes from `.env` the `*_MCP_CONNECT_TIMEOUT` lines,
+  `HERMES_BROWSER_PROFILE_NAME`, `HERMES_API_PROFILE_NAME` and
+  `SEARXNG_URL=http://searxng:8080`. A profile name other than `browser` or
+  `api-server` is reported as `needs_user` (`profile-name-browser` or
+  `profile-name-api-server`): that profile's sessions stay in its old folder.
+- Renames `LIGHTRAG_BASE_IMAGE` to `LIGHTRAG_IMAGE` when only the old name is
+  set, and drops it with a notice when both are.
+- Removes `TWENTY_<SLUG>_KEY` from a Hermes profile `.env` that also holds
+  `CRM_<SLUG>_KEY`.
+- Gives a notice for a `HERMES_AGENT_IMAGE_TAG` on v0.23.x, and for a compose
+  override that sets volumes on `hermes` or a Hermes bootstrap, which must
+  carry the new `/bootstrap` mounts if it replaces the list.
+
+A schema 1 mail index is not checked: the indexer stops with the command to
+rebuild it.
+
+### New services
+
+- `alias-mcp`, profile `email-alias`, off by default: the email-alias
+  add-on's MCP server (`EMAIL_ALIAS_ENABLED`). See docs/email-aliases.md.
+
+### Host requirements
+
+- Docker Compose v2.20 or later. `setup.sh` and `make doctor` fail below it
+  and warn below v2.38.2.
 
 ### Fixed
 
+- The `web-browser` gateway refuses `Target.sendMessageToTarget` to the agent
+  client, and lets `Target.attachToTarget`, and `Target.setAutoAttach` with
+  `autoAttach: true`, through only with `flatten: true`. A non-flat session
+  carried refused calls (`Network.getAllCookies`, `IO.read`, a `file:`
+  navigation) inside a string the gateway didn't read. Hermes attaches
+  flattened, so its browser tools are unaffected; another CDP client on the
+  `stack` endpoint must do the same. The credential client's allowlist is
+  unchanged.
+- opencode-mcp resolves `.`, `..` and doubled slashes in a directory before
+  matching it against the coding roots, and gives OpenCode the resolved path.
+  `coding_start_task` accepted `<root>/../sibling` as inside the root and sent
+  it on unchanged; it now answers `needs_access` for the resolved path.
 - `crm.sh key` on a hosted Twenty with multi-workspace on: an owner of several
   workspaces got `ambiguous_workspace` from every call, because a hosted
   instance never stored `workspace_id`, and the sign-in sent the base address
@@ -214,8 +275,23 @@ the stack under another app.
   the same way: `core` always, any other gate when that profile is in
   `COMPOSE_PROFILES`. `run` used to know only `rag`, `coding` and
   `bitwarden`, so it skipped a case that `score` then scored.
+
 ### Changed
 
+- A folder under `data/hermes/profiles/` counts as a profile by Hermes' own
+  rule everywhere the stack looks: its name matches
+  `[a-z0-9][a-z0-9_-]{0,63}` and is not `default`, it holds `config.yaml`,
+  `.env`, `SOUL.md`, `profile.yaml`, `auth.json` or `state.db`, and
+  `profiles/.deleted/<name>` does not exist. Before, each script had its own
+  rule. On a healthy install nothing changes. A folder with none of those
+  files (a `memories/` bind-mount target, a failed `hermes profile create`)
+  no longer gets the bootstrap's config written into it, is not listed by
+  `scripts/sessions.sh` and is refused as an import target
+  (`profile_missing`); `019-pin-profile-gateways` and
+  `scripts/gateway-topology.sh` no longer require `SOUL.md`. The rule is in
+  `scripts/lib/hermes_profiles.sh` and `hermes_profiles.py`, which the
+  `hermes` and bootstrap services mount at `/bootstrap/`; a compose override
+  that replaces those services' volumes needs the new mounts.
 - An untrusted MCP entry can list its read tools (Boundary CR 0059 R1):
   `mcp_servers.<name>.read_tools: [tool, ...]` on an entry with
   `trust: untrusted`. A call to a listed tool runs without the trust prompt,

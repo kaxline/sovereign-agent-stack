@@ -1,7 +1,8 @@
 # Cron fence
 
 The bootstraps' cron fence (`fence_mail_from_cron` in
-`compose/hermes/bootstrap-api-profile.sh`) keeps mail, messages, the browser
+`compose/hermes/bootstrap-api-profile.sh`, which runs
+`compose/hermes/cron_fence.py`) keeps mail, messages, the browser
 and add-ons without `permissions.cron: true` away from Hermes cron jobs that
 don't ask for them. The rules are in
 [contracts/agent.md](contracts/agent.md#scheduler); the tests are

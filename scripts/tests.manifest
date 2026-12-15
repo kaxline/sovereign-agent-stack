@@ -93,6 +93,7 @@ scripts/test-credentials-sh.sh                  ci
 scripts/test-crm-script.py                      ci
 scripts/test-crm-sh.sh                          ci
 scripts/test-cron-delivery-errors.py            ci
+scripts/test-cron-fence-module.py               ci image
 scripts/test-cron-gated-sessions.py             ci image
 scripts/test-dashboard-handoff.py               ci image
 scripts/test-data-dir-sh.sh                     ci
@@ -115,6 +116,7 @@ scripts/test-gateway-liveness.py                ci image
 scripts/test-gateway-multiplex.py               image
 scripts/test-gptr-mcp-registration.sh           ci
 scripts/test-hermes-api-port.py                 ci docker
+scripts/test-hermes-profiles.py                 ci image
 scripts/test-hermes-topology.py                 image
 scripts/test-hermes-upgrade.sh                  ci
 scripts/test-history-budget-hook.py             ci
@@ -124,6 +126,7 @@ scripts/test-hosted-rooms.py                    image
 scripts/test-image-pins.py                      ci
 scripts/test-inline-python-heredocs.py          ci
 scripts/test-install-sh.sh                      ci
+scripts/test-instance-reconcile.py              ci image
 scripts/test-intent-ack.py                      ci image
 scripts/test-json-lines.sh                      ci
 scripts/test-kanban-edit.py                     image

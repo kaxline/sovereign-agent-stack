@@ -20,17 +20,20 @@ BOOTSTRAP=compose/hermes/bootstrap-api-profile.sh
 . scripts/lib/hermes-image.sh
 IMAGE="$HERMES_IMAGE"
 
+FENCE_PY=compose/hermes/cron_fence.py
 # shellcheck disable=SC2016 # the literal bootstrap line
-grep -q '_out="$(python3 - "$_fmc_cfg" "$ADDON_MANIFEST_PY" "$ADDONS_DIR" "$ADDON_DATA_DIR" <<' "$BOOTSTRAP" \
-  || fail "fence_mail_from_cron must pass the add-on manifests and instance stores to its python"
-grep -q 'addon_manifest.cron_fence(Path(sys.argv\[3\]), data_dir=Path(sys.argv\[4\]))' "$BOOTSTRAP" \
+grep -q '_out="$(python3 "$CRON_FENCE_PY" "$_fmc_cfg" "$ADDON_MANIFEST_PY" "$ADDONS_DIR" "$ADDON_DATA_DIR")"' "$BOOTSTRAP" \
+  || fail "fence_mail_from_cron must pass the add-on manifests and instance stores to cron_fence.py"
+grep -q '^      - ./compose/hermes/cron_fence.py:/bootstrap/cron_fence.py:ro$' docker-compose.yml \
+  || fail "hermes-api-bootstrap mounts cron_fence.py at /bootstrap"
+grep -q 'addon_manifest.cron_fence(Path(addons_dir), data_dir=Path(data_dir))' "$FENCE_PY" \
   || fail "the fence reads instance names from the stores"
 # A connected Actual budget's write entry sits at a path under the fenced rw
 # URL's host (http://actual-mcp-rw:3000/<slug>/mcp), so the fence compares
 # scheme, host and port.
-grep -q 'origin(str(servers\[n\].get("url", ""))) in addon_origins' "$BOOTSTRAP" \
+grep -q 'origin(str(servers\[n\].get("url", ""))) in addon_origins' "$FENCE_PY" \
   || fail "the fence matches add-on URLs by scheme, host and port"
-grep -q 'allow_urls = addon_manifest.cron_client_allow(Path(sys.argv\[3\]))' "$BOOTSTRAP" \
+grep -q 'allow_urls = addon_manifest.cron_client_allow(Path(addons_dir))' "$FENCE_PY" \
   || fail "the fence reads which add-ons let a client allow an entry in cron"
 # What cron_fence returns for each manifest is checked in test-addon-manifests.py.
 echo "ok: host wiring"
@@ -68,7 +71,8 @@ printf '{"server": "local", "sync_id": "s1", "bind": {"default": "rw"}}\n' > "$w
 mkdir -p "$work/addon-data/caldav/instances"
 printf '{"url": "https://cal.example.com/dav", "username": "someone"}\n' > "$work/addon-data/caldav/instances/work.json"
 fn_source "$BOOTSTRAP" fence_mail_from_cron > "$work/fence.sh"
-for fn in is_true config_path_for for_each_profile fence_mail_from_cron_all_profiles; do
+cat "$ROOT/scripts/lib/hermes_profiles.sh" > "$work/sweep.sh"
+for fn in is_true config_path_for for_each_profile for_each_other_profile fence_mail_from_cron_all_profiles; do
   fn_source "$BOOTSTRAP" "$fn" >> "$work/sweep.sh"
 done
 # A Hermes home with the bootstrap's own profile, an agent made by
@@ -112,6 +116,7 @@ seed_list() {
 }
 
 ADDON_MANIFEST_PY=/bootstrap/addon_manifest.py
+CRON_FENCE_PY=/bootstrap/cron_fence.py
 ADDON_DATA_DIR=/w/addon-data
 ADDONS_DIR=/bootstrap/addons; seed; fence_mail_from_cron ""
 echo "true:$(cron_list)"
@@ -274,6 +279,7 @@ EOF
 out="$(docker run --rm --entrypoint /bin/sh -e HOST_IDS="$(id -u):$(id -g)" \
   -v "$ROOT/addons:/bootstrap/addons:ro" \
   -v "$ROOT/compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro" \
+  -v "$ROOT/compose/hermes/cron_fence.py:/bootstrap/cron_fence.py:ro" \
   -v "$ROOT/scripts/lib/addon_manifest.py:/bootstrap/addon_manifest.py:ro" \
   -v "$ROOT/scripts/lib/addonspec:/bootstrap/addonspec:ro" \
   -v "$work:/w" -v "$work/home:/h" "$IMAGE" /w/run.sh 2>&1)" || fail "fence run failed: $out"

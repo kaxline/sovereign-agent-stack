@@ -243,7 +243,7 @@ Compose starts both bootstrap containers again on every `docker compose up`, and
 
 | Hash | Covers |
 |---|---|
-| Inputs, one per profile | `bootstrap-api-profile.sh`, the profile's env file (`api-server.env` or `browser.env`), the CalDAV account files, `HERMES_AGENT_IMAGE_TAG` and the image's `pyproject.toml`, and every environment variable the container gets |
+| Inputs, one per profile | `bootstrap-api-profile.sh` and its modules (`profile_config.py`, `cron_fence.py`, `instance_reconcile.py`), the profile's env file (`api-server.env` or `browser.env`), the CalDAV account files, `HERMES_AGENT_IMAGE_TAG` and the image's `pyproject.toml`, and every environment variable the container gets |
 | State, shared | `config.yaml`, `.env`, `.messages-webhook.json` and `.mail-cron-toolsets.json` in `data/hermes` and in every `data/hermes/profiles/<name>/` |
 
 A changed input, a config edited by hand or by Hermes, or a profile added or removed runs the full bootstrap. A skipped run still writes the profile's `gateway_state.json`, the only file written on every start. `HERMES_BOOTSTRAP_FORCE=1` runs the full bootstrap anyway, and `make hermes-reload` sets it.

@@ -137,16 +137,17 @@ update_hermes_profiles() {
 import contextlib
 import io
 import sys
-from pathlib import Path
 
 from hermes_cli.config import load_config, set_config_value
 from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
+sys.path.insert(0, "/bootstrap")
+from hermes_profiles import live_homes
+
 model, base_url, api_key = sys.argv[1:4]
-root = Path("/opt/data")
-homes = [root] + sorted(p.parent for p in root.glob("profiles/*/config.yaml"))
-for home in homes:
-    label = "default" if home == root else home.name
+for label, home in live_homes("/opt/data"):
+    if not (home / "config.yaml").is_file():
+        continue
     token = set_hermes_home_override(home)
     try:
         current = (load_config().get("model") or {})
