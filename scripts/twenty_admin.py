@@ -35,6 +35,7 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
 # addon_store lives in scripts/lib. Under -I the script's own directory isn't
@@ -83,6 +84,10 @@ class Unreachable(TwentyError):
     """Twenty didn't answer, or answered with something that isn't GraphQL."""
 
 
+class NoConnection(Unreachable):
+    """Twenty couldn't be reached at all (no HTTP answer)."""
+
+
 class UsageError(Exception):
     """Bad flags or environment for a command; the caller fixes the call."""
 
@@ -115,7 +120,7 @@ class Twenty:
         except urllib.error.HTTPError as exc:
             raw = exc.read()
         except (urllib.error.URLError, OSError) as exc:
-            raise Unreachable(f"can't reach Twenty at {self.base_url}: {exc}") from None
+            raise NoConnection(f"can't reach Twenty at {self.base_url}: {exc}") from None
         try:
             data = json.loads(raw)
         except ValueError:
@@ -138,6 +143,41 @@ def _token(payload: dict | None, *path: str) -> str:
 
 
 TOKENS = "tokens { accessOrWorkspaceAgnosticToken { token } }"
+WORKSPACE_URLS = "workspaceUrls { subdomainUrl customUrl }"
+
+
+def own_address(urls) -> str:
+    """A workspace's own address from Twenty's workspaceUrls: the custom
+    domain when set, else the subdomain address; "" when it has neither."""
+    if isinstance(urls, dict):
+        for name in ("customUrl", "subdomainUrl"):
+            if isinstance(urls.get(name), str) and urls[name]:
+                return urls[name]
+    return ""
+
+
+def _host(url: str) -> tuple[str, str]:
+    """Scheme and host (with port) of URL, lowercased, for comparing addresses."""
+    parts = urlsplit(url.strip())
+    return parts.scheme.lower(), parts.netloc.lower()
+
+
+def key_workspace(tw: Twenty, keys: list[str]) -> tuple[str, str] | None:
+    """The workspace an API key belongs to, as (id, own address), from the
+    first of KEYS Twenty answers for; None when none does. Raises NoConnection
+    when Twenty can't be reached, so a dead server is waited on once; any other
+    failure only moves on to the next key."""
+    for key in keys:
+        try:
+            d = tw.gql(f"query {{ currentWorkspace {{ id {WORKSPACE_URLS} }} }}", token=key)
+        except NoConnection:
+            raise
+        except TwentyError:
+            continue
+        ws = d.get("currentWorkspace")
+        if isinstance(ws, dict) and isinstance(ws.get("id"), str) and ws["id"]:
+            return ws["id"], own_address(ws.get("workspaceUrls"))
+    return None
 
 
 def sign_up(tw: Twenty, email: str, password: str) -> str:
@@ -147,12 +187,20 @@ def sign_up(tw: Twenty, email: str, password: str) -> str:
 
 
 def sign_in(tw: Twenty, email: str, password: str) -> tuple[str, list[dict]]:
-    """Workspace-agnostic token and the workspaces this account can enter."""
-    d = tw.gql(
-        "mutation($e: String!, $p: String!) { signIn(email: $e, password: $p) { "
-        f"{TOKENS} availableWorkspaces {{ availableWorkspacesForSignIn {{ id loginToken }} }} }} }}",
-        {"e": email, "p": password},
-    )
+    """Workspace-agnostic token and the workspaces this account can enter,
+    with their workspaceUrls where the Twenty has that field."""
+    query = ("mutation($e: String!, $p: String!) { signIn(email: $e, password: $p) { "
+             f"{TOKENS} availableWorkspaces {{ availableWorkspacesForSignIn {{ id loginToken URLS }} }} }} }}")
+    try:
+        d = tw.gql(query.replace("URLS", WORKSPACE_URLS), {"e": email, "p": password})
+    except Unreachable:
+        raise
+    except TwentyError as exc:
+        # An older Twenty without AvailableWorkspace.workspaceUrls refuses the
+        # whole query; sign in without it.
+        if "workspaceUrls" not in str(exc):
+            raise
+        d = tw.gql(query.replace(" URLS", ""), {"e": email, "p": password})
     token = _token(d, "signIn", "tokens", "accessOrWorkspaceAgnosticToken", "token")
     avail = ((d["signIn"].get("availableWorkspaces") or {}).get("availableWorkspacesForSignIn")) or []
     return token, avail
@@ -191,9 +239,13 @@ def create_workspace(tw: Twenty, agnostic: str, display_name: str, subdomain: st
 
 
 def workspace_access_token(tw: Twenty, available: list[dict], workspace_id: str, origin: str) -> str:
+    """Exchange the login token of WORKSPACE_ID for an access token. The origin
+    is the workspace's own address from the sign-in, which Twenty requires with
+    multi-workspace on; ORIGIN only when the sign-in names none."""
     for ws in available:
         if ws.get("id") == workspace_id and ws.get("loginToken"):
-            return _access_from_login(tw, ws["loginToken"], origin)
+            origin = own_address(ws.get("workspaceUrls")) or origin
+            return _access_from_login(tw, ws["loginToken"], origin.rstrip("/"))
     raise TwentyError(f"the owner account can't enter workspace {workspace_id}")
 
 
@@ -515,6 +567,51 @@ def read_owner_login(stream) -> tuple[str, str]:
     return value["email"], value["password"]
 
 
+def pick_workspace(available: list[dict], base: str, workspace_url: str) -> dict:
+    """The workspace to sign in to when none is stored: the only one the owner
+    can enter, else the one whose own address has the scheme and host of
+    WORKSPACE_URL or BASE. Minting in the wrong workspace would hand out the
+    wrong access, so anything else is ambiguous_workspace."""
+    if len(available) == 1:
+        return available[0]
+    wanted = {_host(u) for u in (workspace_url, base) if u}
+    def addresses(ws: dict) -> list[str]:
+        urls = ws.get("workspaceUrls")
+        return [u for u in urls.values() if isinstance(u, str) and u] if isinstance(urls, dict) else []
+
+    matches = [ws for ws in available if any(_host(u) in wanted for u in addresses(ws))]
+    if len(matches) == 1:
+        return matches[0]
+    found = "none has" if not matches else f"{len(matches)} of them have"
+    where = " or ".join(dict.fromkeys(u.rstrip("/") for u in (workspace_url, base) if u))
+    raise KeyFailure("ambiguous_workspace",
+                     f"the owner account can enter {len(available)} workspaces on {base} and {found} "
+                     f"the address {where}; store the workspace ID on the instance")
+
+
+def remember_workspace(env, slug: str, values: dict, learned: dict) -> None:
+    """Store LEARNED (workspace_id, workspace_url) on instance SLUG where it
+    differs from VALUES, and update VALUES. A failed write only warns: the
+    sign-in goes on with the values in hand."""
+    changed = {k: v for k, v in learned.items() if values.get(k) != v}
+    if not changed:
+        return
+    values.update(changed)
+    try:
+        store = Workspaces(env)
+        # Not under addon.sh's lock: skip an instance removed since it was read,
+        # which a write would recreate with only these two values.
+        if slug not in store.slugs():
+            return
+        store.write(slug, changed)
+    except (TwentyError, ValueError, RuntimeError, OSError) as exc:
+        print(f"[crm] {slug}: warning: couldn't store {', '.join(sorted(changed))}: {exc}",
+              file=sys.stderr, flush=True)
+        return
+    print(f"[crm] {slug}: stored {', '.join(f'{k} {v}' for k, v in sorted(changed.items()))}",
+          file=sys.stderr, flush=True)
+
+
 def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple[Twenty, str]:
     """Sign in as the owner of workspace SLUG. Returns (client, workspace access token).
 
@@ -545,6 +642,7 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
         origin = values.get("workspace_url", "")
         if not ws_id or not origin:
             raise UsageError(f"workspace '{slug}' has no workspace_id or workspace_url; run make crm-init")
+        tw = Twenty(base)
     else:
         if owner is not None:
             email, password = owner
@@ -556,21 +654,27 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
         base = values.get("url", "")
         if not base:
             raise UsageError(f"workspace '{slug}' has no url")
+        tw = Twenty(base)
+        # The instance's key decides which workspace the agent reaches, so its
+        # answer replaces a missing or different stored id and address.
+        try:
+            found = key_workspace(tw, [values[k] for k in ("key_rw", "key_ro") if values.get(k)])
+        except NoConnection as exc:
+            raise KeyFailure("server_unreachable", str(exc)) from None
+        if found:
+            learned = {"workspace_id": found[0], **({"workspace_url": found[1]} if found[1] else {})}
+            remember_workspace(env, slug, values, learned)
         ws_id = values.get("workspace_id", "")
         origin = values.get("workspace_url") or base
-    tw = Twenty(base)
     print(f"[crm] {slug}: signing in as {email}", file=sys.stderr, flush=True)
     try:
         _, available = sign_in(tw, email, password)
         if not ws_id:
-            # Without a stored workspace_id only a single workspace is safe to
-            # pick; minting in the wrong one would hand out the wrong access.
-            if len(available) != 1:
-                raise KeyFailure("ambiguous_workspace",
-                                 f"the owner account can enter {len(available)} workspaces on {base}; "
-                                 f"store the workspace ID on the instance (workspace_id for '{slug}')")
-            ws_id = available[0].get("id", "")
-        return tw, workspace_access_token(tw, available, ws_id, origin.rstrip("/"))
+            ws = pick_workspace(available, base, values.get("workspace_url", ""))
+            ws_id = ws.get("id", "")
+            own = own_address(ws.get("workspaceUrls"))
+            remember_workspace(env, slug, values, {"workspace_id": ws_id, **({"workspace_url": own} if own else {})})
+        return tw, workspace_access_token(tw, available, ws_id, origin)
     except Unreachable as exc:
         raise KeyFailure("server_unreachable", str(exc)) from None
     except TwentyError as exc:

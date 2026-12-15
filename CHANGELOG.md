@@ -113,6 +113,17 @@ the stack under another app.
 
 ### Fixed
 
+- `crm.sh key` on a hosted Twenty with multi-workspace on: an owner of several
+  workspaces got `ambiguous_workspace` from every call, because a hosted
+  instance never stored `workspace_id`, and the sign-in sent the base address
+  as its origin, which Twenty refuses for a workspace on its own subdomain. The
+  owner sign-in now asks Twenty which workspace the instance's key belongs to
+  and stores its `workspace_id` and own address (`workspace_url`), else picks
+  the workspace whose address matches the instance's, and exchanges the login
+  token with that workspace's own address. `ambiguous_workspace` remains when
+  neither works, and its message says how many workspaces matched. Stored
+  values that disagree with the key's answer are replaced. (#67, Boundary CR
+  0060)
 - Client gateway: `initialize` reports `agentInfo.version` as
   `<gateway>+acp.<schema>`, now `1.0.0+acp.1.31.0`, so a client can tell
   which gateway build it reached. It was always `dev`: the
