@@ -105,11 +105,12 @@ case "$agent" in
 esac
 
 # Overrides that replace hermes' or a bootstrap's volumes miss the new
-# /bootstrap mounts (addonspec, hermes_profiles.sh and .py, mcp_read_tools.py).
+# /bootstrap mounts (addonspec, hermes_profiles.sh and .py, mcp_read_tools.py,
+# cron_fence.py, instance_reconcile.py).
 while IFS= read -r f; do
   [[ -n "$f" ]] || continue
   if grep -Eq '^  (hermes|hermes-api-bootstrap|hermes-browser-bootstrap):' "$f" \
     && grep -q 'volumes' "$f"; then
-    notice "${f} sets volumes on hermes or a Hermes bootstrap. If it replaces their mounts rather than adding to them, add this release's new ones from docker-compose.yml: scripts/lib/addonspec, scripts/lib/hermes_profiles.sh and hermes_profiles.py, and compose/hermes/mcp_read_tools.py."
+    notice "${f} sets volumes on hermes or a Hermes bootstrap. If it replaces their mounts rather than adding to them, add this release's new ones from docker-compose.yml: scripts/lib/addonspec, scripts/lib/hermes_profiles.sh and hermes_profiles.py, compose/hermes/mcp_read_tools.py, and on the two bootstraps compose/hermes/cron_fence.py and instance_reconcile.py."
   fi
 done < <(override_files)
