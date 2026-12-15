@@ -43,18 +43,22 @@ class StoreError(Exception):
 
 
 def _manifest() -> dict:
-    addons = Path(os.environ.get("ADDONS_DIR") or Path(__file__).resolve().parents[2] / "addons")
     try:
-        return json.loads((addons / "vikunja" / "addon.json").read_text())
-    except (OSError, ValueError):
-        raise StoreError(f"can't read {addons / 'vikunja' / 'addon.json'}") from None
+        return addon_store.load_manifest("vikunja", os.environ)
+    except addon_store.InputError as exc:
+        raise StoreError(str(exc)) from None
 
 
-def _data_root() -> Path:
-    root = os.environ.get("ASSISTANT_DATA_ROOT", "")
-    if not root:
-        raise StoreError("ASSISTANT_DATA_ROOT is not set")
-    return Path(root)
+def _store() -> tuple[dict, Path, Path]:
+    """(manifest, data root, add-on directory)."""
+    try:
+        return addon_store.open_store("vikunja", os.environ)
+    except addon_store.InputError as exc:
+        raise StoreError(str(exc)) from None
+
+
+def _secret(d: Path, slug: str, name: str) -> str:
+    return addon_store.read_secret(d, slug, name).strip()
 
 
 def _read(path: Path) -> str:
@@ -82,25 +86,23 @@ def login_map_text(account: str, password: str) -> str:
     return f"\"\" '{body}';\nmain '{body}';\n"
 
 
-def write_login_map(data_root: Path, manifest: dict, account: str, password: str) -> None:
+def write_login_map(d: Path, account: str, password: str) -> None:
     text = login_map_text(account, password)
-    d = addon_store.addon_dir(data_root, manifest)
     (d / "proxy").mkdir(parents=True, exist_ok=True)
     _write_private(d / "proxy" / MAP_NAME, text)
 
 
-def _main_values(data_root: Path, manifest: dict) -> dict | None:
-    d = addon_store.addon_dir(data_root, manifest)
+def _main_values(d: Path) -> dict | None:
     if "main" not in addon_store.slugs(d):
         return None
     values = addon_store.instance_values(d, "main")
-    values["account_password"] = _read(d / "secrets" / "main.account_password").strip()
+    values["account_password"] = _secret(d, "main", "account_password")
     return values
 
 
 def cmd_show_main(directory: str) -> int:
-    manifest, root = _manifest(), _data_root()
-    values = _main_values(root, manifest)
+    _, _, d = _store()
+    values = _main_values(d)
     if values is None:
         print("none")
         return 0
@@ -113,7 +115,7 @@ def cmd_show_main(directory: str) -> int:
 
 
 def cmd_write_main(directory: str) -> int:
-    manifest, root = _manifest(), _data_root()
+    manifest, root, store = _store()
     d = Path(directory)
     account = os.environ.get("VK_ACCOUNT", "")
     values: dict = {"url": LOCAL_URL, "local": True, "access": "write"}
@@ -128,9 +130,9 @@ def cmd_write_main(directory: str) -> int:
     except addon_store.InputError as exc:
         raise StoreError(f"instance main: {exc}") from None
     print("stored\tmain")
-    stored = _main_values(root, manifest) or {}
+    stored = _main_values(store) or {}
     try:
-        write_login_map(root, manifest, stored.get("account", ""), stored.get("account_password", ""))
+        write_login_map(store, stored.get("account", ""), stored.get("account_password", ""))
         print("map\twritten")
     except StoreError as exc:
         print(f"warn\tlogin map not written: {exc}")
@@ -140,24 +142,24 @@ def cmd_write_main(directory: str) -> int:
 def cmd_main_complete() -> int:
     """0 only when instance main is local and holds token_rw, token_ro and
     account_password, so it is safe to drop the legacy .env copies."""
-    values = _main_values(_data_root(), _manifest())
+    _, _, d = _store()
+    values = _main_values(d)
     if values is None or values.get("local") is not True or not values.get("account_password"):
         return 1
-    d = addon_store.addon_dir(_data_root(), _manifest())
     for name in ("token_rw", "token_ro"):
-        if not _read(d / "secrets" / f"main.{name}").strip():
+        if not _secret(d, "main", name):
             return 1
     return 0
 
 
 def cmd_write_map() -> int:
-    manifest, root = _manifest(), _data_root()
-    stored = _main_values(root, manifest)
+    _, _, d = _store()
+    stored = _main_values(d)
     if stored is None:
         print("none")
         return 0
     try:
-        write_login_map(root, manifest, stored.get("account", ""), stored.get("account_password", ""))
+        write_login_map(d, stored.get("account", ""), stored.get("account_password", ""))
         print("map\twritten")
     except StoreError as exc:
         print(f"warn\tlogin map not written: {exc}")
@@ -211,7 +213,7 @@ def cmd_connect_values(directory: str) -> int:
 
 
 def cmd_instance_info(slug: str) -> int:
-    d = addon_store.addon_dir(_data_root(), _manifest())
+    _, _, d = _store()
     if slug not in addon_store.slugs(d):
         print("none")
         return 0

@@ -45,6 +45,7 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "lib"))
 import addon_store  # noqa: E402
 from addon_manifest import truthy  # noqa: E402
+from key_protocol import KeyFailure, emit, fail  # noqa: E402
 
 LOCAL_URL = "http://twenty-server:3000"
 KEY_EXPIRY = "2126-01-01T00:00:00Z"
@@ -90,14 +91,6 @@ class NoConnection(Unreachable):
 
 class UsageError(Exception):
     """Bad flags or environment for a command; the caller fixes the call."""
-
-
-class KeyFailure(Exception):
-    """A key command's failure: a code for Boundary and a message. No secret."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
 
 
 def step(msg: str) -> None:
@@ -330,16 +323,10 @@ class Workspaces:
     adds key_ro and key_rw from secrets/ when they are set."""
 
     def __init__(self, env) -> None:
-        root = env.get("ASSISTANT_DATA_ROOT", "")
-        if not root:
-            raise TwentyError("ASSISTANT_DATA_ROOT is not set")
-        addons = Path(env.get("ADDONS_DIR") or SCRIPTS.parent / "addons")
         try:
-            self.manifest = json.loads((addons / "twenty" / "addon.json").read_text())
-        except (OSError, ValueError):
-            raise TwentyError(f"can't read {addons / 'twenty' / 'addon.json'}") from None
-        self.data_root = Path(root)
-        self.dir = addon_store.addon_dir(self.data_root, self.manifest)
+            self.manifest, self.data_root, self.dir = addon_store.open_store("twenty", env)
+        except addon_store.InputError as exc:
+            raise TwentyError(str(exc)) from None
 
     def slugs(self) -> list[str]:
         return addon_store.slugs(self.dir)
@@ -349,11 +336,7 @@ class Workspaces:
             return None
         values = addon_store.instance_values(self.dir, slug)
         for name in KEYS:
-            path = self.dir / "secrets" / f"{slug}.{name}"
-            try:
-                text = path.read_text()
-            except OSError:
-                continue
+            text = addon_store.read_secret(self.dir, slug, name)
             if text:
                 values[name] = text
         return values
@@ -721,11 +704,6 @@ def _revoke(tw: Twenty, access: str, key_id: str) -> None:
            {"i": {"id": key_id}}, token=access)
 
 
-def _plain(text: str) -> str:
-    """TEXT on one line with no tab: control characters become spaces."""
-    return "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in text)
-
-
 def cmd_key(args: argparse.Namespace) -> int:
     """Mint, revoke or list one person's API key. Boundary runs these directly.
 
@@ -759,7 +737,7 @@ def cmd_key(args: argparse.Namespace) -> int:
                         failure = KeyFailure(failure.code, f"{failure} (key {orphan} was created and "
                                              f"couldn't be revoked; revoke it with key revoke --id {orphan})")
                 raise failure from None
-            print(f"{key_id}\t{token}", flush=True)
+            emit(key_id, token)
         elif args.action == "revoke":
             # Idempotent, for deprovisioning: an already revoked key is a success.
             # The apiKeys query omits revoked keys (Twenty v2.60.3), so look the id
@@ -777,13 +755,11 @@ def cmd_key(args: argparse.Namespace) -> int:
             d = _stage(lambda: tw.gql("query { apiKeys { id name revokedAt } }", token=access))
             for key in d.get("apiKeys") or []:
                 if key.get("name") == args.name:
-                    print(f"{key.get('id')}\t{_plain(key['name'])}\t{1 if key.get('revokedAt') else 0}", flush=True)
+                    emit(str(key.get("id")), key["name"], "1" if key.get("revokedAt") else "0")
     except UsageError as exc:
-        print(f"bad_input\t{_plain(str(exc))}", flush=True)
-        return 4
+        return fail("bad_input", str(exc))
     except KeyFailure as exc:
-        print(f"{exc.code}\t{_plain(str(exc))}", flush=True)
-        return 4
+        return fail(exc.code, str(exc))
     return 0
 
 

@@ -125,6 +125,26 @@ stack_python() {
   stack_container ${opts[@]+"${opts[@]}"} "$(stack_hermes_image)" python3 "$@"
 }
 
+# stack_python_store [stack_python options] ARGS...
+#
+# stack_python for a program that reads the add-on store: mounts DATA_ROOT,
+# and ADDONS when it is outside the repo, and passes them on as
+# ASSISTANT_DATA_ROOT and ADDONS_DIR. The caller sets ROOT, DATA_ROOT and
+# ADDONS, and sources lib/data-root.sh (path_is_inside).
+stack_python_store() {
+  local opts=(--mount "${DATA_ROOT:?}")
+  path_is_inside "${ADDONS:?}" "${ROOT:?}" || opts+=(--mount "$ADDONS")
+  ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
+    stack_python "${opts[@]}" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR "$@"
+}
+
+# addon_cli ARGS...: scripts/lib/addon_cli.py through stack_python_store.
+# stdin passes through. It takes no lock.
+addon_cli() {
+  stack_python_store "${ROOT}/scripts/lib/addon_cli.py" \
+    --addons-dir "$ADDONS" --data-root "$DATA_ROOT" "$@"
+}
+
 # fast_python_mode: how fast_python runs python3. host when a usable python3 is
 # on PATH (no container start, and no bind mounts to read through: the
 # project-index checks walk whole source trees), else image when the pinned

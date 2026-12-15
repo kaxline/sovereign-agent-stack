@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # JSON-lines output for scripts/addon.sh --json, and the step runner.
-# Source it, then call ev_init once. The sourcing script defines `cli`
-# (addon_cli.py), which ev_fail uses for logTail.
+# Source it, then call ev_init once. addon_cli (lib/python.sh, addon_cli.py)
+# gives ev_fail its logTail.
 #
 # In JSON mode stdout carries one JSON object per line and nothing else:
 # `setup` lines from ev_step, then one `done` (ev_done) or `error` (ev_fail)
@@ -221,7 +221,7 @@ ev_exit_status() {
 ev_log_tail() {
   local tail redact=()
   [[ -n "$EV_REDACT" ]] && redact=(--redact "$EV_REDACT" --sid "$EV_REDACT_SID")
-  tail="$(cli log-tail ${redact[@]+"${redact[@]}"} < "$1" 2> /dev/null)" || tail=""
+  tail="$(addon_cli log-tail ${redact[@]+"${redact[@]}"} < "$1" 2> /dev/null)" || tail=""
   case "$tail" in
     "["*"]") printf '%s' "$tail" ;;
     *) printf '[]' ;;
