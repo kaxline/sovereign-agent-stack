@@ -58,10 +58,17 @@ class CheckError(Exception):
 # --- settings ----------------------------------------------------------------
 
 def _settings() -> dict[str, str]:
+    return _read_env(CONFIG_DIR / "settings.env")
+
+
+def _read_env(path: Path) -> dict[str, str]:
+    """settings.env as {KEY: value}. A missing file is empty; any other read
+    error raises. Kept the same as addon_store._read_env and the copy in the
+    other image: scripts/test-settings-env-readers.py checks they agree."""
     out: dict[str, str] = {}
     try:
-        lines = (CONFIG_DIR / "settings.env").read_text(encoding="utf-8").splitlines()
-    except OSError:
+        lines = path.read_text(encoding="utf-8").split("\n")
+    except FileNotFoundError:
         return out
     for line in lines:
         try:
@@ -69,8 +76,8 @@ def _settings() -> dict[str, str]:
         except ValueError:
             continue
         if len(parts) == 1 and "=" in parts[0]:
-            k, v = parts[0].split("=", 1)
-            out[k] = v
+            key, _, val = parts[0].partition("=")
+            out[key] = val
     return out
 
 

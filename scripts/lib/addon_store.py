@@ -238,10 +238,14 @@ def _env_value(spec: dict, text: str):
 
 
 def _read_env(path: Path) -> dict[str, str]:
+    """settings.env as {KEY: value}. A missing file is empty; any other read
+    error raises, so apply_settings never rewrites a file it couldn't read.
+    The detector and email-imap images keep copies of this reader;
+    scripts/test-settings-env-readers.py checks they agree."""
     out: dict[str, str] = {}
     try:
         lines = path.read_text(encoding="utf-8").split("\n")
-    except OSError:
+    except FileNotFoundError:
         return out
     for line in lines:
         try:

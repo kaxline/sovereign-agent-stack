@@ -184,6 +184,7 @@ scripts/test-secret-sh.sh                       ci
 scripts/test-seed-data-root.sh                  ci
 scripts/test-send-message-tool.py               image
 scripts/test-sessions-sh.sh                     docker image
+scripts/test-settings-env-readers.py            ci
 scripts/test-setup-flag-defaults.sh             ci
 scripts/test-setup-ollama.sh                    ci
 scripts/test-slug-rules.sh                      ci
