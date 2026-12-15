@@ -29,18 +29,22 @@ cleanup() {
 trap cleanup EXIT
 src="${tmp}/src"
 dst="${tmp}/dst"
-mkdir -p "${src}/profiles/coder" "${src}/profiles/writer" "${dst}/profiles/coder"
+mkdir -p "${src}/profiles/coder" "${src}/profiles/writer" "${dst}/profiles/coder" "${dst}/profiles/writer/memories"
+# coder is a profile in both homes (an identity file, as `hermes profile
+# create` leaves). The target's writer folder holds only a bind-mount target,
+# so it is not a profile (scripts/lib/hermes_profiles.py) and stays missing.
+printf 'synthetic\n' | tee "${src}/profiles/coder/SOUL.md" "${src}/profiles/writer/SOUL.md" "${dst}/profiles/coder/SOUL.md" > /dev/null
 chmod -R 777 "$src" "$dst"
 
 py_in() { # py_in HOME: python in the image with HOME as the Hermes home
-  printf 'docker run --rm -i -u hermes -v %s:/opt/data -w /opt/hermes --entrypoint /opt/hermes/.venv/bin/python %s' \
-    "$1" "$HERMES_IMAGE"
+  printf 'docker run --rm -i -u hermes -v %s:/opt/data -v %s:/bootstrap/hermes_profiles.py:ro -w /opt/hermes --entrypoint /opt/hermes/.venv/bin/python %s' \
+    "$1" "${ROOT}/scripts/lib/hermes_profiles.py" "$HERMES_IMAGE"
 }
 # py_seed HOME: py_in with scripts/lib mounted, so seeding imports through
 # sessions_move._Store on whichever storage API the image has.
 py_seed() {
-  printf 'docker run --rm -i -u hermes -v %s:/opt/data -v %s:/lib-stack:ro -w /opt/hermes --entrypoint /opt/hermes/.venv/bin/python %s' \
-    "$1" "${ROOT}/scripts/lib" "$HERMES_IMAGE"
+  printf 'docker run --rm -i -u hermes -v %s:/opt/data -v %s:/lib-stack:ro -v %s:/bootstrap/hermes_profiles.py:ro -w /opt/hermes --entrypoint /opt/hermes/.venv/bin/python %s' \
+    "$1" "${ROOT}/scripts/lib" "${ROOT}/scripts/lib/hermes_profiles.py" "$HERMES_IMAGE"
 }
 
 # Seed both homes. Titles and text carry a marker the output must never show.
@@ -136,7 +140,7 @@ grep -qxF '{"phase":"profile","profile":"writer","sessions":1,"status":"profile_
   || fail "writer not reported profile_missing"
 grep -q '^{"phase":"done","action":"import","imported":6,"skipped":0,"detached":0,"renamed":2,"refused":1,"too_large":1,"invalid":1,"failed":0,"profile_missing":\["writer"\]}$' "${tmp}/import.jsonl" \
   || fail "import done line: $(tail -1 "${tmp}/import.jsonl")"
-[ ! -e "${dst}/profiles/writer" ] || fail "import created the missing profile"
+[ ! -e "${dst}/profiles/writer/state.db" ] || fail "import wrote into the folder that is not a profile"
 # id_lists IMPORT_JSONL PROFILE IMPORTED SKIPPED: the profile line lists those
 # ids (comma-separated, any order), and every manifest id of every imported
 # profile is in exactly one of its six id lists.
@@ -200,7 +204,8 @@ id_lists "${tmp}/again.jsonl" default "" "s-arch,s-child,s-dup,s-parent" \
 
 # A batch that raises is retried one session at a time, so only the session
 # that raises again is failed. A stub store stands in for _Store.
-docker run --rm -i -u hermes -v "${ROOT}/scripts/lib:/lib-stack:ro" -w /opt/hermes \
+docker run --rm -i -u hermes -v "${ROOT}/scripts/lib:/lib-stack:ro" \
+  -v "${ROOT}/scripts/lib/hermes_profiles.py:/bootstrap/hermes_profiles.py:ro" -w /opt/hermes \
   --entrypoint /opt/hermes/.venv/bin/python "$HERMES_IMAGE" - <<'PY' || fail "batch retry"
 import sqlite3, sys
 sys.path.insert(0, "/lib-stack")

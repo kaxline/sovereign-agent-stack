@@ -549,6 +549,7 @@ services:
       - ./compose/hermes/api-server.env:/bootstrap/profile.env:ro
       - ./compose/hermes/bootstrap-api-profile.sh:/bootstrap/bootstrap-api-profile.sh:ro
       - ./compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro
+      - ./scripts/lib/hermes_profiles.sh:/bootstrap/hermes_profiles.sh:ro
       # The web-browser service's agent client token, which the bootstrap puts
       # into each attended profile's .env so browser.cdp_url resolves it. The
       # credential client's token is the broker's and is not mounted here.
@@ -969,6 +970,10 @@ services:
       - ./compose/hermes/s6/gateway-compat-proxy:/etc/s6-overlay/s6-rc.d/gateway-compat-proxy:ro
       - ./compose/hermes/s6/user-contents/gateway-compat-proxy:/etc/s6-overlay/s6-rc.d/user/contents.d/gateway-compat-proxy:ro
       - ./compose/hermes/007-profile-ownership.sh:/etc/cont-init.d/007-profile-ownership:ro
+      # Which folders under profiles/ are profiles: 007 and 019 above, mcp_wake,
+      # sessions.sh and vault.sh reload-plugins read these.
+      - ./scripts/lib/hermes_profiles.sh:/bootstrap/hermes_profiles.sh:ro
+      - ./scripts/lib/hermes_profiles.py:/bootstrap/hermes_profiles.py:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     shm_size: "1g"

@@ -216,6 +216,20 @@ the stack under another app.
   `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
+- A folder under `data/hermes/profiles/` counts as a profile by Hermes' own
+  rule everywhere the stack looks: its name matches
+  `[a-z0-9][a-z0-9_-]{0,63}` and is not `default`, it holds `config.yaml`,
+  `.env`, `SOUL.md`, `profile.yaml`, `auth.json` or `state.db`, and
+  `profiles/.deleted/<name>` does not exist. Before, each script had its own
+  rule. On a healthy install nothing changes. A folder with none of those
+  files (a `memories/` bind-mount target, a failed `hermes profile create`)
+  no longer gets the bootstrap's config written into it, is not listed by
+  `scripts/sessions.sh` and is refused as an import target
+  (`profile_missing`); `019-pin-profile-gateways` and
+  `scripts/gateway-topology.sh` no longer require `SOUL.md`. The rule is in
+  `scripts/lib/hermes_profiles.sh` and `hermes_profiles.py`, which the
+  `hermes` and bootstrap services mount at `/bootstrap/`; a compose override
+  that replaces those services' volumes needs the new mounts.
 - New built-in add-on `email-alias` (`io.github.kaxline.stack.email-alias`,
   flag `EMAIL_ALIAS_ENABLED`, profile `email-alias`, off by default): connect
   SimpleLogin or addy.io accounts with `addon.sh connect email-alias`, and the

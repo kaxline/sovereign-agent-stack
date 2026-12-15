@@ -475,6 +475,7 @@ awk '/vault.sh pre-up/ { p = NR } /^(if ! )?docker compose up -d(; then)?$/ { u 
 
 # --- reload-plugins: the running gateway after a bootstrap changed a profile ---
 mkdir -p "$VAULT_HERMES_DATA_DIR/profiles/browser" "$VAULT_HERMES_DATA_DIR/profiles/api-server"
+touch "$VAULT_HERMES_DATA_DIR/profiles/browser/config.yaml" "$VAULT_HERMES_DATA_DIR/profiles/api-server/config.yaml"
 reset_stub
 printf 'BITWARDEN_ENABLED=0\n' > "$ENV_FILE"
 run reload-plugins || fail "reload-plugins with no marker"

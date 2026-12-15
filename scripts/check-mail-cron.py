@@ -26,6 +26,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from hermes_profiles import live_homes  # noqa: E402
+
 # MCP servers that serve other people's text. A job may read any of them, but
 # nothing else beside them.
 READERS = {"mail-mcp:8000": "mail", "messages-mcp:8000": "messages"}
@@ -119,9 +122,7 @@ def effective(job: dict, enabled_mcp: set[str],
 
 def check(home: Path) -> list[str]:
     problems = []
-    profiles = [("default", home)] + sorted(
-        (p.name, p) for p in (home / "profiles").glob("*") if p.is_dir())
-    for label, path in profiles:
+    for label, path in live_homes(home):
         servers = mcp_servers(path / "config.yaml")
         enabled_mcp = {n for n, s in servers.items() if s["enabled"]}
         kind = {n: k for n in enabled_mcp for url, k in READERS.items() if url in servers[n]["url"]}

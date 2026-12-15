@@ -23,6 +23,8 @@ source "$ROOT/scripts/lib/projects.sh"
 source "$ROOT/scripts/lib/buzz.sh"
 # shellcheck source=lib/engine.sh
 source "$ROOT/scripts/lib/engine.sh"
+# shellcheck source=lib/hermes_profiles.sh
+source "$ROOT/scripts/lib/hermes_profiles.sh"
 
 # doctor_py [--mount PATH]... ARGS...: python3 for doctor's checks, through
 # fast_python (lib/python.sh): the host's python3 when it works, else the
@@ -383,9 +385,15 @@ if has_profile core; then
   done
   unset _env _key
   if [[ "$topology" == multiplex ]]; then
-    _pinned="$(grep -lE '^[[:space:]]+standalone:[[:space:]]*true' data/hermes/profiles/*/config.yaml 2>/dev/null || true)"
+    _pinned=""
+    # shellcheck disable=SC2329  # hermes_each_live_profile calls it
+    pinned_standalone() {
+      grep -qE '^[[:space:]]+standalone:[[:space:]]*true' "$2/config.yaml" 2>/dev/null && _pinned="${_pinned:+$_pinned }$1"
+      return 0
+    }
+    hermes_each_live_profile data/hermes pinned_standalone
     if [[ -n "$_pinned" ]]; then
-      warn "profiles still pinned gateway.standalone: true ($(echo "$_pinned" | awk -F/ '{print $(NF-1)}' | xargs)) — ./scripts/gateway-topology.sh multiplex"
+      warn "profiles still pinned gateway.standalone: true (${_pinned}) — ./scripts/gateway-topology.sh multiplex"
     else
       ok "no profile pinned gateway.standalone: true"
     fi

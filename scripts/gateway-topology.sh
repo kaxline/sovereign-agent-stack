@@ -65,20 +65,21 @@ standalone=false
 [ "$target" = standalone ] && standalone=true
 docker run --rm -i --init --network none --user "$(id -u):$(id -g)" \
   -v "$ROOT/$home:/opt/data" -e HERMES_HOME=/opt/data -e STANDALONE="$standalone" \
+  -v "$ROOT/scripts/lib/hermes_profiles.py:/bootstrap/hermes_profiles.py:ro" \
   --entrypoint /opt/hermes/.venv/bin/python "$image" - <<'PY'
 import os
 import sys
-from pathlib import Path
 
 sys.path.insert(0, "/opt/hermes")
 from hermes_cli.config import read_user_config_raw
 from utils import atomic_roundtrip_yaml_update
+sys.path.insert(0, "/bootstrap")
+from hermes_profiles import live_profiles
 
 want = os.environ["STANDALONE"] == "true"
-root = Path("/opt/data/profiles")
-for path in sorted(root.iterdir()) if root.is_dir() else []:
+for name, path in live_profiles("/opt/data"):
     cfg_path = path / "config.yaml"
-    if path.name == "default" or not (path / "SOUL.md").exists() or not cfg_path.exists():
+    if not cfg_path.exists():
         continue
     gw = read_user_config_raw(cfg_path).get("gateway")
     if isinstance(gw, dict) and gw.get("standalone") is want:

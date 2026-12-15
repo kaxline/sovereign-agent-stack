@@ -39,7 +39,7 @@ chmod +x "${tmp}/bin/chown"
 # run [VAR=value...]: prints the script's output.
 run() {
   : > "${tmp}/chowned"
-  env -i PATH="${tmp}/bin:$PATH" HERMES_HOME="${tmp}/h" "$@" sh "$script"
+  env -i PATH="${tmp}/bin:$PATH" HERMES_HOME="${tmp}/h" HERMES_PROFILES_SH="${ROOT}/scripts/lib/hermes_profiles.sh" "$@" sh "$script"
 }
 
 setup

@@ -3,7 +3,8 @@
 #   source "${ROOT}/scripts/lib/hermes-yaml.sh"
 #
 # hermes_python ARGS... runs python3 from the pinned Hermes image with
-# data/hermes mounted at /opt/data, reading the script from stdin. It needs no
+# data/hermes mounted at /opt/data and scripts/lib/hermes_profiles.py at
+# /bootstrap/hermes_profiles.py, reading the script from stdin. It needs no
 # running container and no compose project name, so it behaves the same under
 # a custom -p / COMPOSE_PROJECT_NAME and before the stack's first start.
 
@@ -26,6 +27,7 @@ hermes_python() {
   docker run --rm -i \
     --user "$(id -u):$(id -g)" \
     -v "$(pwd)/data/hermes:/opt/data" \
+    -v "$(pwd)/scripts/lib/hermes_profiles.py:/bootstrap/hermes_profiles.py:ro" \
     --entrypoint python3 \
     "$image" - "$@"
 }

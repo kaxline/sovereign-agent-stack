@@ -24,11 +24,11 @@ HOME_DIR="${HERMES_HOME:-/opt/data}"
 OWNER_UID="${PROFILE_OWNER_UID:-$(id -u hermes 2>/dev/null)}"
 OWNER_GID="${PROFILE_OWNER_GID:-$(id -g hermes 2>/dev/null)}"
 
-# Homes: the default profile and every named one.
-set -- "$HOME_DIR"
-for dir in "$HOME_DIR"/profiles/*/; do
-  [ -d "$dir" ] && set -- "$@" "${dir%/}"
-done
+# Every folder under profiles/, profile or not (hermes_each_profile_dir): this
+# runs before any profile exists on a fresh install, and a bind-mount target
+# such as profiles/browser/memories is not a profile yet.
+# shellcheck source=../../scripts/lib/hermes_profiles.sh
+. "${HERMES_PROFILES_SH:-/bootstrap/hermes_profiles.sh}"
 
 # listed <path>: the directory has an entry by that name, readable or not
 # (a glob reads the directory without stat'ing its entries).
@@ -40,7 +40,8 @@ listed() {
 }
 
 removed=0
-for home in "$@"; do
+clear_sockets() {
+  home="$1"
   candidates=""
   [ "${HERMES_CONTROL_SOCKET_IN_TMP:-0}" = 1 ] && candidates="${home}/gateway.sock"
   case "${BH_RUNTIME_DIR:-}" in
@@ -59,7 +60,9 @@ for home in "$@"; do
       echo "$TAG warn: cannot remove stale socket ${sock#"$HOME_DIR"/}; delete it under data/hermes on the host"
     fi
   done
-done
+}
+clear_sockets "$HOME_DIR"
+hermes_each_profile_dir "$HOME_DIR" clear_sockets
 [ "$removed" -gt 0 ] && echo "$TAG removed ${removed} stale socket(s)"
 
 if [ -n "$OWNER_UID" ] && [ -n "$OWNER_GID" ] && [ -d "$HOME_DIR/profiles" ]; then

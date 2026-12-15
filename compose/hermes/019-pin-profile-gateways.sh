@@ -100,6 +100,8 @@ if os.environ.get("HERMES_GATEWAY_TOPOLOGY_FILE"):
 sys.path.insert(0, "/opt/hermes")
 from hermes_cli.config import read_user_config_raw  # noqa: E402
 from utils import atomic_roundtrip_yaml_update  # noqa: E402
+sys.path.insert(0, "/bootstrap")
+from hermes_profiles import live_profiles  # noqa: E402
 
 
 def read_cfg(cfg_path: Path):
@@ -167,11 +169,7 @@ def park_idle(named: list) -> None:
         os.replace(tmp, record_path)
 
 
-named = []
-root = home / "profiles"
-if root.is_dir():
-    named = [(p.name, p) for p in sorted(root.iterdir())
-             if p.is_dir() and (p / "SOUL.md").exists() and p.name != "default"]
+named = live_profiles(home)
 
 for name, path in [("default", home)] + named:
     cfg_path = path / "config.yaml"

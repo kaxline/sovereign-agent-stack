@@ -19,6 +19,8 @@
 UPGRADE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../scripts/lib/env.sh
 source "${UPGRADE_ROOT}/scripts/lib/env.sh"
+# shellcheck source=../scripts/lib/hermes_profiles.sh
+source "${UPGRADE_ROOT}/scripts/lib/hermes_profiles.sh"
 
 rebuild() { printf 'rebuild\t%s\n' "$1"; }
 reload_hermes() { printf 'reload_hermes\n'; }
@@ -28,13 +30,17 @@ notice() { printf 'notice\t%s\n' "$1"; }
 # enabled FLAG: whether .env turns FLAG on (env_true: 1, true, yes, on).
 enabled() { env_true "$1"; }
 
-# hermes_env_files: the default profile's .env and each named profile's.
+# hermes_env_files: the default profile's .env and each live named profile's.
 hermes_env_files() {
-  local home="${UPGRADE_ROOT}/data/hermes" f
+  local home="${UPGRADE_ROOT}/data/hermes"
   [[ -f "${home}/.env" ]] && printf '%s\n' "${home}/.env"
-  for f in "${home}"/profiles/*/.env; do
-    [[ -f "$f" ]] && printf '%s\n' "$f"
-  done
+  hermes_each_live_profile "$home" hermes_env_file
+  return 0
+}
+
+# hermes_env_file NAME DIR: prints DIR/.env when it exists.
+hermes_env_file() {
+  [[ -f "$2/.env" ]] && printf '%s\n' "$2/.env"
   return 0
 }
 
