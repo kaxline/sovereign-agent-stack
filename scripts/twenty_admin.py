@@ -787,27 +787,28 @@ def cmd_key(args: argparse.Namespace) -> int:
     return 0
 
 
-def _field(value) -> str:
-    """One tab-separated field: "-" when empty or unsafe for the shell's read."""
-    if isinstance(value, bool):
-        return "1" if value else "0"
-    if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 for c in value):
-        return "-"
+def _field(value: object) -> str:
+    """A string value of a list row: "" when missing, not a string or holding
+    whitespace or a control character, which no caller can use."""
+    if not isinstance(value, str) or any(c.isspace() or ord(c) < 32 for c in value):
+        return ""
     return value
 
 
 def cmd_list(_args: argparse.Namespace) -> int:
-    """One line per workspace for crm.sh, tab-separated: slug, local (1/0),
-    access, url, workspace_url, workspace_id, has key_ro (1/0), has key_rw
-    (1/0). Empty values are "-". No key value is printed."""
+    """One compact JSON object per workspace for crm.sh, which reads it with
+    jl_line_get: slug, local, access, url, workspace_url, workspace_id, and
+    key_ro and key_rw saying whether that key is stored. No key value is
+    printed."""
     store = Workspaces(os.environ)
     for slug in store.slugs():
         v = store.get(slug) or {}
-        print("\t".join([
-            slug, _field(v.get("local") is True), _field(v.get("access")), _field(v.get("url")),
-            _field(v.get("workspace_url")), _field(v.get("workspace_id")),
-            _field(bool(v.get("key_ro"))), _field(bool(v.get("key_rw"))),
-        ]))
+        print(json.dumps({
+            "slug": slug, "local": v.get("local") is True, "access": _field(v.get("access")),
+            "url": _field(v.get("url")), "workspace_url": _field(v.get("workspace_url")),
+            "workspace_id": _field(v.get("workspace_id")),
+            "key_ro": bool(v.get("key_ro")), "key_rw": bool(v.get("key_rw")),
+        }, separators=(",", ":")))
     return 0
 
 

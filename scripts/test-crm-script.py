@@ -528,9 +528,11 @@ class CrmInit(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn("SECRET", proc.stdout + proc.stderr)
-        self.assertEqual(proc.stdout.splitlines(), [
-            "hosted\t0\tread\thttps://crm.example.com\t-\t-\t1\t0",
-            "main\t1\twrite\thttp://twenty-server:3000\thttp://localhost:3000/\tws1\t1\t1",
+        self.assertEqual([json.loads(line) for line in proc.stdout.splitlines()], [
+            {"slug": "hosted", "local": False, "access": "read", "url": "https://crm.example.com",
+             "workspace_url": "", "workspace_id": "", "key_ro": True, "key_rw": False},
+            {"slug": "main", "local": True, "access": "write", "url": "http://twenty-server:3000",
+             "workspace_url": "http://localhost:3000/", "workspace_id": "ws1", "key_ro": True, "key_rw": True},
         ])
 
     def test_bad_slug_rejected(self):
