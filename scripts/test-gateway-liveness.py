@@ -61,10 +61,7 @@ os.environ["HERMES_HOME"] = "/tmp/hermes-home"
 os.makedirs("/tmp/hermes-home/profiles/other", exist_ok=True)
 os.environ["HERMES_TURN_HEARTBEAT_S"] = "0.2"
 
-for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-gateway-liveness.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL patch: {out.stdout}{out.stderr}")
+assert_applies_once("patch-gateway-liveness.py")
 src = open("/opt/hermes/tui_gateway/server.py").read()
 assert src.count("assistant-stack: gateway liveness") == 1, "installed once"
 
@@ -230,7 +227,7 @@ def main() -> None:
     test_interval()
     test_idle_seconds()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

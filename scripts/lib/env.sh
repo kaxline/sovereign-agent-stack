@@ -1,6 +1,15 @@
 # Shared .env helpers for stack scripts.
 # Source from the repo root:  source "$(dirname "$0")/lib/env.sh"
 
+# log, warn and die: `==> MESSAGE` on stdout, `warning: MESSAGE` on stderr,
+# and `error: MESSAGE` on stderr then exit 1. A script with its own (a
+# `[name]` prefix, doctor-kit.sh's counting warn, the JSON-lines die and warn)
+# defines it after sourcing this file. Each default is skipped when the name is
+# already a function, so sourcing this file again doesn't replace a script's own.
+declare -F log > /dev/null || log() { printf '==> %s\n' "$*"; }
+declare -F warn > /dev/null || warn() { printf 'warning: %s\n' "$*" >&2; }
+declare -F die > /dev/null || die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
 # script_help FILE: FILE's header comment as --help text: line 2 up to the
 # first line that is not a comment, without the "# bash 3.2 compatible." note
 # or trailing blank lines, and with "# " stripped. install.sh keeps a copy.

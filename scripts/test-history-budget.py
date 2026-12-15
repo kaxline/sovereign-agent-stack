@@ -196,11 +196,9 @@ import threading
 os.makedirs("/tmp/hermes-home", exist_ok=True)
 os.environ["HERMES_HOME"] = "/tmp/hermes-home"
 
-for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-history-budget.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL patch: {out.stdout}{out.stderr}")
-assert "already applied (server install)" in out.stdout, out.stdout
+run_patch("patch-history-budget.py")
+again = run_patch("patch-history-budget.py")
+assert "already applied (server install)" in again, again
 for name in ("sessions.py", "events.py"):
     src = open("/opt/hermes/tui_gateway/contracts/" + name).read()
     assert "history_budget" not in src, "contract files stay untouched"
@@ -279,7 +277,7 @@ def main() -> None:
     test_fit_tokens_tightens_the_ceiling()
     test_agent_store_reads_the_private_handle()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

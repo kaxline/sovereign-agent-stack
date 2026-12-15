@@ -22,10 +22,7 @@ import socket
 import subprocess
 import sys
 
-out = subprocess.run([sys.executable, "/bootstrap/patch-browser-unresolvable-host.py"], capture_output=True, text=True)
-assert "patched" in out.stdout and "not patched" not in out.stdout, out.stdout + out.stderr
-again = subprocess.run([sys.executable, "/bootstrap/patch-browser-unresolvable-host.py"], capture_output=True, text=True)
-assert "already applied" in again.stdout, again.stdout + again.stderr
+assert_applies_once("patch-browser-unresolvable-host.py")
 
 sys.path.insert(0, "/opt/hermes")
 from tools import browser_session_cloud, url_safety
@@ -67,7 +64,7 @@ print("image ok")
 
 
 def main() -> None:
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

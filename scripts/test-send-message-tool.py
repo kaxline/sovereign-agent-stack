@@ -26,18 +26,14 @@ import subprocess
 import sys
 
 for want in ("patched", "already patched"):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-send-message-tool.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL patch: {out.stdout}{out.stderr}")
-    lines = [line for line in out.stdout.strip().splitlines() if " installed " not in line]
+    out = run_patch("patch-send-message-tool.py")
+    lines = [line for line in out.strip().splitlines() if " installed " not in line]
     send_want = "[patch-send-message-tool] " + ("patched" if want == "patched" else "already applied")
-    assert len(lines) == 3 and all(line.startswith(send_want) for line in lines), out.stdout
+    assert len(lines) == 3 and all(line.startswith(send_want) for line in lines), out
     # patch-ensure-send-message-tools.py exits non-zero when a model_tools.py anchor moves.
-    out = subprocess.run([sys.executable, "/bootstrap/patch-ensure-send-message-tools.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL ensure patch: {out.stdout}{out.stderr}")
+    out = run_patch("patch-ensure-send-message-tools.py")
     ensure_want = "[patch-ensure-send-message-tools] " + ("patched" if want == "patched" else "already applied")
-    assert out.stdout.strip().startswith(ensure_want) and len(out.stdout.strip().splitlines()) == 1, out.stdout
+    assert out.strip().startswith(ensure_want) and len(out.strip().splitlines()) == 1, out
 
 os.environ.update(HERMES_HOME="/tmp/hermes-home", SIGNAL_HTTP_URL="http://signal.example:8080",
                   SIGNAL_ACCOUNT="+15550100", SIGNAL_HOME_CHANNEL="+15550101")
@@ -84,12 +80,10 @@ assert scoped.extra == {"http_url": "http://signal-b.example:8080", "account": "
 # patch applies, the patched module still imports, and the inserted block calls
 # signal_env rather than reading os.environ itself.
 for want in ("patched", "already patched"):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-cron-scheduler-delivery.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL cron patch: {out.stdout}{out.stderr}")
-    synth = [line for line in out.stdout.splitlines() if "(synth)" in line]
+    out = run_patch("patch-cron-scheduler-delivery.py")
+    synth = [line for line in out.splitlines() if "(synth)" in line]
     cron_want = "[patch-cron-scheduler-delivery] " + ("patched" if want == "patched" else "already applied")
-    assert len(synth) == 1 and synth[0].startswith(cron_want), out.stdout
+    assert len(synth) == 1 and synth[0].startswith(cron_want), out
 from pathlib import Path
 cron_path = next(p for p in (Path("/opt/hermes/cron/scheduler_delivery.py"), Path("/opt/hermes/cron/scheduler.py"))
                  if p.is_file())
@@ -115,7 +109,7 @@ os.write(1, b"image ok\n")
 
 
 def main() -> None:
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

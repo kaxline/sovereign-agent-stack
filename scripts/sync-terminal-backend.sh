@@ -20,9 +20,6 @@ source "$SCRIPT_DIR/lib/data-root.sh"
 # shellcheck source=lib/coding-roots.sh
 source "$SCRIPT_DIR/lib/coding-roots.sh"
 
-log() { printf '==> %s\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-
 if [[ ! -f .env ]]; then
   die "missing .env — run ./scripts/setup.sh"
 fi

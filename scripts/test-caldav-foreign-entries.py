@@ -50,8 +50,8 @@ def func(name):
 helpers = "".join(func(n) for n in (
     "replace_file", "upsert_env", "remove_env_key", "config_path_for", "profile_env_file",
     "addon_instances_plan", "addon_instance_key_env", "addon_instances_warn_none",
-    "write_headers_mcp_entry", "set_mcp_trust", "write_mcp_search_keywords", "reconcile_addon_instance_servers",
-    "register_addon_instance_servers"))
+    "install_instance_key", "profile_config", "write_headers_mcp_entry", "set_mcp_trust",
+    "write_mcp_search_keywords", "reconcile_addon_instance_servers", "register_addon_instance_servers"))
 
 home = Path(tempfile.mkdtemp())
 (home / "profiles" / "api-server").mkdir(parents=True)
@@ -97,7 +97,7 @@ def seed(profile):
 def run(profile, enabled):
     script = (
         "set -eu\n"
-        f"HERMES_HOME={home}\nDEFAULT_ENV={home}/.env\n"
+        f"HERMES_HOME={home}\nDEFAULT_ENV={home}/.env\nPROFILE_CONFIG_PY=/bootstrap/profile_config.py\n"
         f"ADDONS_DIR=/addons\nADDON_DATA_DIR={data}\nADDON_MANIFEST_PY=/addon-lib/addon_manifest.py\n"
         f"CALDAV_MCP_ENABLED={enabled}\nexport CALDAV_MCP_ENABLED\n"
         "log() { :; }\npin_mcp_tools() { :; }\n"

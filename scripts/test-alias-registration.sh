@@ -78,7 +78,8 @@ echo "ok: cron fence"
 
 registration_harness
 trap 'rm -rf "$tmp" "$REG_TMP"' EXIT
-load_fns "$bootstrap" addon_instances_plan register_addon_instance_servers addon_instances_warn_none
+load_fns "$bootstrap" addon_instances_plan register_addon_instance_servers addon_instances_warn_none \
+  install_instance_key
 ADDON_DATA_DIR="$data"
 EMAIL_ALIAS_ENABLED=1
 export EMAIL_ALIAS_ENABLED

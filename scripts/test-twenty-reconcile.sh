@@ -22,7 +22,7 @@ trap 'rm -rf "$tmp"' EXIT
   for fn in addon_instances_plan addon_instance_key_env addon_instances_warn_none \
     register_addon_instance_servers write_bearer_mcp_entry reconcile_addon_instance_servers \
     remove_env_key replace_file upsert_env pin_mcp_tools mcp_tool_name set_mcp_trust \
-    pin_tool_search_always_include ensure_yaml_list_items; do
+    pin_tool_search_always_include ensure_yaml_list_items profile_config install_instance_key; do
     fn_source "$bootstrap" "$fn"
   done
   cat <<'EOF2'

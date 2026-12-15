@@ -76,10 +76,7 @@ def run_halt(hold: bool, display: bool) -> tuple[list, list]:
 gateway, _ = run_halt(hold=False, display=False)
 assert gateway == [], f"unpatched Hermes already streams the halt to _stream_callback: {gateway!r}"
 
-out = subprocess.run([sys.executable, "/bootstrap/patch-guardrail-halt-stream.py"], capture_output=True, text=True)
-assert "patched" in out.stdout and "not patched" not in out.stdout, out.stdout + out.stderr
-again = subprocess.run([sys.executable, "/bootstrap/patch-guardrail-halt-stream.py"], capture_output=True, text=True)
-assert "already applied" in again.stdout, again.stdout + again.stderr
+assert_applies_once("patch-guardrail-halt-stream.py")
 
 gateway, _ = run_halt(hold=False, display=False)
 assert gateway == [NOTE], f"gateway turn: the halt note reaches _stream_callback once ({gateway!r})"
@@ -104,7 +101,7 @@ def test_wired() -> None:
 def main() -> None:
     test_wired()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":
