@@ -67,6 +67,10 @@ def keyed(index: Path) -> dict[str, int]:
 
 
 def test_connect(tmp: Path) -> None:
+    # The indexer writes an int, the query side compares the stored string; a
+    # mismatch makes every MCP call report the index unavailable.
+    if str(mi.INDEX_SCHEMA_VERSION) != mq.SCHEMA_VERSION:
+        fail(f"index schema {mi.INDEX_SCHEMA_VERSION!r} != query schema {mq.SCHEMA_VERSION!r}")
     try:
         mq.connect(tmp / "missing.sqlite")
     except mq.IndexUnavailable:

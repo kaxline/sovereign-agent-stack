@@ -116,9 +116,11 @@ sha256_stdin() {
 # what the last complete run recorded:
 #
 # - inputs: this script, the profile's env file, the
-#   add-on instances (key files by name and mtime), the add-on manifests and their reader, the
-#   image, and every environment variable this container gets. One stamp per
-#   profile under STAMP_DIR.
+#   add-on instances (key files by name and mtime), the web-browser token file
+#   (by mtime), the add-on manifests and their reader, the image, and every
+#   environment variable this container gets. Every file the bootstrap copies
+#   from belongs here, or a replaced file is not picked up until another input
+#   changes. One stamp per profile under STAMP_DIR.
 # - state: every file the bootstrap writes, in the default profile and every
 #   named profile. One stamp shared by both bootstraps, written by whichever
 #   ran last. A config edited by hand or by Hermes, or a profile added or
@@ -148,6 +150,9 @@ bootstrap_inputs_hash() {
       [ -f "$_bih_f" ] || continue
       echo "$_bih_f $(stat -c %Y "$_bih_f" 2>/dev/null || stat -f %m "$_bih_f" 2>/dev/null || echo unknown)"
     done
+    # set_browser_cdp_url copies this token into each attended profile's .env.
+    _bih_f="${WEB_BROWSER_TOKEN_FILE:-/run/web-browser/agent}"
+    echo "web-browser-token $_bih_f $(stat -c %Y "$_bih_f" 2>/dev/null || stat -f %m "$_bih_f" 2>/dev/null || echo none)"
     # A changed add-on manifest, or reader, changes what gets registered.
     echo "addons"
     cat "$ADDON_MANIFEST_PY" 2>/dev/null || true

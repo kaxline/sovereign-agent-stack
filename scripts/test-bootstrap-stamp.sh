@@ -152,6 +152,21 @@ expect_full "changed Twenty workspace access was skipped" api-server
 rm "${tw}/instances/main.json" "${tw}/secrets/main.key_rw"
 expect_full "removed Twenty workspace was skipped" api-server
 
+# The web-browser token is copied into each attended profile's .env, so a
+# replaced token file (new mtime, same path) must rerun the bootstrap.
+tok="${tmp}/web-browser-agent"
+printf 'tok-a' > "$tok"
+touch -t 202601010000 "$tok"
+expect_full "new web-browser token file was skipped" api-server WEB_BROWSER_TOKEN_FILE="$tok"
+expect_skip "an unchanged web-browser token file was not skipped" api-server WEB_BROWSER_TOKEN_FILE="$tok"
+touch -t 202601010001 "$tok"
+expect_full "replaced web-browser token file was skipped" api-server WEB_BROWSER_TOKEN_FILE="$tok"
+grep -q 'tok-' "${home}/.bootstrap-stamps/api-server" && fail "the stamp holds the token"
+rm "$tok"
+expect_full "removed web-browser token file was skipped" api-server WEB_BROWSER_TOKEN_FILE="$tok"
+# Back to the default environment for the cases below.
+expect_full "default token path was skipped" api-server
+
 # Config changed outside the bootstrap, or a profile added: full run.
 expect_skip "api-server not skipped before the config edit" api-server
 printf 'model:\n  default: edited\n' > "${home}/config.yaml"

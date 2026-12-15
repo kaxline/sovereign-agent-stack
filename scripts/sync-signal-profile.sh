@@ -10,6 +10,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 # shellcheck source=lib/env.sh
 source "${ROOT}/scripts/lib/env.sh"
+# shellcheck source=lib/data-root.sh
+source "${ROOT}/scripts/lib/data-root.sh"
 
 # shellcheck source=lib/hermes-yaml.sh
 source "${ROOT}/scripts/lib/hermes-yaml.sh"
@@ -34,7 +36,7 @@ if [[ "$enabled" -eq 1 ]]; then
   fi
   # Expand a literal $HOME written in .env.
   data_dir="${data_dir/\$HOME/$HOME}"
-  data_dir="${data_dir/#\~/$HOME}"
+  data_dir="$(expand_user_path "$data_dir")"
   [[ -d "$data_dir" ]] || die "SIGNAL_CLI_DATA_DIR does not exist: ${data_dir} (link signal-cli on the host first)"
 
   if [[ -z "$(env_get SIGNAL_CLI_UID)" ]]; then
