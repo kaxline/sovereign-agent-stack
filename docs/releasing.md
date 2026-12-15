@@ -54,7 +54,10 @@ user can do it (re-entering a credential, changing an item in their vault). A
 release whose upgrade steps are prose only is not tagged. `scripts/upgrade.sh`
 runs the hooks an upgrade crosses, so an install that skips releases still runs
 each one; hooks must be idempotent. `upgrades/lib.sh` lists the directives a
-hook can print (`rebuild`, `reload_hermes`, `needs_user`, `notice`).
+hook can print (`rebuild`, `reload_hermes`, `needs_user`, `notice`) and holds
+the steps hooks share: `pin` for `.env` image tags, `stop_service` and the other
+container helpers, and `backup_hermes_home` for a Hermes bump. Add a step there
+rather than copying it from the previous hook.
 
 Experimental add-ons still get no migration code. When an upgrade leaves one
 needing the user's help, its hook says so with `needs_user` instead.

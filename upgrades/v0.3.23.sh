@@ -12,51 +12,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$UPGRADE_ROOT"
 
 TODAY="$(date +%F)"
-
-die() { printf 'error: %s\n' "$1" >&2; exit 1; }
-
-PROJECT=""
-if command -v docker > /dev/null 2>&1; then
-  PROJECT="$(docker compose config 2> /dev/null | sed -n 's/^name: *//p' | head -1 || true)"
-fi
-
-# service_ids SERVICE [running]: container ids of SERVICE in this project.
-service_ids() {
-  local args=(-q --filter "label=com.docker.compose.project=${PROJECT}"
-    --filter "label=com.docker.compose.service=$1")
-  if [[ "${2:-}" == running ]]; then args+=(--filter status=running); else args+=(-a); fi
-  docker ps "${args[@]}" 2> /dev/null || true
-}
-
-# service_image SERVICE: the image SERVICE's container was made from, if any.
-service_image() {
-  local id
-  id="$(service_ids "$1" | head -1)"
-  [[ -n "$id" ]] || return 0
-  docker inspect --format '{{.Config.Image}}' "$id" 2> /dev/null || true
-}
-
-stop_service() {
-  local ids
-  ids="$(service_ids "$1" running)"
-  [[ -z "$ids" ]] && return 0
-  # shellcheck disable=SC2086  # one id per word
-  docker stop $ids > /dev/null || die "couldn't stop $1 for its backup"
-  echo "stopped $1 for its backup" >&2
-}
-
-# pin KEY OLD NEW: a .env line still holding v0.3.22's value moves to NEW. A
-# value of the user's own stays, with a notice.
-pin() {
-  local cur
-  cur="$(env_get "$1")"
-  if [[ "$cur" == "$2" ]]; then
-    upsert_env .env "$1" "$3"
-    echo "${1}: ${2} -> ${3} in .env" >&2
-  elif [[ -n "$cur" && "$cur" != "$3" ]]; then
-    notice "${1}=${cur} in .env is kept; this release ships ${3}."
-  fi
-}
+PROJECT="$(compose_project)"
 
 # --- Hermes Agent v1.0.0, WebUI 0.52.786 ------------------------------------------
 # Upstream documents no rollback from v1.0.0 to v0.23.6, so the copy of the
@@ -64,19 +20,7 @@ pin() {
 # and means v1.0.0 now.
 agent="$(env_get HERMES_AGENT_IMAGE_TAG)"
 if [[ -z "$agent" || "$agent" == v0.23.6 ]]; then
-  if [[ -d data/hermes ]] && ! compgen -G "data/hermes.bak-*-pre-v1.0.0" > /dev/null; then
-    if [[ -n "$PROJECT" ]]; then
-      for s in hermes-webui hermes; do stop_service "$s"; done
-    fi
-    bak="data/hermes.bak-${TODAY}-pre-v1.0.0"
-    rm -rf "${bak}.partial"
-    if ! cp -Rp data/hermes "${bak}.partial"; then
-      rm -rf "${bak}.partial"
-      die "couldn't copy data/hermes to ${bak}. Make that copy yourself (sudo cp -Rp data/hermes ${bak} when some files belong to root), then run the upgrade again."
-    fi
-    mv "${bak}.partial" "$bak"
-    echo "backed up data/hermes to ${bak}" >&2
-  fi
+  backup_hermes_home v1.0.0
 fi
 pin HERMES_AGENT_IMAGE_TAG v0.23.6 v1.0.0
 pin HERMES_WEBUI_IMAGE_TAG 0.52.777 0.52.786

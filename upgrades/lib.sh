@@ -9,6 +9,10 @@
 #   needs_user ID MESSAGE  something the upgrade can't do for the user
 #   notice MESSAGE         a behaviour change worth reading, no action needed
 #
+# Below those are shared steps: pin for .env image tags, the container helpers
+# (service_ids, service_image, stop_service, which need PROJECT set from
+# compose_project) and backup_hermes_home for a Hermes bump.
+#
 # scripts/upgrade.sh runs the hooks and acts on the directives. Hooks must be
 # idempotent: an upgrade that fails halfway runs them again.
 
@@ -46,4 +50,74 @@ override_files() {
   done
   [[ -f docker-compose.override.yml ]] && printf '%s\n' docker-compose.override.yml
   return 0
+}
+
+die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+
+# pin KEY OLD NEW: a .env line still holding the previous release's value OLD
+# moves to NEW. A value of the user's own stays, with a notice.
+pin() {
+  local cur
+  cur="$(env_get "$1")"
+  if [[ "$cur" == "$2" ]]; then
+    upsert_env .env "$1" "$3"
+    echo "${1}: ${2} -> ${3} in .env" >&2
+  elif [[ -n "$cur" && "$cur" != "$3" ]]; then
+    notice "${1}=${cur} in .env is kept; this release ships ${3}."
+  fi
+}
+
+# compose_project: this install's compose project name, or nothing when docker
+# or its compose config is unavailable. Hooks that touch containers set
+# PROJECT="$(compose_project)" once; the service helpers below read PROJECT.
+compose_project() {
+  command -v docker > /dev/null 2>&1 || return 0
+  docker compose config 2> /dev/null | sed -n 's/^name: *//p' | head -1 || true
+}
+
+# service_ids SERVICE [running]: container ids of SERVICE in this project.
+service_ids() {
+  local args=(-q --filter "label=com.docker.compose.project=${PROJECT}"
+    --filter "label=com.docker.compose.service=$1")
+  if [[ "${2:-}" == running ]]; then args+=(--filter status=running); else args+=(-a); fi
+  docker ps "${args[@]}" 2> /dev/null || true
+}
+
+# service_image SERVICE: the image SERVICE's container was made from, if any.
+service_image() {
+  local id
+  id="$(service_ids "$1" | head -1)"
+  [[ -n "$id" ]] || return 0
+  docker inspect --format '{{.Config.Image}}' "$id" 2> /dev/null || true
+}
+
+# stop_service SERVICE: stop SERVICE's running containers before a backup.
+stop_service() {
+  local ids
+  ids="$(service_ids "$1" running)"
+  [[ -z "$ids" ]] && return 0
+  # shellcheck disable=SC2086  # one id per word
+  docker stop $ids > /dev/null || die "couldn't stop $1 for its backup"
+  echo "stopped $1 for its backup" >&2
+}
+
+# backup_hermes_home VERSION: copy data/hermes to
+# data/hermes.bak-<date>-pre-VERSION with hermes and hermes-webui stopped,
+# unless such a copy exists. The caller decides whether the install is moving
+# to VERSION. A failed copy stops the upgrade.
+backup_hermes_home() {
+  local bak s
+  [[ -d data/hermes ]] || return 0
+  compgen -G "data/hermes.bak-*-pre-$1" > /dev/null && return 0
+  if [[ -n "${PROJECT:-}" ]]; then
+    for s in hermes-webui hermes; do stop_service "$s"; done
+  fi
+  bak="data/hermes.bak-$(date +%F)-pre-$1"
+  rm -rf "${bak}.partial"
+  if ! cp -Rp data/hermes "${bak}.partial"; then
+    rm -rf "${bak}.partial"
+    die "couldn't copy data/hermes to ${bak}. Make that copy yourself (sudo cp -Rp data/hermes ${bak} when some files belong to root), then run the upgrade again."
+  fi
+  mv "${bak}.partial" "$bak"
+  echo "backed up data/hermes to ${bak}" >&2
 }
