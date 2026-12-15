@@ -719,10 +719,13 @@ cmd_status() {
   jl_done "\"instances\":[${list}]"
 }
 
+# unreachable MESSAGE: configure_reload's failure for access.
+unreachable() { jl_fail server_unreachable "" "$1"; }
+
 # access SLUG read|write [--json]: one connected budget's bind. read binds
 # every profile ro; write binds default and browser rw (api-server stays ro).
 # addon.sh configure stores the bind but doesn't reload Hermes, so this runs
-# hermes_reload (lib/addon-human.sh) itself.
+# configure_reload (lib/addon-human.sh), which reloads it.
 cmd_access() {
   local slug="" want="" arg n=0 idir="" sdir=""
   for arg in "$@"; do
@@ -748,14 +751,8 @@ cmd_access() {
   [[ -f "${idir}/${slug}.json" ]] || jl_fail not_found "" "no budget connected as ${slug}"
   local rw=ro
   [[ "$want" == write ]] && rw=rw
-  printf '{"bind":{"default":"%s","browser":"%s","api-server":"ro"}}' "$rw" "$rw" \
-    | "$ADDON_SH" configure actual --instance "$slug" > /dev/null 2> "${WORK}/addon.err" \
-    || jl_fail server_unreachable "" "couldn't save the access: $(grep -v '^[[:space:]]*$' "${WORK}/addon.err" | tail -1 || true)"
-  local rrc=0
-  hermes_reload "${WORK}/reload.err" || rrc=$?
-  [[ "$rrc" != 1 ]] \
-    || jl_fail server_unreachable "" "saved the access, but a Hermes bootstrap failed: $(grep -v '^[[:space:]]*$' "${WORK}/reload.err" | tail -1 || true)"
-  [[ "$rrc" != 2 ]] || jl_log "WARNING: vault.sh reload-plugins failed; run make hermes-reload"
+  configure_reload actual "$slug" "{\"bind\":{\"default\":\"${rw}\",\"browser\":\"${rw}\",\"api-server\":\"ro\"}}" \
+    unreachable "couldn't save the access" "saved the access"
   jl_log "Set access ${want} for ${slug}"
   jl_done "\"mcp\":[$(jl_value "budget-${slug}")]"
 }

@@ -585,15 +585,8 @@ cmd_access() {
   if [[ "$access" == write && "$(row_get "$slug" 8)" != 1 ]]; then
     jl_die "${slug} has no TWENTY_KEY_RW; write access needs one" missing_key
   fi
-  local errf rrc=0
-  errf="$(mktemp)"
-  jl_on_exit "rm -f '$errf'"
-  printf '{"access":"%s"}' "$access" | "${ADDON_SH:-${ROOT}/scripts/addon.sh}" configure twenty --instance "$slug" > /dev/null 2> "$errf" \
-    || jl_die "couldn't store the access setting for ${slug}: $(grep -v '^[[:space:]]*$' "$errf" | tail -1 || true)"
-  jl_log "Set TWENTY_ACCESS=${access} for ${slug}"
-  hermes_reload "$errf" || rrc=$?
-  [[ "$rrc" != 1 ]] || jl_die "stored the access, but a Hermes bootstrap failed: $(grep -v '^[[:space:]]*$' "$errf" | tail -1 || true)"
-  [[ "$rrc" != 2 ]] || jl_log "warning: vault.sh reload-plugins failed; run make hermes-reload"
+  configure_reload twenty "$slug" "{\"access\":\"${access}\"}" jl_die \
+    "couldn't store the access setting for ${slug}" "stored the access" "Set TWENTY_ACCESS=${access} for ${slug}"
 }
 
 # The slug open, login-link and key use without --slug: main, else the only
