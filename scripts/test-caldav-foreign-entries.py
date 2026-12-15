@@ -98,6 +98,7 @@ def run(profile, enabled):
     script = (
         "set -eu\n"
         f"HERMES_HOME={home}\nDEFAULT_ENV={home}/.env\nPROFILE_CONFIG_PY=/bootstrap/profile_config.py\n"
+        "INSTANCE_RECONCILE_PY=/bootstrap/instance_reconcile.py\n"
         f"ADDONS_DIR=/addons\nADDON_DATA_DIR={data}\nADDON_MANIFEST_PY=/addon-lib/addon_manifest.py\n"
         f"CALDAV_MCP_ENABLED={enabled}\nexport CALDAV_MCP_ENABLED\n"
         "log() { :; }\npin_mcp_tools() { :; }\n"

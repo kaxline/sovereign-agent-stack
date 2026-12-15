@@ -35,7 +35,7 @@ PATTERN = r"<< ?-?['\"]?(PY|PYEOF|PYTHON|EOF_PY|PYCODE|INNER)['\"]?"
 # Heredoc openers per file. Lower a number when a change removes one.
 BASELINE = {
     "compose/hermes/019-pin-profile-gateways.sh": 1,
-    "compose/hermes/bootstrap-api-profile.sh": 10,
+    "compose/hermes/bootstrap-api-profile.sh": 8,
     "compose/hermes/scripts/hermeswebui-entrypoint.sh": 1,
     "scripts/agent-attach-buzz.sh": 2,
     "scripts/doctor.sh": 3,

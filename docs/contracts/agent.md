@@ -37,7 +37,9 @@ profile only), before `hermes` starts. Both mount `addons/`,
 `addon_manifest.py` and the `addonspec` package it imports read-only at
 `/bootstrap/addons`, `/bootstrap/addon_manifest.py` and
 `/bootstrap/addonspec`, and the stores of add-ons with instances under
-`/bootstrap/addon-data`, also read-only. The functions that apply the plans:
+`/bootstrap/addon-data`, also read-only. The bootstrap's own Python modules sit
+beside it: `/bootstrap/profile_config.py`, `/bootstrap/cron_fence.py` and
+`/bootstrap/instance_reconcile.py`. The functions that apply the plans:
 
 | Plan | Function |
 |---|---|

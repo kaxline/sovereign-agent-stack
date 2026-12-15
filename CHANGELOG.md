@@ -110,6 +110,19 @@ the stack under another app.
 - `scripts/corpus.sh ingest` needs LightRAG v1.5 or later. Against a server
   without `/documents/scan/status` it now stops with an error naming the
   version, where it used to wait on the track alone. The stack pins v1.5.8.
+- The Hermes bootstrap's cron fence (`fence_mail_from_cron`) runs
+  `compose/hermes/cron_fence.py`, which `hermes-api-bootstrap` and
+  `hermes-browser-bootstrap` mount read-only at `/bootstrap/cron_fence.py`
+  (AS-0058). An app that runs the bootstrap with its own mounts must add it;
+  without it the bootstrap stops at the fence.
+- The bootstrap's instance reconcile (`reconcile_addon_instance_servers`) runs
+  `compose/hermes/instance_reconcile.py`, mounted read-only at
+  `/bootstrap/instance_reconcile.py` in the same two services (AS-0058). An app
+  with its own mounts must add it too; without it the bootstrap stops after
+  registering add-on instances. Both modules import
+  `/bootstrap/profile_config.py`. The config either writes is unchanged, and
+  the bootstrap's inputs hash covers both, so the first start after upgrading
+  runs the full bootstrap once.
 
 ### Fixed
 

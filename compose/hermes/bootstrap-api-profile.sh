@@ -47,6 +47,8 @@ MESSAGES_MCP_URL="${MESSAGES_MCP_URL:-http://messages-mcp:8000/mcp}"
 # Built-in add-ons (GPT Researcher so far) come from addons/<id>/addon.json.
 ADDONS_DIR="${ADDONS_DIR:-/bootstrap/addons}"
 PROFILE_CONFIG_PY="${PROFILE_CONFIG_PY:-/bootstrap/profile_config.py}"
+CRON_FENCE_PY="${CRON_FENCE_PY:-/bootstrap/cron_fence.py}"
+INSTANCE_RECONCILE_PY="${INSTANCE_RECONCILE_PY:-/bootstrap/instance_reconcile.py}"
 ADDON_MANIFEST_PY="${ADDON_MANIFEST_PY:-/bootstrap/addon_manifest.py}"
 # Stores of add-ons with mcp.instances, one <short id>/ each (Twenty's
 # workspaces, Actual's budgets).
@@ -134,6 +136,8 @@ bootstrap_inputs_hash() {
     cat "$0"
     echo "profile-config"
     cat "$PROFILE_CONFIG_PY" 2>/dev/null || true
+    echo "bootstrap-modules"
+    cat "$CRON_FENCE_PY" "$INSTANCE_RECONCILE_PY" 2>/dev/null || true
     echo "source-env"
     cat "$SOURCE_ENV"
     echo "image ${HERMES_AGENT_IMAGE_TAG:-}"
@@ -1096,95 +1100,13 @@ set_mcp_trust() {
 # entries under the prefixes are ours; entries a client added under another
 # name stay, even at the same URL.
 #
+# compose/hermes/instance_reconcile.py edits config.yaml; this removes the keys.
+#
 # Usage: reconcile_addon_instance_servers <profile> [<prefix>=<pin,pin...>]... [<name>]...
 reconcile_addon_instance_servers() {
   _rais_profile="$1"
   shift
-  _out="$(python3 - "$(config_path_for "$_rais_profile")" "$@" <<'PY'
-import re
-import sys
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-cfg_path = sys.argv[1]
-bare, keep = {}, set()
-for arg in sys.argv[2:]:
-    if "=" in arg:
-        prefix, pins = arg.split("=", 1)
-        bare[prefix] = {p for p in pins.split(",") if p}
-    else:
-        keep.add(arg)
-if not bare:
-    raise SystemExit(0)
-try:
-    config = load(cfg_path)
-except FileNotFoundError:
-    raise SystemExit(0)
-servers = config.get("mcp_servers")
-if not isinstance(servers, dict):
-    servers = {}
-prefixes = tuple(bare)
-ours = sorted(k for k in servers if isinstance(k, str) and k.startswith(prefixes))
-removed = [k for k in ours if k not in keep]
-for key in removed:
-    del servers[key]
-# Before 0.3.21 Vikunja registered one plain server, todos, keyed by TODOS_KEY.
-# Its instances replace it, so the old entry goes with its key (below), but
-# only once an instance is kept for this profile. Until migrate has stored
-# instance main, the old entry stays and keeps Hermes' todo tools working.
-legacy_pairs = [(prefix, old) for prefix, old in (("todos-", "todos"),) if prefix in bare]
-replaced = [old for prefix, old in legacy_pairs if any(k.startswith(prefix) for k in keep)]
-legacy = [old for old in replaced if old in servers]
-for key in legacy:
-    del servers[key]
-# Legacy servers that stay, with the prefix that would replace them.
-legacy_kept = [(prefix, old) for prefix, old in legacy_pairs if old in servers]
-
-
-def sanitize(name):
-    return re.sub(r"[^A-Za-z0-9_]", "_", name)
-
-
-# Pins of servers that are gone: mcp__crm_<slug>__* (Hermes' tool names) and
-# the mcp__crm-<slug>__* form earlier builds wrote, which never matched.
-kept_prefixes = tuple(p for s in keep for p in (f"mcp__{sanitize(s)}__", f"mcp__{s}__"))
-unpinned = 0
-tool_search = ((config.get("tools") or {}).get("tool_search") or {})
-pins = tool_search.get("always_include")
-if isinstance(pins, list):
-    left = {
-        p: any(k.startswith(p) for k in servers) or any(p == lp for lp, _ in legacy_kept)
-        for p in prefixes
-    }
-
-    def stale(name):
-        if not isinstance(name, str):
-            return False
-        if any(name.startswith((f"mcp__{sanitize(o)}__", f"mcp__{o}__")) for _, o in legacy_kept):
-            return False
-        for p in prefixes:
-            if name.startswith((f"mcp__{sanitize(p)}", f"mcp__{p}")):
-                return not name.startswith(kept_prefixes)
-        return any(not left[p] and name in bare[p] for p in prefixes)
-
-    kept_pins = [p for p in pins if not stale(p)]
-    unpinned = len(pins) - len(kept_pins)
-    tool_search["always_include"] = kept_pins
-
-if removed or unpinned or legacy:
-    save(cfg_path, config)
-if unpinned:
-    print(f"Removed {unpinned} stale add-on instance tool pins")
-if removed:
-    print("Removed stale add-on instance MCP entries: " + ", ".join(removed))
-if legacy:
-    print("Removed legacy add-on MCP entry: " + ", ".join(legacy))
-for key in removed:
-    print("REMOVED " + key)
-if "todos" in replaced:
-    print("LEGACY TODOS_KEY")
-PY
-)"
+  _out="$(python3 "$INSTANCE_RECONCILE_PY" "$(config_path_for "$_rais_profile")" "$@")"
   [ -n "$_out" ] || return 0
   _rais_env="$(profile_env_file "$_rais_profile")"
   printf '%s\n' "$_out" | while IFS= read -r _rais_line; do
@@ -1464,230 +1386,11 @@ PY
 # so it can be refreshed later. A list you wrote yourself is kept; the fenced
 # servers and browser are taken out of it, and a bundle in it that includes the
 # browser (hermes-cron, hermes-cli) is replaced by its toolsets without browser.
+# compose/hermes/cron_fence.py does the work.
 fence_mail_from_cron() {
   _fmc_cfg="$(config_path_for "$1")"
   [ -f "$_fmc_cfg" ] || return 0
-  _out="$(python3 - "$_fmc_cfg" "$ADDON_MANIFEST_PY" "$ADDONS_DIR" "$ADDON_DATA_DIR" <<'PY'
-import importlib.util
-import json
-import sys
-from pathlib import Path
-from urllib.parse import urlsplit
-
-# Importing Hermes' toolset code writes SOUL.md, auth.lock and a config backup
-# into HERMES_HOME. Every path here comes from argv, so give it a scratch home.
-import atexit
-import os
-import shutil
-import tempfile
-
-os.environ["HERMES_HOME"] = tempfile.mkdtemp(prefix="cron-fence-")
-atexit.register(shutil.rmtree, os.environ["HERMES_HOME"], True)
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, profile_name, save
-
-MAIL_URLS = ("mail-mcp:8000", "mail-drafts-mcp:8000", "messages-mcp:8000")
-BROWSER = "browser"
-cfg_path = Path(sys.argv[1])
-
-try:
-    from hermes_cli.tools_config import _configurable_keys, _get_platform_tools
-    from toolsets import TOOLSETS
-    CONFIGURABLE = set(_configurable_keys())
-except Exception as exc:  # an upstream rename: keep the old fence, say so
-    print(f"warning: Hermes toolset lookup unavailable, browser stays in cron: {exc}")
-    CONFIGURABLE = None
-
-
-def without_browser(entries):
-    """entries minus browser, with each Hermes bundle that includes the browser
-    replaced by the toolsets it turns on for cron, browser left out."""
-    out = []
-    for entry in entries:
-        name = str(entry)
-        if name == BROWSER:
-            continue
-        if name in TOOLSETS and name not in CONFIGURABLE:
-            parts = _get_platform_tools({"platform_toolsets": {"cron": [name]}}, "cron",
-                                        include_default_mcp_servers=False) & CONFIGURABLE
-            if BROWSER in parts:
-                out += [t for t in sorted(parts - {BROWSER}) if t not in out]
-                continue
-        if entry not in out:
-            out.append(entry)
-    return out
-
-
-CRON_CORE = without_browser(["hermes-cron"]) if CONFIGURABLE is not None else ["hermes-cron"]
-
-
-def origin(url):
-    """(scheme, host, port) of a URL, None when it has no host. A connected
-    Actual budget's write entry is http://actual-mcp-rw:3000/<slug>/mcp, on
-    the host of the fenced http://actual-mcp-rw:3000/mcp."""
-    try:
-        parts = urlsplit(url.strip())
-        port = parts.port or {"http": 80, "https": 443}.get(parts.scheme.lower())
-    except ValueError:
-        return None
-    if not parts.hostname:
-        return None
-    return (parts.scheme.lower(), parts.hostname.lower(), port)
-
-
-addon_names, addon_urls, addon_toolsets, allow_urls = set(), set(), [], []
-fence_known = True
-try:
-    spec = importlib.util.spec_from_file_location("addon_manifest", sys.argv[2])
-    addon_manifest = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(addon_manifest)
-    _names, _urls = addon_manifest.cron_fence(Path(sys.argv[3]), data_dir=Path(sys.argv[4]))
-    addon_names, addon_urls = set(_names), set(_urls)
-    addon_toolsets = addon_manifest.cron_fence_toolsets(Path(sys.argv[3]))
-    allow_urls = addon_manifest.cron_client_allow(Path(sys.argv[3]))
-except Exception as exc:  # no add-on is registered without the module either
-    print(f"warning: add-on cron fence unavailable: {exc}")
-    fence_known = False
-state_path = cfg_path.parent / ".mail-cron-toolsets.json"
-profile = profile_name(cfg_path)
-
-config = load(cfg_path)
-notes = []
-dirty = False
-
-
-def finish(after=None):
-    if dirty:
-        save(cfg_path, config)
-    if after:
-        after()
-    for note in notes:
-        print(note)
-    raise SystemExit(0)
-
-
-def names(value):
-    return {str(v) for v in value} if isinstance(value, list) else set()
-
-
-# Hermes turns a plugin's toolset on for every platform, cron included, unless
-# known_plugin_toolsets.<platform> lists it and platform_toolsets.<platform>
-# doesn't. A fenced add-on's toolset goes into known_plugin_toolsets.cron while
-# its plugin is enabled on this profile, and comes out once it isn't.
-plugins_cfg = config.get("plugins") if isinstance(config.get("plugins"), dict) else {}
-on_plugins = names(plugins_cfg.get("enabled")) - names(plugins_cfg.get("disabled"))
-plugin_ts = {ts for name, ts in addon_toolsets if name in on_plugins}
-idle_ts = {ts for _name, ts in addon_toolsets} - plugin_ts
-known = config.get("known_plugin_toolsets")
-if plugin_ts and known is None:
-    known = config["known_plugin_toolsets"] = {}
-if isinstance(known, dict):
-    known_cron = known.get("cron") if isinstance(known.get("cron"), list) else []
-    want = [t for t in known_cron if t not in idle_ts] + sorted(plugin_ts - names(known_cron))
-    if want != known_cron:
-        if want:
-            known["cron"] = want
-        else:
-            known.pop("cron", None)
-        if not known:
-            config.pop("known_plugin_toolsets", None)
-        dirty = True
-        notes.append(f"plugin toolsets cron jobs on {profile} don't get unless they ask: {', '.join(want) or 'none'}")
-elif plugin_ts:
-    notes.append(f"WARNING: known_plugin_toolsets on {profile} is not a mapping; "
-                 f"{', '.join(sorted(plugin_ts))} not kept out of cron")
-
-servers = config.get("mcp_servers") or {}
-enabled = {str(n) for n, s in servers.items()
-           if isinstance(s, dict) and str(s.get("enabled", True)).lower() not in ("false", "no", "off", "0")}
-addon_origins = {o for o in map(origin, addon_urls) if o}
-mail = {n for n in enabled
-        if any(u in str(servers[n].get("url", "")) for u in MAIL_URLS)
-        or n in addon_names or origin(str(servers[n].get("url", ""))) in addon_origins}
-
-# A client's per-entry setting, cron_fence: fenced keeps the server out
-# whatever its address; allowed keeps it in although its address is a fenced
-# add-on's, if that add-on sets permissions.cronClientAllow. Any other value
-# fences it.
-allow_origins = {o for o in map(origin, allow_urls) if o}
-for n in sorted(enabled):
-    if "cron_fence" not in servers[n]:
-        continue
-    mark = servers[n]["cron_fence"]
-    url = str(servers[n].get("url", ""))
-    if mark == "fenced":
-        mail.add(n)
-    elif mark != "allowed":
-        mail.add(n)
-        notes.append(f"WARNING: cron_fence on {n} ({profile}) is not fenced or allowed; it stays out of cron")
-    elif n in mail:
-        if any(u in url for u in MAIL_URLS):
-            why = "it is at a mail or Messages address"
-        elif n in addon_names:
-            why = "the stack manages this entry"
-        elif not fence_known:
-            why = "the add-on manifests couldn't be read"
-        elif origin(url) not in allow_origins:
-            why = "its add-on doesn't let clients allow it in cron"
-        else:
-            mail.discard(n)
-            notes.append(f"{n} on {profile} is not fenced from cron: cron_fence: allowed")
-            continue
-        notes.append(f"WARNING: cron_fence: allowed refused for {n} on {profile}: {why}; it stays out of cron")
-platform = config.get("platform_toolsets")
-platform = platform if isinstance(platform, dict) else {}
-current = platform.get("cron")
-try:
-    managed = json.loads(state_path.read_text()) == current
-except (OSError, ValueError):
-    managed = False
-others = sorted(enabled - mail) or ["no_mcp"]
-# A fenced plugin toolset named in a cron list would be on despite known_plugin_toolsets.
-listed_ts = plugin_ts & names(current)
-
-if not fence_known and managed and current is not None:
-    # Without the manifests we can't tell which add-ons to fence; keep the
-    # list we wrote last time rather than open cron to them.
-    notes.append(f"kept platform_toolsets.cron on {profile} as it was")
-    finish()
-
-if not mail and CONFIGURABLE is None:
-    if managed and current is not None:
-        platform.pop("cron", None)
-        config["platform_toolsets"] = platform
-        dirty = True
-        notes.append(f"removed the cron tool list added for fenced servers ({profile})")
-        finish(lambda: state_path.unlink(missing_ok=True))
-    if listed_ts:
-        platform["cron"] = [t for t in current if str(t) not in listed_ts]
-        config["platform_toolsets"] = platform
-        dirty = True
-        notes.append(f"took {', '.join(sorted(listed_ts))} out of your platform_toolsets.cron on {profile}")
-    finish()
-
-fenced = sorted(mail) + ([BROWSER] if CONFIGURABLE is not None else [])
-if current is None or managed:
-    desired = CRON_CORE + others
-else:
-    desired = [t for t in current if t not in mail and str(t) not in listed_ts]
-    if CONFIGURABLE is not None:
-        desired = without_browser(desired)
-    if not set(desired) & (enabled | {"no_mcp"}):
-        # A list naming no MCP server gets all of them, mail included.
-        desired += others
-if desired == current:
-    notes.append(f"cron jobs on {profile} already can't reach {', '.join(fenced)} unless they ask")
-    finish()
-platform["cron"] = desired
-config["platform_toolsets"] = platform
-dirty = True
-if current is None or managed:
-    notes.append(f"pinned platform_toolsets.cron on {profile} without {', '.join(fenced)}: {', '.join(desired)}")
-    finish(lambda: state_path.write_text(json.dumps(desired)))
-notes.append(f"took {', '.join(sorted(set(fenced) | listed_ts))} out of your platform_toolsets.cron on {profile}")
-finish()
-PY
-)"
+  _out="$(python3 "$CRON_FENCE_PY" "$_fmc_cfg" "$ADDON_MANIFEST_PY" "$ADDONS_DIR" "$ADDON_DATA_DIR")"
   if [ -n "$_out" ]; then log "$_out"; fi
 }
 
