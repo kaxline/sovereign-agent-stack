@@ -39,6 +39,7 @@ scripts/test-addon-store.py                     ci
 scripts/test-agent-registry.py                  ci
 scripts/test-agent-rules.sh                     ci
 scripts/test-alias-api.py                       ci
+scripts/test-alias-mcp.py                       docker
 scripts/test-atomic-write.py                    ci
 scripts/test-backup-sh.sh                       ci
 scripts/test-bash32.sh

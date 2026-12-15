@@ -210,6 +210,8 @@ c.expect(err_of(alias_api.check_url, "https://sl.example.com/") is None
          "check_url accepts a public URL and drops the trailing /")
 e = err_of(alias_api.client, "simplelogin", "http://10.0.0.5", KEY)
 c.expect(e is not None and e.name == "bad_input", f"client() refuses a private url: {e!r}")
+e = err_of(alias_api.client, "simplelogin", "http://10.0.0.5", KEY, _allow_loopback_for_tests=True)
+c.expect(e is not None and e.name == "bad_input", f"the tests' flag lets only the stubs' hosts through: {e!r}")
 e = err_of(alias_api.client, "simplelogin", "", KEY)
 c.expect(e is not None and e.name == "bad_input", f"simplelogin needs a url: {e!r}")
 c.expect(alias_api.client("addy", "", KEY).base == "https://app.addy.io", "addy defaults to https://app.addy.io")

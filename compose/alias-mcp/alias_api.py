@@ -53,9 +53,17 @@ def _global_ip(text: str) -> bool:
         return False
 
 
-def check_url(url: str) -> str:
+_TEST_HOSTS = ("127.0.0.1", "::1", "localhost", "host.docker.internal")
+
+
+def _test_host(host: str, allow_loopback: bool) -> bool:
+    return allow_loopback and host in _TEST_HOSTS
+
+
+def check_url(url: str, _allow_loopback_for_tests: bool = False) -> str:
     """URL without a trailing /, or bad_input when it isn't an http(s) URL on
-    an internet host."""
+    an internet host. The tests' flag lets the stub services' hosts (loopback
+    and host.docker.internal) through, and nothing else."""
     if not isinstance(url, str) or not url:
         raise _bad("the alias service URL is empty")
     try:
@@ -68,6 +76,8 @@ def check_url(url: str) -> str:
         raise _bad("the alias service URL must be an http or https URL")
     if parts.username or parts.password or parts.query or parts.fragment:
         raise _bad("the alias service URL may not hold a user, a query or a fragment")
+    if _test_host(host, _allow_loopback_for_tests):
+        return url.rstrip("/")
     try:
         ipaddress.ip_address(host.split("%", 1)[0])
         literal = True
@@ -130,9 +140,9 @@ class Client:
         return text.replace(self._key, "***") if self._key else text
 
     def _check_resolved(self) -> None:
-        if self._allow_loopback:
-            return
         parts = urllib.parse.urlsplit(self.base)
+        if _test_host(parts.hostname or "", self._allow_loopback):
+            return
         try:
             infos = socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80),
                                        proto=socket.IPPROTO_TCP)
@@ -421,9 +431,6 @@ def client(service: str, url: str, key: str, domain: str = "", extra_mailbox: st
         if service == "simplelogin":
             raise _bad("url is required for simplelogin, such as https://app.simplelogin.io")
         url = ADDY_DEFAULT_URL
-    if _allow_loopback_for_tests:
-        base = url.rstrip("/")
-    else:
-        base = check_url(url)
+    base = check_url(url, _allow_loopback_for_tests)
     cls = SimpleLogin if service == "simplelogin" else Addy
     return cls(base, key, domain, extra_mailbox, timeout, _allow_loopback_for_tests)
