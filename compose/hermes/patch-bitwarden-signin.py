@@ -20,12 +20,10 @@ skip line and the script still exits 0 (docs/hermes.md).
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-from overlay_patch import ROOT as HERMES, edit, fail, install
+from overlay_patch import BOOTSTRAP, ROOT as HERMES, edit, fail, install
 
 TAG = "[patch-bitwarden-signin]"
-HELPER_SRC = Path("/bootstrap/vault_bitwarden_signin.py")
+HELPER_SRC = BOOTSTRAP / "vault_bitwarden_signin.py"
 HELPER_DST = HERMES / "tools" / "vault_bitwarden_signin.py"
 VAULT_TOOL = HERMES / "tools" / "browser_vault_tool.py"
 MARKER = "# assistant-stack: bitwarden sign-in"

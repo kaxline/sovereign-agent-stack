@@ -21,9 +21,7 @@ covers every shape above.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-from overlay_patch import ROOT, edit, install
+from overlay_patch import BOOTSTRAP, ROOT, edit, install
 
 # v0.23.6 moved tools.tool_search_validation to tools.deferral and left a generated shim.
 TARGET = ROOT / "tools" / "deferral.py"
@@ -32,7 +30,7 @@ if not TARGET.is_file():
 MARKER = "# assistant-stack: tool_call arg shape fixes"
 TAG = "[patch-tool-call-flat-args]"
 
-ALIASES_SRC = Path("/bootstrap/stack_tool_aliases.py")
+ALIASES_SRC = BOOTSTRAP / "stack_tool_aliases.py"
 ALIASES_DST = ROOT / "tools" / "stack_tool_aliases.py"
 
 STACK_ALIASES = '''
