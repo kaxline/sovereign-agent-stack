@@ -260,17 +260,23 @@ for k in sys.argv[1:]:
 # value prints as written, a nested object or array included. Prints nothing
 # for a missing key, a missing file or text that isn't a JSON object up to
 # the key, and returns 0 then too, so `v="$(jl_get ...)"` is safe under set -e.
+# With --json first, every value prints as written, a string with its quotes,
+# to tell "true" from true or "" from a missing key.
 # KEY is letters, digits, _, - and . only. sed and jq aren't used: no jq on
 # the host, and sed patterns differ in what whitespace and escapes they take.
 jl_get() {
+  local as=""
+  [[ "$1" != --json ]] || { as=json; shift; }
   _jl_key_ok "$2" || return 2
   [[ -r "$1" ]] || return 0
-  _jl_scan "$2" < "$1"
+  _jl_scan "$2" "$as" < "$1"
 }
 
 jl_line_get() {
+  local as=""
+  [[ "$1" != --json ]] || { as=json; shift; }
   _jl_key_ok "$2" || return 2
-  printf '%s' "$1" | _jl_scan "$2"
+  printf '%s' "$1" | _jl_scan "$2" "$as"
 }
 
 # In a variable because bash 3.2 parses some unquoted regexes in [[ =~ ]]
@@ -282,10 +288,10 @@ _jl_key_ok() {
   return 1
 }
 
-# _jl_scan KEY: jl_get's scanner over stdin. RS is \001, which JSON text
-# can't hold, so the whole input is one record.
+# _jl_scan KEY [json]: jl_get's scanner over stdin. RS is \001, which JSON
+# text can't hold, so the whole input is one record.
 _jl_scan() {
-  awk -v key="$1" '
+  awk -v key="$1" -v as="${2:-}" '
     BEGIN { RS = "\001" }
     NR == 1 { s = $0 }
     function ws() { while (i <= n && index(" \t\r\n", substr(s, i, 1))) i++ }
@@ -328,7 +334,7 @@ _jl_scan() {
         ws()
         if (bad || substr(s, i, 1) != ":") exit
         i++; ws(); st = i
-        if (substr(s, i, 1) == "\"") v = str()
+        if (substr(s, i, 1) == "\"") { v = str(); if (as == "json") v = substr(s, st, i - st) }
         else { skip(); v = substr(s, st, i - st) }
         if (bad || v == "" && substr(s, st, 1) != "\"") exit
         if (k == key) { printf "%s", v; exit }

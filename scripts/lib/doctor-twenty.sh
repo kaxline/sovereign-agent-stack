@@ -6,22 +6,15 @@
 # shellcheck source=lib/mcp-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/mcp-probe.sh"
 
-# A string field from an instance file, without a JSON parser.
-twenty_json_get() {
-  sed -n "s/.*\"${2}\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -1 || true
-}
-
 # The local setting of an instance file: true, false, "" when absent (the
 # manifest's default, false) or "bad" when it isn't a JSON bool.
 twenty_json_local() {
-  grep -Eq '"local":' "$1" 2>/dev/null || return 0
-  if grep -Eq '"local": *true *(,|}|$)' "$1"; then
-    printf true
-  elif grep -Eq '"local": *false *(,|}|$)' "$1"; then
-    printf false
-  else
-    printf bad
-  fi
+  local v
+  v="$(jl_get --json "$1" local)"
+  case "$v" in
+    "" | true | false) printf '%s' "$v" ;;
+    *) printf bad ;;
+  esac
 }
 
 # Why the bootstrap would refuse a key file, as addon_manifest.py's
@@ -89,14 +82,15 @@ doctor_twenty() {
       [[ -f "$f" ]] || continue
       slug="$(basename "$f" .json)"
       twenty_count=$((twenty_count + 1))
-      url="$(twenty_json_get "$f" url)"
+      url="$(jl_get "$f" url)"
       # As instances-plan reads it: a missing access is the manifest's
       # default (read), and one that isn't a string is refused.
-      access="$(twenty_json_get "$f" access)"
-      if [[ -z "$access" ]] && grep -q '"access":' "$f"; then
-        grep -Eq '"access": *""' "$f" || access="not a string"
-      fi
-      access="${access:-read}"
+      access="$(jl_get --json "$f" access)"
+      case "$access" in
+        "" | '""') access=read ;;
+        \"*\") access="${access#\"}"; access="${access%\"}" ;;
+        *) access="not a string" ;;
+      esac
       local_="$(twenty_json_local "$f")"
       rw_f="${store}/secrets/${slug}.key_rw"
       has_ro=0; has_rw=0
@@ -134,7 +128,7 @@ doctor_twenty() {
       ok "crm-${slug}: access ${access}, keys present: $([[ $has_ro -eq 1 ]] && echo ro)$([[ $has_ro -eq 1 && $has_rw -eq 1 ]] && echo ' ')$([[ $has_rw -eq 1 ]] && echo rw)"
       # A shared instance is another stack's workspace behind a loopback
       # listener; it has no url to probe here.
-      endpoint="$(twenty_json_get "$f" endpoint)"
+      endpoint="$(jl_get "$f" endpoint)"
       if [[ -n "$endpoint" ]]; then
         ok "crm-${slug}: shared instance at ${endpoint}"
         if [[ -f data/hermes/config.yaml ]] && ! grep -qE "^  crm-${slug}:" data/hermes/config.yaml; then

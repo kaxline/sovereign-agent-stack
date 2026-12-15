@@ -920,11 +920,6 @@ bw_get() {
   grep -E "^[[:space:]]*${2}[[:space:]]*=" "$1" 2>/dev/null | head -1 | cut -d= -f2- \
     | tr -d '\r"'"'" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true
 }
-# A string value from an instance file as addon_store writes it (one key per line).
-bw_json_get() {
-  sed -n -E 's/^[[:space:]]*"'"$2"'"[[:space:]]*:[[:space:]]*"([^"]*)"[[:space:]]*,?[[:space:]]*$/\1/p' "$1" 2>/dev/null \
-    | head -1 || true
-}
 if [[ "$bw_on" -eq 1 || "$bw_local" -eq 1 || "$bw_files" -gt 0 ]]; then
   echo
   echo "--- Bitwarden ---"
@@ -973,7 +968,7 @@ if [[ "$bw_on" -eq 1 || "$bw_local" -eq 1 || "$bw_files" -gt 0 ]]; then
   fi
   for f in "$bw_instances"/*.json; do
     [[ -f "$f" ]] || continue
-    if [[ "$(bw_json_get "$f" scope)" == all ]]; then
+    if [[ "$(jl_get "$f" scope)" == all ]]; then
       warn "$(basename "$f" .json): scope all lets the agent reach every item in that vault — use folder: or collection: (make vault-add FORCE=1)"
     fi
   done
@@ -1022,7 +1017,7 @@ headers={'Authorization': 'Bearer ' + token}), timeout=3)"
             unlocked) ok "${bw_slug}: unlocked (${bw_mode}, ${bw_scope} scope)" ;;
             locked)
               bw_unlock=""
-              [[ "$bw_slug" == local ]] || bw_unlock="$(bw_json_get "${bw_instances}/${bw_slug}.json" unlock)"
+              [[ "$bw_slug" == local ]] || bw_unlock="$(jl_get "${bw_instances}/${bw_slug}.json" unlock)"
               if [[ "$bw_slug" != local && "${bw_unlock:-manual}" == manual ]]; then
                 warn "${bw_slug}: locked — make vault-unlock SLUG=${bw_slug}"
               else
