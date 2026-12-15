@@ -22,6 +22,9 @@ source "${ROOT}/scripts/lib/env.sh"
 # shellcheck source=lib/local-files.sh
 source "${ROOT}/scripts/lib/local-files.sh"
 
+# lib/local-files.sh reports what it creates as plain lines.
+log() { printf '%s\n' "$1"; }
+
 PREPARE_ONLY=0
 RELOAD=0
 builds=()

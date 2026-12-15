@@ -122,6 +122,7 @@ scripts/test-history-budget.py                  ci image
 scripts/test-history-task-ids.py                ci image
 scripts/test-hosted-rooms.py                    image
 scripts/test-image-pins.py                      ci
+scripts/test-inline-python-heredocs.py          ci
 scripts/test-install-sh.sh                      ci
 scripts/test-intent-ack.py                      ci image
 scripts/test-json-lines.sh                      ci
@@ -150,6 +151,7 @@ scripts/test-mcp-connect-timeout.py             ci image
 scripts/test-mcp-parked-retry.sh                image
 scripts/test-mcp-pin-names.sh                   ci
 scripts/test-mcp-trust-details.py               ci image
+scripts/test-mcp-read-tools.py                  ci image
 scripts/test-skill-key-redaction.py             ci image
 scripts/test-remote-cwd-hint.py                 ci image
 scripts/test-skill-write-surface.py             ci image
@@ -174,6 +176,7 @@ scripts/test-reasoning-promotion-gate.py        image
 scripts/test-reset-neo4j-password.sh            ci
 scripts/test-root-add.py                        ci
 scripts/test-root-access-hint.py                ci docker
+scripts/test-run-patch-guard.py                 ci
 scripts/test-run-tests.py                       ci
 scripts/test-search-gate.py                     ci
 scripts/test-searxng-pause-browser.py           image

@@ -12,11 +12,9 @@ Formerly patch-cron-api-server-origin.py + patch-cron-signal-synthesize.py.
 """
 from __future__ import annotations
 
-from pathlib import Path
+from overlay_patch import BOOTSTRAP, ROOT, edit, install
 
-from overlay_patch import ROOT, edit, install
-
-SIGNAL_ENV_SRC = Path("/bootstrap/signal_env.py")
+SIGNAL_ENV_SRC = BOOTSTRAP / "signal_env.py"
 SIGNAL_ENV_DST = ROOT / "agent" / "signal_env.py"
 TARGET = ROOT / "cron" / "scheduler_delivery.py"
 TAG = "[patch-cron-scheduler-delivery]"

@@ -69,10 +69,8 @@ import threading
 import time
 
 for want in ("patched", "already applied"):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-mcp-trust-details.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL patch: {out.stdout}{out.stderr}")
-    assert out.stdout.count(want) == 2, out.stdout
+    out = run_patch("patch-mcp-trust-details.py")
+    assert out.count(want) == 2, out
 
 os.environ["HERMES_HOME"] = "/tmp/hermes-home"
 os.makedirs("/tmp/hermes-home", exist_ok=True)
@@ -220,7 +218,7 @@ os.write(1, b"image ok\n")
 def main() -> None:
     test_redaction()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

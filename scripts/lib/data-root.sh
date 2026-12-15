@@ -100,7 +100,7 @@ SEED_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/seed"
 
 # seed_file TEMPLATE DEST [NAME=VALUE]...: write DEST from TEMPLATE unless DEST
 # exists, with each ${NAME} in the template replaced by VALUE. Logs "Wrote
-# DEST" through the caller's log when it has one.
+# DEST" through log (lib/env.sh's, or the caller's own).
 seed_file() {
   local template="$1" dest="$2" names="" pair tmp
   shift 2
@@ -135,7 +135,7 @@ seed_file() {
     rm -f "$tmp"
     return 1
   fi
-  if declare -F log > /dev/null; then log "Wrote $dest"; else printf 'Wrote %s\n' "$dest"; fi
+  log "Wrote $dest"
 }
 
 # seed_data_root ROOT: the USER_DATA_SUBDIRS folders under ROOT, plus every

@@ -35,8 +35,7 @@ BROKER_SRC = ROOT / "compose" / "bitwarden-broker"
 
 
 # The other overlays that edit tools/browser_vault_tool.py, in overlays.list order.
-EARLIER_VAULT_OVERLAYS = ("/bootstrap/patch-browser-exec-hint.py", "/bootstrap/patch-vault-create-login.py",
-                          "/bootstrap/patch-vault-capture-secret.py")
+EARLIER_VAULT_OVERLAYS = ("patch-browser-exec-hint.py", "patch-vault-create-login.py", "patch-vault-capture-secret.py")
 
 
 def test_overlay_order() -> None:
@@ -44,7 +43,7 @@ def test_overlay_order() -> None:
     expect(order.index("patch-digest-redaction.py") < order.index("patch-bitwarden-broker-fill.py"),
            "the fill overlay runs after the digest overlay")
     # These also patch tools/browser_vault_tool.py and run first; the image driver applies them in this order.
-    earlier = [path.rsplit("/", 1)[1] for path in EARLIER_VAULT_OVERLAYS]
+    earlier = list(EARLIER_VAULT_OVERLAYS)
     expect(all(name in order for name in earlier)
            and sorted(earlier, key=order.index) == earlier
            and order.index(earlier[-1]) < order.index("patch-bitwarden-broker-fill.py"),
@@ -121,20 +120,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 env = dict(os.environ, DIGEST_REDACTION_BOOTSTRAP="/broker-src/broker")
 # The overlays the container runs before ours on the same file, so the anchors are
 # checked against the file as the container has it.
-for script in EARLIER_VAULT_OVERLAYS:
-    out = subprocess.run([sys.executable, script], capture_output=True, text=True, env=env)
-    assert out.returncode == 0 and "warn:" not in out.stdout, script + ": " + out.stdout + out.stderr
-for script in ("/bootstrap/patch-digest-redaction.py", "/bootstrap/patch-bitwarden-broker-fill.py"):
-    for _ in range(2):
-        out = subprocess.run([sys.executable, script], capture_output=True, text=True, env=env)
-        assert out.returncode == 0, out.stdout + out.stderr
-    assert "already applied" in out.stdout, out.stdout
+for name in EARLIER_VAULT_OVERLAYS:
+    out = run_patch(name, env)
+    assert "warn:" not in out, name + ": " + out
+for name in ("patch-digest-redaction.py", "patch-bitwarden-broker-fill.py"):
+    assert_applies_once(name, env)
 src_before_signin = open("/opt/hermes/tools/browser_vault_tool.py").read()
 for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-bitwarden-signin.py"], capture_output=True,
-                         text=True, env=env)
-    assert out.returncode == 0 and "warn:" not in out.stdout, out.stdout + out.stderr
-assert "already applied (sign-in dispatch)" in out.stdout, out.stdout
+    out = run_patch("patch-bitwarden-signin.py", env)
+    assert "warn:" not in out, out
+assert "already applied (sign-in dispatch)" in out, out
 src = open("/opt/hermes/tools/browser_vault_tool.py").read()
 assert src.count("# assistant-stack: bitwarden broker fill\n") == 1, "one helper block"
 assert src.count("# assistant-stack: bitwarden broker fill (") == 4, "four call sites"
@@ -694,11 +689,9 @@ os.makedirs(fake + "/tools", exist_ok=True)
 open(fake + "/tools/browser_vault_tool.py", "w").write(
     src_before_signin.replace("from tools.registry import no_cache_check_fn, registry",
                               "from tools.registry import registry, no_cache_check_fn", 1))
-out = subprocess.run([sys.executable, "/bootstrap/patch-bitwarden-signin.py"], capture_output=True,
-                     text=True, env=dict(env, HERMES_ROOT=fake))
-assert out.returncode == 0, out.stdout + out.stderr
-assert "skipped: anchor missing" in out.stdout and "'from tools.registry import no_cache_check_fn, registry'" in out.stdout, out.stdout
-assert "patched sign-in dispatch" in out.stdout, out.stdout
+out = run_patch("patch-bitwarden-signin.py", dict(env, HERMES_ROOT=fake))
+assert "skipped: anchor missing" in out and "'from tools.registry import no_cache_check_fn, registry'" in out, out
+assert "patched sign-in dispatch" in out, out
 partial = open(fake + "/tools/browser_vault_tool.py").read()
 assert "# assistant-stack: bitwarden sign-in (schema)" not in partial, "the schema hook did not apply"
 # Run that file's _handle_vault on its own, with stubs for what it calls.
@@ -773,7 +766,7 @@ def main() -> None:
     test_one_broker_client()
     test_cdp_url_hosts_map_to_provider_names()
     print("ok")
-    driver = f"EARLIER_VAULT_OVERLAYS = {EARLIER_VAULT_OVERLAYS!r}\n" + IMAGE_DRIVER
+    driver = hermes_image.PATCH_PRELUDE + f"EARLIER_VAULT_OVERLAYS = {EARLIER_VAULT_OVERLAYS!r}\n" + IMAGE_DRIVER
     hermes_image.maybe_run(driver, mounts=[(str(BROKER_SRC), "/broker-src")])
 
 

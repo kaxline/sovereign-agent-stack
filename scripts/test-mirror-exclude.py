@@ -39,12 +39,7 @@ LAUNCH_ENV = (
 )
 (home / ".env").write_text(LAUNCH_ENV)
 
-outs = []
-for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-mirror-exclude.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL patch: {out.stdout}{out.stderr}")
-    outs.append(out.stdout)
+outs = [run_patch("patch-mirror-exclude.py") for _ in range(2)]
 assert outs[0].count("patched") == 2, outs[0]
 assert outs[1].count("already applied") == 2, outs[1]
 
@@ -117,7 +112,7 @@ os.write(1, b"image ok\n")  # the gateway points sys.stdout at stderr
 
 
 def main() -> None:
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

@@ -23,10 +23,7 @@ import subprocess
 import sys
 import time
 
-out = subprocess.run([sys.executable, "/bootstrap/patch-searxng-pause-browser.py"], capture_output=True, text=True)
-assert "patched" in out.stdout and "not patched" not in out.stdout, out.stdout + out.stderr
-again = subprocess.run([sys.executable, "/bootstrap/patch-searxng-pause-browser.py"], capture_output=True, text=True)
-assert "already applied" in again.stdout, again.stdout + again.stderr
+assert_applies_once("patch-searxng-pause-browser.py")
 
 sys.path.insert(0, "/opt/hermes")
 try:  # v1.0.0: one store object in tools.mcp.models
@@ -78,7 +75,7 @@ print("image ok")
 
 
 def main() -> None:
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

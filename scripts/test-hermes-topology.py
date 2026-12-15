@@ -77,10 +77,8 @@ assert not any(a.folded_into_root for a in actions.values()), actions
 
 # --- patch-control-socket-tmp ---
 for want in ("patched", "already applied"):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-control-socket-tmp.py"], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL patch: {out.stdout}{out.stderr}")
-    assert out.stdout.count(want) == 2, out.stdout
+    out = run_patch("patch-control-socket-tmp.py")
+    assert out.count(want) == 2, out
 
 os.environ["HERMES_CONTROL_SOCKET_IN_TMP"] = "1"
 gw_home = Path("/tmp/gw-home")
@@ -111,7 +109,7 @@ os.write(1, b"image ok\n")
 
 
 def main() -> None:
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":
