@@ -27,7 +27,6 @@ source "${ROOT}/scripts/lib/doctor-todo.sh"
 for check in "$@"; do "$check"; done
 SH
 
-ok() { printf 'ok: %s\n' "$1"; }
 out="$tmp/out"
 # doctor CHECK...: run the named checks in $work with ASSISTANT_DATA_ROOT set.
 doctor() {

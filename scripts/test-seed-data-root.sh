@@ -10,8 +10,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-fail=0
-bad() { printf 'FAIL: %s\n' "$1" >&2; fail=1; }
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 
 # run_lib CODE ARGS...: CODE in a bash that has sourced data-root.sh.
 run_lib() {
@@ -68,5 +68,4 @@ for f in setup.sh data-dir.sh corpus.sh; do
   fi
 done
 
-[[ "$fail" == 0 ]] || exit 1
-echo "seed-data-root: ok"
+finish "seed-data-root: ok"

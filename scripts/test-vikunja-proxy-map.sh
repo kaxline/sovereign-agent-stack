@@ -33,7 +33,6 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
-ok() { printf 'ok: %s\n' "$1"; }
 
 TEMPLATE="${ROOT}/compose/vikunja-proxy/default.conf.template"
 HTML="${ROOT}/compose/vikunja-proxy/login-local.html"
