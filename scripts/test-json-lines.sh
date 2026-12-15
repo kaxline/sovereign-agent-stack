@@ -238,6 +238,8 @@ grep -q last-ran "$tmp/err" || fail "a cleanup after a failing one didn't run"
 # --- jl_get, jl_line_get -----------------------------------------------------
 eq "line compact" "$(jl_line_get '{"a":"x","b":"y"}' b)" y
 eq "line spaces" "$(jl_line_get '{ "a" :	"x" , "b"  :  "y" }' b)" y
+# A literal backslash ends the expected value, not an escaped quote.
+# shellcheck disable=SC1003
 eq "line escaped quote" "$(jl_line_get '{"a":"say \"hi\" \\","b":1}' a)" 'say \"hi\" \\'
 eq "line quote in value" "$(jl_line_get '{"m":"\"b\":\"no\"","b":"yes"}' b)" yes
 eq "line missing" "$(jl_line_get '{"a":"x"}' b)" ''
