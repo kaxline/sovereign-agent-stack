@@ -18,7 +18,6 @@ scripts/test-json-lines.sh bad
 scripts/test-todo-keys.sh ok
 scripts/test-addon-cli.sh bad
 scripts/test-addon-cli.sh ok
-scripts/test-addon-dirs.sh mode_of
 scripts/test-addon-gateway.sh bad
 scripts/test-addon-gateway.sh ok
 scripts/test-bitwarden-connect.sh bad
@@ -27,19 +26,14 @@ scripts/test-bitwarden-connect.sh ok
 scripts/test-bitwarden-enable-dirs.sh bad
 scripts/test-bitwarden-enable-dirs.sh mode_of
 scripts/test-bitwarden-enable-dirs.sh ok
-scripts/test-crm-sh.sh mode_of
 scripts/test-local-files.sh bad
 scripts/test-no-host-python.sh bad
-scripts/test-secret-sh.sh mode_of
 scripts/test-seed-data-root.sh bad
-scripts/test-todo-connect.sh mode_of
 scripts/test-todo-doctor.sh ok
 scripts/test-twenty-addon-cli.sh bad
 scripts/test-twenty-addon-cli.sh mode_of
 scripts/test-twenty-addon-cli.sh ok
-scripts/test-vault-sh.sh mode_of
 scripts/test-vikunja-proxy-map.sh ok
-scripts/test-web-browser-secrets.sh mode_of
 '
 # test-testkit.sh and test-json-lines.sh test the kits themselves, so their
 # bad can't come from testkit.sh. test-todo-keys.sh's ok is an assertion on

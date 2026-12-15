@@ -238,7 +238,7 @@ grep -q last-ran "$tmp/err" || fail "a cleanup after a failing one didn't run"
 # --- write_secret_value ------------------------------------------------------
 write_secret_value "$tmp/s/k" v
 eq "secret content" "$(od -An -c "$tmp/s/k" | tr -d ' ')" 'v'
-mode="$(stat -c %a "$tmp/s/k" 2> /dev/null || stat -f %Lp "$tmp/s/k")"
+mode="$(mode_of "$tmp/s/k")"
 eq "secret mode" "$mode" 600
 eq "secret leftovers" "$(ls -A "$tmp/s")" 'k'
 write_secret_value "$tmp/s/k" w

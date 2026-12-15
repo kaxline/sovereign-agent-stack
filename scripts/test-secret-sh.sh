@@ -11,7 +11,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 tmp="$(mktemp -d)"
 trap 'chmod -R u+w "$tmp" 2> /dev/null; rm -rf "$tmp"' EXIT
-mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # A PATH without openssl: the tools the lib needs, linked into one folder.
 nobin="${tmp}/bin"
