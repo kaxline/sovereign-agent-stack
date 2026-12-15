@@ -26,6 +26,43 @@ fail() {
   exit 1
 }
 
+# A test that should report every check before it stops counts its failures
+# instead of exiting on the first one:
+#
+#   [ "$got" = "$want" ] && ok "MESSAGE" || bad "MESSAGE (got $got)"
+#   ...
+#   finish "OK name"
+#
+# ok MESSAGE prints `ok: MESSAGE` to stdout. bad MESSAGE prints
+# `FAIL MESSAGE` to stderr and adds one to tk_failed. A bad inside a subshell
+# (a pipeline into `while`, $(...)) can't reach the counter, so call it from
+# the test's own shell.
+tk_failed=0
+ok() {
+  printf 'ok: %s\n' "$1"
+}
+bad() {
+  printf 'FAIL %s\n' "$1" >&2
+  tk_failed=$((tk_failed + 1))
+}
+
+# finish [MESSAGE]: exits 1 with `N check(s) failed` on stderr when bad ran,
+# as testkit.py's Checks.finish does; otherwise prints MESSAGE, if given, and
+# returns 0 so the test can go on.
+finish() {
+  if [ "$tk_failed" -gt 0 ]; then
+    printf '%s check(s) failed\n' "$tk_failed" >&2
+    exit 1
+  fi
+  if [ "$#" -gt 0 ]; then printf '%s\n' "$1"; fi
+}
+
+# mode_of PATH: PATH's permission bits in octal, such as 600. GNU stat first,
+# then BSD stat (macOS).
+mode_of() {
+  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
+}
+
 # soft_skip MESSAGE: leaves out a check this machine can't run (a missing tool
 # or image) with a `skip: MESSAGE` line, and the test goes on. Under
 # `run-tests.py --strict`, which sets TESTS_STRICT=1, it fails instead, so a
@@ -183,4 +220,89 @@ expect_calls() {
 }${_tk_line}"
   done
   [ "$calls" = "$_tk_want" ] || fail "${_tk_msg}; got: $(printf '%s' "$calls" | tr '\n' ';')"
+}
+
+# testkit_stack DIR SCRIPT [EXTRA...]: makes DIR a scratch stack root that
+# holds SCRIPT (a path from the repo root, such as scripts/addon.sh), every
+# file it sources and every scripts/lib/*.py it names, each with the files
+# they source or import from scripts/lib in turn, and each EXTRA (a file or
+# folder, also from the repo root). Everything keeps its path. Fails when a
+# file is missing or a source line can't be resolved. The repo root is $REPO,
+# else $ROOT. Uses the host python3.
+testkit_stack() {
+  _tk_repo="${REPO:-${ROOT:-}}"
+  [ -n "$_tk_repo" ] || fail "testkit_stack: set REPO or ROOT to the repo root"
+  mkdir -p "$1" || fail "testkit_stack: cannot create $1"
+  _tk_msg="$(python3 -c '
+import ast, os, re, shutil, sys
+
+repo, dest = sys.argv[1], sys.argv[2]
+LIB = "scripts/lib"
+SOURCE = re.compile(r"^\s*(?:source|\.)\s+(.+?)\s*$")
+PY = re.compile(r"\bscripts/lib/([A-Za-z0-9_]+\.py)\b")
+todo, seen = [], set()
+
+def need(rel, why):
+    if not os.path.exists(os.path.join(repo, rel)):
+        print("%s not found (needed by %s)" % (rel, why)); sys.exit(1)
+    todo.append(rel)
+
+for rel in sys.argv[3:]:
+    need(rel, "the test")
+while todo:
+    rel = todo.pop()
+    if rel in seen:
+        continue
+    seen.add(rel)
+    path = os.path.join(repo, rel)
+    if os.path.isdir(path):
+        continue
+    text = open(path, encoding="utf-8").read()
+    if rel.endswith(".sh"):
+        for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            m = SOURCE.match(line)
+            if m:
+                arg = m.group(1).strip("\"\x27")
+                name = arg.rsplit("/", 1)[-1]
+                if "scripts/lib/" in arg:
+                    need(LIB + "/" + name, rel)
+                elif arg.startswith("$(dirname"):
+                    need(os.path.dirname(rel) + "/" + name, rel)
+                else:
+                    print("%s: cannot resolve source %s" % (rel, arg)); sys.exit(1)
+            for name in PY.findall(line):
+                need(LIB + "/" + name, rel)
+    elif rel.endswith(".py") and rel.startswith(LIB + "/"):
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                mods = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                mods = [node.module]
+            else:
+                continue
+            for mod in mods:
+                top = os.path.join(LIB, mod.split(".")[0])
+                if os.path.isfile(os.path.join(repo, top + ".py")):
+                    need(top + ".py", rel)
+                elif os.path.isdir(os.path.join(repo, top)):
+                    need(top, rel)
+for rel in sorted(seen):
+    src, dst = os.path.join(repo, rel), os.path.join(dest, rel)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if os.path.isdir(src):
+        shutil.copytree(src, dst, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    else:
+        shutil.copy2(src, dst)
+' "$_tk_repo" "$@")" || fail "testkit_stack: ${_tk_msg}"
+}
+
+# testkit_addon_stack DIR [EXTRA...]: testkit_stack for scripts/addon.sh. The
+# test adds its own addons/ folder, compose file and stubs.
+testkit_addon_stack() {
+  _tk_dir="$1"
+  shift
+  testkit_stack "$_tk_dir" scripts/addon.sh "$@"
 }
