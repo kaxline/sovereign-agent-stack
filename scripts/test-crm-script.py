@@ -82,6 +82,8 @@ class Stub:
         # that isn't the login token's workspace's own address, as Twenty does
         # with multi-workspace on (validateWorkspaceAccess).
         self.strict_origin = False
+        self.html_for: str | None = None
+        self.no_workspace_urls = False
         self.origins: list[str] = []
 
     def answer(self, query: str, variables: dict, token: str | None = None) -> dict:
@@ -93,6 +95,8 @@ class Stub:
             return {"errors": [{"message": f"stub failure in {op}"}]}
         if op in self.refuse:
             return {"errors": [{"message": self.refuse[op]}]}
+        if op == "signIn" and self.no_workspace_urls and "workspaceUrls" in query:
+            return {"errors": [{"message": 'Cannot query field "workspaceUrls" on type "AvailableWorkspace".'}]}
         if op == "signIn" and self.sign_in_error:
             return {"errors": [{"message": self.sign_in_error}]}
         tokens = {"tokens": {"accessOrWorkspaceAgnosticToken": {"token": "agnostic-SECRET"}}}
@@ -189,6 +193,12 @@ def serve(stub: Stub) -> HTTPServer:
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
             auth = self.headers.get("authorization") or ""
             token = auth[len("Bearer "):] if auth.startswith("Bearer ") else None
+            if token and token == stub.html_for:
+                self.send_response(401)
+                self.send_header("content-type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"<html>401</html>")
+                return
             out = json.dumps(stub.answer(body["query"], body.get("variables") or {}, token)).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")
@@ -811,6 +821,31 @@ class CrmKey(unittest.TestCase):
         self.assertEqual(self.stub.login_tokens, ["login-SECRET-3"])
         self.assertEqual(self.stored()["workspace_id"], "ws3")
 
+    def test_key_lookup_replaces_a_stored_address_that_disagrees(self):
+        self.hosted(key_rw="rw-key", workspace_id="ws2", workspace_url="http://old.crm.example.test/")
+        self.three_workspaces()
+        self.stub.key_workspace = {"rw-key": "ws2"}
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stored()["workspace_url"], "http://team2.crm.example.test/")
+
+    def test_a_non_json_answer_to_the_key_read_tries_the_next_key(self):
+        self.hosted(key_rw="html-key", key_ro="ro-key")
+        self.three_workspaces()
+        self.stub.key_workspace = {"ro-key": "ws1"}
+        self.stub.html_for = "html-key"
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stored()["workspace_id"], "ws1")
+
+    def test_a_twenty_without_workspace_urls_still_signs_in(self):
+        self.hosted(workspace_id="ws1")
+        self.stub.workspaces = 2
+        self.stub.no_workspace_urls = True
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stub.origins[-1], self.base)
+
     def test_key_lookup_falls_back_to_the_read_only_key(self):
         self.hosted(key_rw="stale-key", key_ro="ro-key")
         self.three_workspaces()
@@ -846,6 +881,7 @@ class CrmKey(unittest.TestCase):
         self.assertEqual(out["error"], "ambiguous_workspace")
         self.assertIn("3 workspaces", out["message"])
         self.assertIn("none has the address", out["message"])
+        self.assertIn(self.base, out["message"])
         self.assertNotIn("getAuthTokensFromLoginToken", self.stub.ops)
         self.assertNotIn("workspace_id", self.stored())
 

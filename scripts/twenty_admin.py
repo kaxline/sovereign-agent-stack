@@ -84,6 +84,10 @@ class Unreachable(TwentyError):
     """Twenty didn't answer, or answered with something that isn't GraphQL."""
 
 
+class NoConnection(Unreachable):
+    """Twenty couldn't be reached at all (no HTTP answer)."""
+
+
 class UsageError(Exception):
     """Bad flags or environment for a command; the caller fixes the call."""
 
@@ -116,7 +120,7 @@ class Twenty:
         except urllib.error.HTTPError as exc:
             raw = exc.read()
         except (urllib.error.URLError, OSError) as exc:
-            raise Unreachable(f"can't reach Twenty at {self.base_url}: {exc}") from None
+            raise NoConnection(f"can't reach Twenty at {self.base_url}: {exc}") from None
         try:
             data = json.loads(raw)
         except ValueError:
@@ -160,12 +164,13 @@ def _host(url: str) -> tuple[str, str]:
 
 def key_workspace(tw: Twenty, keys: list[str]) -> tuple[str, str] | None:
     """The workspace an API key belongs to, as (id, own address), from the
-    first of KEYS Twenty answers for; None when none does. Raises Unreachable
-    when Twenty doesn't answer, so a dead server is waited on once."""
+    first of KEYS Twenty answers for; None when none does. Raises NoConnection
+    when Twenty can't be reached, so a dead server is waited on once; any other
+    failure only moves on to the next key."""
     for key in keys:
         try:
             d = tw.gql(f"query {{ currentWorkspace {{ id {WORKSPACE_URLS} }} }}", token=key)
-        except Unreachable:
+        except NoConnection:
             raise
         except TwentyError:
             continue
@@ -182,12 +187,20 @@ def sign_up(tw: Twenty, email: str, password: str) -> str:
 
 
 def sign_in(tw: Twenty, email: str, password: str) -> tuple[str, list[dict]]:
-    """Workspace-agnostic token and the workspaces this account can enter."""
-    d = tw.gql(
-        "mutation($e: String!, $p: String!) { signIn(email: $e, password: $p) { "
-        f"{TOKENS} availableWorkspaces {{ availableWorkspacesForSignIn {{ id loginToken {WORKSPACE_URLS} }} }} }} }}",
-        {"e": email, "p": password},
-    )
+    """Workspace-agnostic token and the workspaces this account can enter,
+    with their workspaceUrls where the Twenty has that field."""
+    query = ("mutation($e: String!, $p: String!) { signIn(email: $e, password: $p) { "
+             f"{TOKENS} availableWorkspaces {{ availableWorkspacesForSignIn {{ id loginToken URLS }} }} }} }}")
+    try:
+        d = tw.gql(query.replace("URLS", WORKSPACE_URLS), {"e": email, "p": password})
+    except Unreachable:
+        raise
+    except TwentyError as exc:
+        # An older Twenty without AvailableWorkspace.workspaceUrls refuses the
+        # whole query; sign in without it.
+        if "workspaceUrls" not in str(exc):
+            raise
+        d = tw.gql(query.replace(" URLS", ""), {"e": email, "p": password})
     token = _token(d, "signIn", "tokens", "accessOrWorkspaceAgnosticToken", "token")
     avail = ((d["signIn"].get("availableWorkspaces") or {}).get("availableWorkspacesForSignIn")) or []
     return token, avail
@@ -562,14 +575,18 @@ def pick_workspace(available: list[dict], base: str, workspace_url: str) -> dict
     if len(available) == 1:
         return available[0]
     wanted = {_host(u) for u in (workspace_url, base) if u}
-    matches = [ws for ws in available
-               if any(_host(u) in wanted for u in (ws.get("workspaceUrls") or {}).values() if isinstance(u, str) and u)]
+    def addresses(ws: dict) -> list[str]:
+        urls = ws.get("workspaceUrls")
+        return [u for u in urls.values() if isinstance(u, str) and u] if isinstance(urls, dict) else []
+
+    matches = [ws for ws in available if any(_host(u) in wanted for u in addresses(ws))]
     if len(matches) == 1:
         return matches[0]
-    found = "none has the address" if not matches else f"{len(matches)} of them have the address"
+    found = "none has" if not matches else f"{len(matches)} of them have"
+    where = " or ".join(dict.fromkeys(u.rstrip("/") for u in (workspace_url, base) if u))
     raise KeyFailure("ambiguous_workspace",
                      f"the owner account can enter {len(available)} workspaces on {base} and {found} "
-                     f"{workspace_url or base}; store the workspace ID on the instance")
+                     f"the address {where}; store the workspace ID on the instance")
 
 
 def remember_workspace(env, slug: str, values: dict, learned: dict) -> None:
@@ -581,7 +598,12 @@ def remember_workspace(env, slug: str, values: dict, learned: dict) -> None:
         return
     values.update(changed)
     try:
-        Workspaces(env).write(slug, changed)
+        store = Workspaces(env)
+        # Not under addon.sh's lock: skip an instance removed since it was read,
+        # which a write would recreate with only these two values.
+        if slug not in store.slugs():
+            return
+        store.write(slug, changed)
     except (TwentyError, ValueError, RuntimeError, OSError) as exc:
         print(f"[crm] {slug}: warning: couldn't store {', '.join(sorted(changed))}: {exc}",
               file=sys.stderr, flush=True)
@@ -637,7 +659,7 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
         # answer replaces a missing or different stored id and address.
         try:
             found = key_workspace(tw, [values[k] for k in ("key_rw", "key_ro") if values.get(k)])
-        except Unreachable as exc:
+        except NoConnection as exc:
             raise KeyFailure("server_unreachable", str(exc)) from None
         if found:
             learned = {"workspace_id": found[0], **({"workspace_url": found[1]} if found[1] else {})}
