@@ -192,6 +192,7 @@ scripts/test-sync-profiles.sh                   ci
 scripts/test-synthetic-mail.py
 scripts/test-terminal-backend-compose.py        ci docker
 scripts/test-terminal-backend-sync.py           ci
+scripts/test-testkit-use.sh                     ci
 scripts/test-testkit.sh                         ci
 scripts/test-text-tool-call-recovery.py         ci image
 scripts/test-todo-connect.sh                    ci
