@@ -7,11 +7,9 @@ immediately before the structured tool_calls dispatch check.
 """
 from __future__ import annotations
 
-from pathlib import Path
+from overlay_patch import BOOTSTRAP, ROOT, edit, install
 
-from overlay_patch import ROOT, edit, install
-
-HELPER_SRC = Path("/bootstrap/text_tool_call_recovery.py")
+HELPER_SRC = BOOTSTRAP / "text_tool_call_recovery.py"
 HELPER_DST = ROOT / "agent" / "text_tool_call_recovery.py"
 TARGET = ROOT / "agent" / "conversation_loop.py"
 TAG = "[patch-text-tool-call-recovery]"

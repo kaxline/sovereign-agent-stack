@@ -85,11 +85,7 @@ def test_findings_section() -> None:
 
 IMAGE_DRIVER = r'''
 import copy, os, subprocess, sys
-for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-compaction-tool-facts.py"],
-                         capture_output=True, text=True)
-    assert out.returncode == 0, out.stdout + out.stderr
-assert "already applied" in out.stdout, out.stdout
+assert_applies_once("patch-compaction-tool-facts.py")
 src = open("/opt/hermes/agent/context_compressor.py").read()
 assert src.count("# assistant-stack: compaction tool facts") == 1, "one install block"
 
@@ -142,7 +138,7 @@ def main() -> None:
     test_restore_budget_prefers_newest()
     test_findings_section()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

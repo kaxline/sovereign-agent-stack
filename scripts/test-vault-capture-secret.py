@@ -79,20 +79,14 @@ IMAGE_DRIVER = r'''
 import http.server, json, os, subprocess, sys, tempfile, threading
 from types import SimpleNamespace
 
-def run(script):
-    out = subprocess.run([sys.executable, script], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL {script}: {out.stdout}{out.stderr}")
-    return out.stdout
-
-run("/bootstrap/patch-vault-create-login.py")
-first = run("/bootstrap/patch-vault-capture-secret.py")
+run_patch("patch-vault-create-login.py")
+first = run_patch("patch-vault-capture-secret.py")
 for part in ("capture_secret schema and dispatch", "vault.take method", "capture_secret request contract",
              "vault.take contract"):
     assert f"patched {part}" in first, first
 # The prompt-scope edit is shared; patch-vault-create-login.py made it.
 assert "already applied (vault prompt slots)" in first, first
-again = run("/bootstrap/patch-vault-capture-secret.py")
+again = run_patch("patch-vault-capture-secret.py")
 assert "patched" not in again, again
 
 os.chdir("/opt/hermes")
@@ -267,7 +261,7 @@ def main() -> None:
     test_parse_answer()
     test_schema()
     checks.finish("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

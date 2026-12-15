@@ -26,10 +26,7 @@ IMAGE_DRIVER = r'''
 import subprocess
 import sys
 
-out = subprocess.run([sys.executable, "/bootstrap/patch-intent-ack-continuation.py"], capture_output=True, text=True)
-assert out.returncode == 0 and "patched" in out.stdout, out.stdout + out.stderr
-again = subprocess.run([sys.executable, "/bootstrap/patch-intent-ack-continuation.py"], capture_output=True, text=True)
-assert "already applied" in again.stdout, again.stdout + again.stderr
+assert_applies_once("patch-intent-ack-continuation.py")
 
 sys.path.insert(0, "/opt/hermes")
 from agent.agent_runtime_helpers import looks_like_codex_intermediate_ack as ack
@@ -67,7 +64,7 @@ print("image ok")
 
 
 def main() -> None:
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

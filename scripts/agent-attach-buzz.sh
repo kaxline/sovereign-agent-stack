@@ -16,10 +16,6 @@ source "${ROOT}/scripts/lib/data-root.sh"
 # shellcheck source=lib/buzz.sh
 source "${ROOT}/scripts/lib/buzz.sh"
 
-log() { printf '==> %s\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-warn() { printf 'warning: %s\n' "$*" >&2; }
-
 is_uuid() {
   [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
 }

@@ -595,6 +595,7 @@ messages-triage-cron-remove:
 calendar-test:
 	@$(RUN_TESTS) scripts/test-caldav- scripts/test-mirror-exclude.py
 	python3 scripts/test-mcp-trust-details.py
+	python3 scripts/test-mcp-read-tools.py
 
 # Shared coding roots (Hermes + OpenCode). See docs/opencode.md.
 #   make coding-root-list

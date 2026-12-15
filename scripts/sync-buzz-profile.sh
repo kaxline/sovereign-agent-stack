@@ -18,10 +18,6 @@ source "${ROOT}/scripts/lib/agent-registry.sh"
 # shellcheck source=lib/buzz.sh
 source "${ROOT}/scripts/lib/buzz.sh"
 
-log() { printf '==> %s\n' "$*"; }
-warn() { printf 'warning: %s\n' "$*" >&2; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-
 # Disable the Buzz adapter on a stack profile (browser, api-server), which must
 # not hold a Buzz identity lock.
 disable_buzz_on_stack_profile() {

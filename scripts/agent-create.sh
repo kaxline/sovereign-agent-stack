@@ -12,10 +12,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-log() { printf '==> %s\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-warn() { printf 'warning: %s\n' "$*" >&2; }
-
 # shellcheck source=lib/env.sh
 source "${ROOT}/scripts/lib/env.sh"
 # shellcheck source=lib/hermes-yaml.sh

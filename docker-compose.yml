@@ -905,6 +905,8 @@ services:
       - ./compose/hermes/patch-mirror-exclude.py:/bootstrap/patch-mirror-exclude.py:ro
       - ./compose/hermes/mcp_trust_details.py:/bootstrap/mcp_trust_details.py:ro
       - ./compose/hermes/patch-mcp-trust-details.py:/bootstrap/patch-mcp-trust-details.py:ro
+      - ./compose/hermes/mcp_read_tools.py:/bootstrap/mcp_read_tools.py:ro
+      - ./compose/hermes/patch-mcp-read-tools.py:/bootstrap/patch-mcp-read-tools.py:ro
       - ./compose/hermes/skill_key_redaction.py:/bootstrap/skill_key_redaction.py:ro
       - ./compose/hermes/patch-skill-key-redaction.py:/bootstrap/patch-skill-key-redaction.py:ro
       - ./compose/hermes/remote_cwd_hint.py:/bootstrap/remote_cwd_hint.py:ro

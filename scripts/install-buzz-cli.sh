@@ -14,10 +14,6 @@ cd "$ROOT"
 # shellcheck source=lib/env.sh
 source "${ROOT}/scripts/lib/env.sh"
 
-log() { printf '==> %s\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-warn() { printf 'warning: %s\n' "$*" >&2; }
-
 VERSION="${BUZZ_CLI_VERSION:-$(env_get BUZZ_CLI_VERSION 0.5.30)}"
 # Git ref for cargo fallback (Desktop tag that ships buzz-cli).
 GIT_REF="${BUZZ_CLI_GIT_REF:-desktop-v${VERSION}}"
