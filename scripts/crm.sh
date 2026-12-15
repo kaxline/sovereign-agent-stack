@@ -562,7 +562,7 @@ cmd_disconnect() {
   jl_need_slug "$slug"
   # Read straight from the file (addon_store writes json.dumps(indent=2)), so
   # an unreadable store can't fail the hook.
-  if grep -Eq '"local": *true' "${STORE}/instances/${slug}.json" 2>/dev/null; then
+  if [[ "$(jl_get --json "${STORE}/instances/${slug}.json" local)" == true ]]; then
     jl_done "\"account\":$(jl_value "$slug"),\"message\":$(jl_str "The workspace and its keys still exist in Twenty; delete them there if you're done with them")"
   else
     jl_done "\"account\":$(jl_value "$slug")"

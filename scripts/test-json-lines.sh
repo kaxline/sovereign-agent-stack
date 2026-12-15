@@ -264,9 +264,26 @@ eq "file missing key" "$(jl_get "$tmp/j.json" flag)" ''
 eq "file missing" "$(jl_get "$tmp/nope.json" id)" ''
 printf '{"a":\r\n  "crlf"\r\n}\r\n' > "$tmp/crlf.json"
 eq "file crlf" "$(jl_get "$tmp/crlf.json" a)" crlf
+eq "line --json string" "$(jl_line_get --json '{"t":"true","e":""}' t)" '"true"'
+eq "line --json empty" "$(jl_line_get --json '{"t":"true","e":""}' e)" '""'
+eq "line --json bool" "$(jl_line_get --json '{"t":true}' t)" true
+eq "file --json" "$(jl_get --json "$tmp/j.json" name)" '"x\"y"'
 rc=0
 jl_line_get '{"a b":1}' 'a b' 2> /dev/null || rc=$?
 eq "bad key" "$rc" 2
+
+# --- no JSON read with sed ---------------------------------------------------
+# Shell scripts read JSON with jl_get/jl_line_get. install.sh parses its own
+# log lines and can't source libs, so its three reads stay.
+json_sed_re='sed [^|]*("[A-Za-z_]*"|\\"[A-Za-z_]*\\"|\\"\$\{?[0-9A-Za-z_]+\}?\\"|"'"'"'"\$[0-9A-Za-z_{}]+"'"'"'")(\[\[:space:\]\]\*| ?\*)?:'
+json_sed_allowed='"needs_user":|"notices":|"phase":"done","path":'
+hits="$(cd "$ROOT" && git grep -nE "$json_sed_re" -- '*.sh' ':!scripts/test-*' | grep -vE "^scripts/install\.sh:[0-9]+:.*(${json_sed_allowed})" || true)"
+if [[ -n "$hits" ]]; then
+  printf '%s\n' "$hits" | while IFS=: read -r f l _; do
+    printf '%s:%s: read JSON with jl_get/jl_line_get (scripts/lib/json-lines.sh) instead of sed\n' "$f" "$l" >&2
+  done
+  fail "JSON read with sed"
+fi
 
 # --- write_secret_value ------------------------------------------------------
 write_secret_value "$tmp/s/k" v
