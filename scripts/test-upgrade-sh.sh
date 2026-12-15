@@ -695,4 +695,59 @@ out="$(v323)" || fail "v0.3.23 no jobs file: $out"
 case "$out" in *'"needs_user":[]'*) ;; *) fail "v0.3.23 no jobs file needs_user: $out" ;; esac
 case "$out" in *triage* | *jobs.json*) fail "v0.3.23 no jobs file: $out" ;; esac
 
+# --- v0.3.24 -------------------------------------------------------------------
+# Rebuilds follow COMPOSE_PROFILES, dead .env keys go, LIGHTRAG_BASE_IMAGE
+# becomes LIGHTRAG_IMAGE, a TWENTY_<SLUG>_KEY goes only beside its CRM_ twin, a
+# renamed profile is reported, and overrides of hermes' volumes get a notice.
+new_stack v324
+cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+mkdir -p "${stack}/data/hermes/profiles/browser" "${stack}/data/hermes/profiles/work"
+: > "${stack}/data/hermes/profiles/browser/config.yaml"
+: > "${stack}/data/hermes/profiles/work/config.yaml"
+printf '%s\n' 'TWENTY_MAIN_KEY=a' 'CRM_MAIN_KEY=a' 'TWENTY_OLD_KEY=b' 'OTHER=1' > "${stack}/data/hermes/.env"
+printf '%s\n' 'TWENTY_SALES_KEY=c' 'CRM_SALES_KEY=c' > "${stack}/data/hermes/profiles/work/.env"
+printf '%s\n' 'COMPOSE_PROFILES=core,coding,email,client-gateway' 'COMPOSE_FILE=docker-compose.yml:mine.yml' \
+  'LIGHTRAG_MCP_CONNECT_TIMEOUT=30' 'MAIL_DRAFTS_MCP_CONNECT_TIMEOUT=30' 'LLM_CONNECT_TIMEOUT=10' \
+  'HERMES_BROWSER_PROFILE_NAME=browser' 'HERMES_API_PROFILE_NAME=api' 'SEARXNG_URL=http://searxng:8080' \
+  'LIGHTRAG_BASE_IMAGE=me/lightrag:1' 'HERMES_AGENT_IMAGE_TAG=v0.23.6' > "${stack}/.env"
+printf 'services:\n  hermes:\n    volumes:\n      - ./x:/x\n' > "${stack}/mine.yml"
+v324() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.23 --to v0.3.24 --json); }
+
+out="$(v324)" || fail "v0.3.24 hook failed: $out"
+[ "$(cat "${stack}/up.args")" = "--build client-gateway --build opencode --build opencode-mcp --build email-indexer --build email-mcp --reload-hermes" ] \
+  || fail "v0.3.24 up.sh args: $(cat "${stack}/up.args")"
+grep -Eq '_MCP_CONNECT_TIMEOUT|PROFILE_NAME|SEARXNG_URL|LIGHTRAG_BASE_IMAGE' "${stack}/.env" \
+  && fail "v0.3.24 left a dead key: $(cat "${stack}/.env")"
+grep -qx LLM_CONNECT_TIMEOUT=10 "${stack}/.env" || fail "v0.3.24 dropped LLM_CONNECT_TIMEOUT"
+grep -qx LIGHTRAG_IMAGE=me/lightrag:1 "${stack}/.env" || fail "v0.3.24 no LIGHTRAG_IMAGE: $(cat "${stack}/.env")"
+[ "$(cat "${stack}/data/hermes/.env")" = "$(printf '%s\n' CRM_MAIN_KEY=a TWENTY_OLD_KEY=b OTHER=1)" ] \
+  || fail "v0.3.24 default profile .env: $(cat "${stack}/data/hermes/.env")"
+[ "$(cat "${stack}/data/hermes/profiles/work/.env")" = CRM_SALES_KEY=c ] \
+  || fail "v0.3.24 work profile .env: $(cat "${stack}/data/hermes/profiles/work/.env")"
+python3 - "$(printf '%s\n' "$out" | tail -1)" << 'EOF' || fail "v0.3.24 done line: $out"
+import json, sys
+d = json.loads(sys.argv[1])
+assert [n["id"] for n in d["needs_user"]] == ["profile-name-api-server"], d
+assert "HERMES_API_PROFILE_NAME=api" in d["needs_user"][0]["message"], d
+notes = [n["message"] for n in d["notices"]]
+assert len(notes) == 2, d
+assert "HERMES_AGENT_IMAGE_TAG=v0.23.6" in notes[0], d
+assert notes[1].startswith("mine.yml sets volumes on hermes"), d
+EOF
+
+# A second run changes nothing and asks the user nothing new.
+cp "${stack}/.env" "${tmp}/env324"
+out="$(v324)" || fail "v0.3.24 second run: $out"
+cmp -s "${stack}/.env" "${tmp}/env324" || fail "v0.3.24 not idempotent on .env"
+case "$out" in *'"needs_user":[]'*) ;; *) fail "v0.3.24 second run needs_user: $out" ;; esac
+
+# Both image names set: LIGHTRAG_IMAGE wins, with a notice; core only rebuilds nothing.
+printf '%s\n' 'LIGHTRAG_BASE_IMAGE=old/lr:1' 'LIGHTRAG_IMAGE=new/lr:2' > "${stack}/.env"
+rm -f "${stack}/mine.yml"
+out="$(v324)" || fail "v0.3.24 both image names: $out"
+grep -qx LIGHTRAG_IMAGE=new/lr:2 "${stack}/.env" || fail "v0.3.24 changed LIGHTRAG_IMAGE: $(cat "${stack}/.env")"
+grep -q LIGHTRAG_BASE_IMAGE "${stack}/.env" && fail "v0.3.24 left LIGHTRAG_BASE_IMAGE"
+case "$out" in *'LIGHTRAG_BASE_IMAGE=old/lr:1 is gone'*) ;; *) fail "v0.3.24 both image names notice: $out" ;; esac
+[ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.24 core up.sh args: $(cat "${stack}/up.args")"
+
 echo "ok upgrade.sh"

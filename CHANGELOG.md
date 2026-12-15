@@ -111,6 +111,42 @@ the stack under another app.
   without `/documents/scan/status` it now stops with an error naming the
   version, where it used to wait on the track alone. The stack pins v1.5.8.
 
+### Upgrade steps
+
+`upgrades/v0.3.24.sh` does these when `scripts/upgrade.sh` crosses this
+release:
+
+- Rebuilds the images whose source changed, for the profiles
+  `COMPOSE_PROFILES` lists: `client-gateway`, `web-browser`,
+  `bitwarden-broker` and `bitwarden-signin`, `opencode` and `opencode-mcp`,
+  `lightrag-mcp`, `mail-mcp`, `email-indexer`, `email-mcp`, `email-outbox`
+  and `messages-mcp`. Reloads Hermes for the new overlays and mounts.
+- Removes from `.env` the `*_MCP_CONNECT_TIMEOUT` lines,
+  `HERMES_BROWSER_PROFILE_NAME`, `HERMES_API_PROFILE_NAME` and
+  `SEARXNG_URL=http://searxng:8080`. A profile name other than `browser` or
+  `api-server` is reported as `needs_user` (`profile-name-browser` or
+  `profile-name-api-server`): that profile's sessions stay in its old folder.
+- Renames `LIGHTRAG_BASE_IMAGE` to `LIGHTRAG_IMAGE` when only the old name is
+  set, and drops it with a notice when both are.
+- Removes `TWENTY_<SLUG>_KEY` from a Hermes profile `.env` that also holds
+  `CRM_<SLUG>_KEY`.
+- Gives a notice for a `HERMES_AGENT_IMAGE_TAG` on v0.23.x, and for a compose
+  override that sets volumes on `hermes` or a Hermes bootstrap, which must
+  carry the new `/bootstrap` mounts if it replaces the list.
+
+A schema 1 mail index is not checked: the indexer stops with the command to
+rebuild it.
+
+### New services
+
+- `alias-mcp`, profile `email-alias`, off by default: the email-alias
+  add-on's MCP server (`EMAIL_ALIAS_ENABLED`). See docs/email-aliases.md.
+
+### Host requirements
+
+- Docker Compose v2.20 or later. `setup.sh` and `make doctor` fail below it
+  and warn below v2.38.2.
+
 ### Fixed
 
 - `crm.sh key` on a hosted Twenty with multi-workspace on: an owner of several
@@ -214,6 +250,7 @@ the stack under another app.
   the same way: `core` always, any other gate when that profile is in
   `COMPOSE_PROFILES`. `run` used to know only `rag`, `coding` and
   `bitwarden`, so it skipped a case that `score` then scored.
+
 ### Changed
 
 - A folder under `data/hermes/profiles/` counts as a profile by Hermes' own
