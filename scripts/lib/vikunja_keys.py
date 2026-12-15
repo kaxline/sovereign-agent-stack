@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import addon_store  # noqa: E402
+from key_protocol import KeyFailure, emit, fail  # noqa: E402
 import vikunja_tokens as vt  # noqa: E402
 
 NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -37,30 +38,15 @@ PREFIX = "member:"
 PAGE = 50  # Vikunja caps a page at its max items per page, 50 by default
 
 
-class KeyError_(Exception):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-
-
-def plain(text: str) -> str:
-    """TEXT on one line with no tab: control characters become spaces."""
-    return "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in text)
-
-
-def emit(*fields: str) -> None:
-    print("\t".join(plain(f) for f in fields), flush=True)
-
-
 def stored_login(slug: str) -> tuple[str, str]:
     try:
         _, _, d = addon_store.open_store("vikunja", os.environ)
     except addon_store.InputError:
-        raise KeyError_("command_failed", "can't read the Vikunja add-on's store") from None
+        raise KeyFailure("command_failed", "can't read the Vikunja add-on's store") from None
     account = (addon_store.instance_values(d, slug).get("account") or "").strip()
     password = addon_store.read_secret(d, slug, "account_password").strip()
     if not account or not password:
-        raise KeyError_("bad_input", f"instance '{slug}' has no stored account; run ./scripts/todo.sh init")
+        raise KeyFailure("bad_input", f"instance '{slug}' has no stored account; run ./scripts/todo.sh init")
     return account, password
 
 
@@ -72,7 +58,7 @@ def owner_login() -> tuple[str, str]:
     user = v.get("username") if isinstance(v, dict) else None
     password = v.get("password") if isinstance(v, dict) else None
     if not (isinstance(user, str) and user and isinstance(password, str) and password):
-        raise KeyError_("bad_input", 'stdin must be one JSON object {"username", "password"}')
+        raise KeyFailure("bad_input", 'stdin must be one JSON object {"username", "password"}')
     return user, password
 
 
@@ -82,9 +68,9 @@ def sign_in(base: str, args: dict) -> str:
         return vt.login(base, user, password)
     except vt.VikunjaError as exc:
         if exc.unreachable:
-            raise KeyError_("server_unreachable", str(exc)) from None
+            raise KeyFailure("server_unreachable", str(exc)) from None
         if exc.status in (400, 401, 403, 412):
-            raise KeyError_("login_refused", f"Vikunja refused the sign-in (HTTP {exc.status})") from None
+            raise KeyFailure("login_refused", f"Vikunja refused the sign-in (HTTP {exc.status})") from None
         raise
 
 
@@ -107,9 +93,9 @@ def all_tokens(base: str, jwt: str) -> list[dict]:
 def do_create(base: str, jwt: str, args: dict) -> None:
     name, access = args["name"], args["access"]
     if not NAME_RE.fullmatch(name or ""):
-        raise KeyError_("bad_input", "--name must be 1 to 64 letters, digits, '.', '_' or '-'")
+        raise KeyFailure("bad_input", "--name must be 1 to 64 letters, digits, '.', '_' or '-'")
     if access not in LEVELS:
-        raise KeyError_("bad_input", "--access must be read or write")
+        raise KeyFailure("bad_input", "--access must be read or write")
     rw, ro = vt.permission_maps(base, jwt)
     level = LEVELS[access]
     tok = vt.create_token(base, jwt, f"{PREFIX}{name}:{level}", rw if level == "rw" else ro)
@@ -117,25 +103,25 @@ def do_create(base: str, jwt: str, args: dict) -> None:
         # Don't leave a key nobody holds.
         if ID_RE.fullmatch(str(tok.get("id", ""))):
             vt.call(base, "DELETE", f"/api/v1/tokens/{tok['id']}", token=jwt)
-        raise KeyError_("command_failed", "Vikunja created the key without returning it")
+        raise KeyFailure("command_failed", "Vikunja created the key without returning it")
     emit(str(tok["id"]), tok["token"])
 
 
 def do_revoke(base: str, jwt: str, args: dict) -> None:
     key_id = args["id"] or ""
     if not ID_RE.fullmatch(key_id):
-        raise KeyError_("not_found", "no such key")
+        raise KeyFailure("not_found", "no such key")
     for tok in all_tokens(base, jwt):
         if str(tok.get("id")) == key_id and str(tok.get("title", "")).startswith(PREFIX):
             vt.call(base, "DELETE", f"/api/v1/tokens/{key_id}", token=jwt)
             return
-    raise KeyError_("not_found", "no such key")
+    raise KeyFailure("not_found", "no such key")
 
 
 def do_list(base: str, jwt: str, args: dict) -> None:
     name = args["name"]
     if not NAME_RE.fullmatch(name or ""):
-        raise KeyError_("bad_input", "--name must be 1 to 64 letters, digits, '.', '_' or '-'")
+        raise KeyFailure("bad_input", "--name must be 1 to 64 letters, digits, '.', '_' or '-'")
     wanted = {f"{PREFIX}{name}:ro", f"{PREFIX}{name}:rw"}
     for tok in all_tokens(base, jwt):
         if tok.get("title") in wanted:
@@ -144,7 +130,7 @@ def do_list(base: str, jwt: str, args: dict) -> None:
 
 def parse(argv: list[str]) -> dict:
     if not argv or argv[0] not in ("create", "revoke", "list"):
-        raise KeyError_("bad_input", "usage: vikunja_keys.py create|revoke|list")
+        raise KeyFailure("bad_input", "usage: vikunja_keys.py create|revoke|list")
     args = {"action": argv[0], "slug": "main", "name": None, "access": None, "id": None,
             "owner_stdin": False}
     rest = argv[1:]
@@ -155,7 +141,7 @@ def parse(argv: list[str]) -> dict:
         elif flag in ("--slug", "--name", "--access", "--id") and rest:
             args[flag[2:]] = rest.pop(0)
         else:
-            raise KeyError_("bad_input", f"unknown option {flag}")
+            raise KeyFailure("bad_input", f"unknown option {flag}")
     return args
 
 
@@ -164,17 +150,16 @@ def main(argv: list[str]) -> int:
         args = parse(argv)
         base = os.environ.get("VK_BASE", "")
         if not base:
-            raise KeyError_("command_failed", "VK_BASE is not set")
+            raise KeyFailure("command_failed", "VK_BASE is not set")
         jwt = sign_in(base, args)
         {"create": do_create, "revoke": do_revoke, "list": do_list}[args["action"]](base, jwt, args)
         return 0
-    except KeyError_ as exc:
-        emit(exc.code, str(exc))
+    except KeyFailure as exc:
+        return fail(exc.code, str(exc))
     except vt.VikunjaError as exc:
-        emit("server_unreachable" if exc.unreachable else "command_failed", str(exc))
+        return fail("server_unreachable" if exc.unreachable else "command_failed", str(exc))
     except Exception as exc:  # noqa: BLE001  one error line, never a traceback with values
-        emit("command_failed", f"{type(exc).__name__}: {exc}")
-    return 4
+        return fail("command_failed", f"{type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":

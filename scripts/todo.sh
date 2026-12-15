@@ -17,6 +17,8 @@ source "${ROOT}/scripts/lib/python.sh"
 source "${ROOT}/scripts/lib/mcp-probe.sh"
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
+# shellcheck source=lib/member-key.sh
+source "${ROOT}/scripts/lib/member-key.sh"
 # shellcheck disable=SC2034  # read by lib/json-lines.sh
 JL_PREFIX=todo
 JL_JSON=0
@@ -600,94 +602,14 @@ cmd_disconnect() {
   fi
 }
 
-# key_finish ACTION JSON RC OUT: ends a key command from vikunja_keys.py's
-# stdout. On success OUT is "id<TAB>token" for create, "id<TAB>name" lines for
-# list and empty for revoke; on failure one "CODE<TAB>message" line (anything
-# else is command_failed).
-key_finish() {
-  local action="$1" json="$2" rc="$3" out="$4" line code msg id token name list="" sep=""
-  if [[ "$rc" != 0 ]]; then
-    line="${out%%$'\n'*}"
-    code=command_failed
-    msg="vikunja_keys.py ${action} failed (exit ${rc})"
-    if [[ "$line" == *$'\t'* && "${line%%$'\t'*}" =~ ^[a-z_]+$ ]]; then
-      code="${line%%$'\t'*}"
-      msg="${line#*$'\t'}"
-    fi
-    jl_fail "$code" "" "$msg"
-  fi
-  case "$action" in
-    create)
-      IFS=$'\t' read -r id token <<< "$out"
-      [[ -n "$id" && -n "$token" ]] || jl_fail command_failed "" "the key helper returned no token"
-      if [[ "$json" == 1 ]]; then
-        jl_done "\"id\":$(jl_value "$id"),\"token\":$(jl_value "$token")"
-      else
-        printf '%s\n' "$token" >&3
-      fi ;;
-    revoke) jl_done "" ;;
-    list)
-      while IFS=$'\t' read -r id name; do
-        [[ -n "$id" ]] || continue
-        if [[ "$json" == 1 ]]; then
-          list="${list}${sep}{\"id\":$(jl_value "$id"),\"name\":$(jl_value "$name")}"
-          sep=,
-        else
-          printf '%s %s\n' "$id" "$name" >&3
-        fi
-      done <<< "$out"
-      jl_done "\"keys\":[${list}]" ;;
-  esac
-}
-
 # One person's API token on a Vikunja, run by Boundary. The result goes to fd
 # 3: with --json one done line, without it the token (create) or "id name"
 # lines (list). A failure is the protocol's error line (docs/todo.md lists the
 # names). The work is in lib/vikunja_keys.py.
 cmd_key() {
-  local action="${1:-}" name="" access="" id="" slug="main" owner_stdin="" login="" json=0
-  [[ $# -eq 0 ]] || shift
-  case "$action" in
-    create | revoke | list) ;;
-    *) jl_die "usage: todo.sh key create|revoke|list (todo.sh --help)" bad_input ;;
-  esac
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --name) jl_need_value "$@"; name="$2"; shift 2 ;;
-      --access) jl_need_value "$@"; access="$2"; shift 2 ;;
-      --id) jl_need_value "$@"; id="$2"; shift 2 ;;
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --owner-stdin) owner_stdin=1; shift ;;
-      --json) json=1; shift ;;
-      *) jl_die "unknown option for key ${action}: $1" bad_input ;;
-    esac
-  done
-  jl_need_slug "$slug"
-  local args=("$action" --slug "$slug")
-  case "$action" in
-    create)
-      [[ -n "$name" ]] || jl_die "key create needs --name" bad_input
-      [[ "$access" == read || "$access" == write ]] || jl_die "key create needs --access read or write" bad_input
-      [[ -z "$id" ]] || jl_die "unknown option for key create: --id" bad_input
-      args+=(--name "$name" --access "$access") ;;
-    revoke)
-      [[ -n "$id" ]] || jl_die "key revoke needs --id" bad_input
-      [[ -z "$name$access" ]] || jl_die "key revoke takes only --id and --slug" bad_input
-      args+=(--id "$id") ;;
-    list)
-      [[ -n "$name" ]] || jl_die "key list needs --name" bad_input
-      [[ -z "$id$access" ]] || jl_die "key list takes only --name and --slug" bad_input
-      args+=(--name "$name") ;;
-  esac
-  if [[ -n "$owner_stdin" ]]; then
-    # Read with the builtin, before anything else can consume stdin. The login
-    # then travels only through this shell's memory and a pipe to Python: no
-    # argv, no environment, no container env.
-    IFS= read -r -d '' login || true
-    [[ -n "${login//[[:space:]]/}" ]] || jl_die "--owner-stdin needs {\"username\", \"password\"} on stdin; stdin is empty" bad_input
-    args+=(--owner-stdin)
-  fi
-
+  key_parse todo.sh main username "$@"
+  local action="$KEY_ACTION" slug="$KEY_SLUG" owner_stdin="$KEY_OWNER_STDIN"
+  local args=("$action" --slug "$slug" "${KEY_ARGS[@]}")
   local info is_local=0 line_name line_value found=""
   info="$(store_py instance-info "$slug")" || jl_die "couldn't read the Vikunja add-on's store"
   while IFS="$(printf '\t')" read -r line_name line_value; do
@@ -731,9 +653,9 @@ EOF
   # printf is a builtin: the pipe's writer is a subshell, not a new program.
   # Without --owner-stdin the login is empty and vikunja_keys.py reads nothing.
   # The helper's answer is captured; only the protocol line reaches stdout.
-  out="$(printf '%s' "$login" | VK_BASE="$base" \
+  out="$(printf '%s' "$KEY_LOGIN" | VK_BASE="$base" \
     stack_python_store "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}")" || rc=$?
-  key_finish "$action" "$json" "$rc" "$out"
+  key_finish vikunja_keys.py "$action" "$rc" "$out"
 }
 
 cmd="${1:-}"

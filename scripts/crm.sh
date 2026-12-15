@@ -19,6 +19,8 @@ source "${ROOT}/scripts/lib/mcp-probe.sh"
 source "${ROOT}/scripts/lib/addon-human.sh"
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
+# shellcheck source=lib/member-key.sh
+source "${ROOT}/scripts/lib/member-key.sh"
 # shellcheck disable=SC2034  # read by lib/json-lines.sh
 JL_PREFIX=crm
 JL_JSON=0
@@ -696,94 +698,15 @@ cmd_login_link() {
   crm_admin login-link --slug "$slug"
 }
 
-# key_finish ACTION JSON RC OUT: ends a key command from twenty_admin.py key's
-# stdout. On success OUT is "id<TAB>token" lines for create, "id<TAB>name<TAB>
-# revoked(0|1)" lines for list and empty for revoke; on failure one
-# "CODE<TAB>message" line (anything else is command_failed).
-key_finish() {
-  local action="$1" json="$2" rc="$3" out="$4" line code msg id token name revoked list="" sep=""
-  if [[ "$rc" != 0 ]]; then
-    line="${out%%$'\n'*}"
-    code=command_failed
-    msg="twenty_admin.py key ${action} failed (exit ${rc})"
-    if [[ "$line" == *$'\t'* && "${line%%$'\t'*}" =~ ^[a-z_]+$ ]]; then
-      code="${line%%$'\t'*}"
-      msg="${line#*$'\t'}"
-    fi
-    jl_fail "$code" "" "$msg"
-  fi
-  case "$action" in
-    create)
-      IFS=$'\t' read -r id token <<< "$out"
-      [[ -n "$id" && -n "$token" ]] || jl_fail command_failed "" "the key helper returned no token"
-      if [[ "$json" == 1 ]]; then
-        jl_done "\"id\":$(jl_value "$id"),\"token\":$(jl_value "$token")"
-      else
-        printf '%s\n' "$token" >&3
-      fi ;;
-    revoke) jl_done "" ;;
-    list)
-      while IFS=$'\t' read -r id name revoked; do
-        [[ -n "$id" ]] || continue
-        if [[ "$json" == 1 ]]; then
-          list="${list}${sep}{\"id\":$(jl_value "$id"),\"name\":$(jl_value "$name"),\"revoked\":$([[ "$revoked" == 1 ]] && echo true || echo false)}"
-          sep=,
-        else
-          printf '%s %s\n' "$id" "$name" >&3
-        fi
-      done <<< "$out"
-      jl_done "\"keys\":[${list}]" ;;
-  esac
-}
-
 # One person's API key on the local instance or a hosted workspace, run by
 # Boundary. The result goes to fd 3: with --json one done line, without it the
 # token (create) or "id name" lines (list). A failure is the protocol's error
 # line (docs/crm.md lists the names).
 cmd_key() {
-  local action="${1:-}" name="" access="" id="" slug="" owner_stdin="" login="" json="$JL_JSON"
-  [[ $# -eq 0 ]] || shift
-  case "$action" in
-    create | revoke | list) ;;
-    *) jl_die "usage: crm.sh key create|revoke|list (crm.sh --help)" bad_input ;;
-  esac
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --name) jl_need_value "$@"; name="$2"; shift 2 ;;
-      --access) jl_need_value "$@"; access="$2"; shift 2 ;;
-      --id) jl_need_value "$@"; id="$2"; shift 2 ;;
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --owner-stdin) owner_stdin=1; shift ;;
-      --json) shift ;;
-      *) jl_die "unknown option for key ${action}: $1" bad_input ;;
-    esac
-  done
+  key_parse crm.sh "" email "$@"
   exec 1>&2
-  [[ -z "$slug" ]] || jl_need_slug "$slug"
-  local args=()
-  case "$action" in
-    create)
-      [[ -n "$name" ]] || jl_die "key create needs --name" bad_input
-      [[ "$access" == read || "$access" == write ]] || jl_die "key create needs --access read or write" bad_input
-      [[ -z "$id" ]] || jl_die "unknown option for key create: --id" bad_input
-      args+=(--name "$name" --access "$access") ;;
-    revoke)
-      [[ -n "$id" ]] || jl_die "key revoke needs --id" bad_input
-      [[ -z "$name$access" ]] || jl_die "key revoke takes only --id and --slug" bad_input
-      args+=(--id "$id") ;;
-    list)
-      [[ -n "$name" ]] || jl_die "key list needs --name" bad_input
-      [[ -z "$id$access" ]] || jl_die "key list takes only --name and --slug" bad_input
-      args+=(--name "$name") ;;
-  esac
-  if [[ -n "$owner_stdin" ]]; then
-    # Read with the builtin, before anything else can consume stdin. The login
-    # then travels only through this shell's memory and a pipe to
-    # twenty_admin.py: no argv, no environment, no container env.
-    IFS= read -r -d '' login || true
-    [[ -n "${login//[[:space:]]/}" ]] || jl_die "--owner-stdin needs {\"email\", \"password\"} on stdin; stdin is empty" bad_input
-    args+=(--owner-stdin)
-  fi
+  local action="$KEY_ACTION" slug="$KEY_SLUG" owner_stdin="$KEY_OWNER_STDIN"
+  local args=("${KEY_ARGS[@]}")
   load_rows
   [[ -n "$slug" ]] || slug="$(default_slug)"
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init or make crm-add" not_found
@@ -798,7 +721,7 @@ cmd_key() {
     local username password password_file
     owner_env_check --require
     out="$(crm_admin "${args[@]}")" || rc=$?
-    key_finish "$action" "$json" "$rc" "$out"
+    key_finish "twenty_admin.py key" "$action" "$rc" "$out" revoked
     return
   fi
   local opts=()
@@ -809,9 +732,9 @@ cmd_key() {
   fi
   # printf is a builtin: the pipe's writer is a subshell, not a new program.
   # Without --owner-stdin the login is empty and twenty_admin.py reads nothing.
-  out="$(printf '%s' "$login" \
+  out="$(printf '%s' "$KEY_LOGIN" \
     | stack_python_store ${opts[@]+"${opts[@]}"} -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}")" || rc=$?
-  key_finish "$action" "$json" "$rc" "$out"
+  key_finish "twenty_admin.py key" "$action" "$rc" "$out" revoked
 }
 
 cmd_open() {
