@@ -19,8 +19,7 @@ scripts/test-todo-keys.sh ok
 '
 # test-testkit.sh and test-json-lines.sh test the kits themselves, so their
 # bad can't come from testkit.sh. test-todo-keys.sh's ok is an assertion on
-# the key command's exit, not a reporter. The rest are left for the sweep in
-# AS-0312.
+# the key command's exit, not a reporter.
 
 found="$(git -C "$ROOT" grep -nE '^(ok|bad|mode_of)\(\) *\{' -- 'scripts/test-*.sh' \
   | sed -E 's/^([^:]+):[0-9]+:([a-z_]+)\(.*/\1 \2/' | sort -u)" || found=""
