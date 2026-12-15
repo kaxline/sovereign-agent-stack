@@ -16,19 +16,6 @@ BASELINE='
 scripts/test-testkit.sh bad
 scripts/test-json-lines.sh bad
 scripts/test-todo-keys.sh ok
-scripts/test-addon-cli.sh bad
-scripts/test-addon-cli.sh ok
-scripts/test-addon-gateway.sh bad
-scripts/test-addon-gateway.sh ok
-scripts/test-bitwarden-connect.sh bad
-scripts/test-bitwarden-connect.sh mode_of
-scripts/test-bitwarden-connect.sh ok
-scripts/test-bitwarden-enable-dirs.sh bad
-scripts/test-bitwarden-enable-dirs.sh mode_of
-scripts/test-bitwarden-enable-dirs.sh ok
-scripts/test-twenty-addon-cli.sh bad
-scripts/test-twenty-addon-cli.sh mode_of
-scripts/test-twenty-addon-cli.sh ok
 '
 # test-testkit.sh and test-json-lines.sh test the kits themselves, so their
 # bad can't come from testkit.sh. test-todo-keys.sh's ok is an assertion on

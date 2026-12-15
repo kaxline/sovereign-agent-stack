@@ -13,6 +13,8 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 BASH_UNDER_TEST=bash
 [ -x /bin/bash ] && BASH_UNDER_TEST=/bin/bash
 
@@ -20,12 +22,8 @@ BASH_UNDER_TEST=bash
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 root="${tmp}/stack"
-mkdir -p "${root}/scripts/lib" "${tmp}/bin" "${tmp}/stub" "${tmp}/hosttmp"
-cp "${REPO}/scripts/addon.sh" "${REPO}/scripts/vault.sh" "${root}/scripts/"
-for f in env.sh data-root.sh secret.sh python.sh json-lines.sh addon-events.sh stack-lock.sh addon_cli.py addon_manifest.py addon_store.py addon_view.py atomic_write.py compose_text.py; do
-  cp "${REPO}/scripts/lib/${f}" "${root}/scripts/lib/"
-done
-cp -R "${REPO}/scripts/lib/addonspec" "${root}/scripts/lib/"
+mkdir -p "${tmp}/bin" "${tmp}/stub" "${tmp}/hosttmp"
+testkit_addon_stack "$root" scripts/vault.sh
 cp -R "${REPO}/addons" "${root}/addons"
 cp "${REPO}/docker-compose.yml" "${root}/"
 printf 'COMPOSE_PROJECT_NAME=bwconnect\nBITWARDEN_ENABLED=1\n' > "${root}/.env"
@@ -77,11 +75,7 @@ PW="syn-master-$$-Zq9"
 SECRET="syn-secret-$$-Kx4"
 CID="user.syn-$$"
 
-failed=0
-ok() { echo "ok: $1"; }
-bad() { echo "FAIL: $1"; failed=1; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; [ -f "$out" ] && sed 's/^/  | /' "$out" "$err" >&2; fi; }
-mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 n=0
 out=""
 err=""
@@ -265,5 +259,4 @@ check "status --json does not list an account file" '[ "$rc" = 0 ] && ! grep -q 
 vault remove --slug old < /dev/null
 check "terminal remove of an account that is only an account file is refused" '[ "$rc" != 0 ] && [ -f "$ACC/old.env" ]'
 
-[ "$failed" = 0 ] || { echo "test-bitwarden-connect: failures above"; exit 1; }
-echo "all Bitwarden connect checks passed"
+finish "all Bitwarden connect checks passed"
