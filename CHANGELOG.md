@@ -183,6 +183,19 @@ the stack under another app.
   `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
+- New built-in add-on `email-alias` (`io.github.kaxline.stack.email-alias`,
+  flag `EMAIL_ALIAS_ENABLED`, profile `email-alias`, off by default): connect
+  SimpleLogin or addy.io accounts with `addon.sh connect email-alias`, and the
+  agent gets `alias_create`, `alias_list` and `alias_disable` on
+  `alias-<slug>`, one random alias per site it signs up to. Clients list,
+  disable, enable and delete the stack's aliases with `scripts/alias.sh`.
+  Only alias services on the internet are accepted. New error name
+  `no_mailbox` for an `extra_mailbox` that is not verified on the account.
+  See docs/email-aliases.md.
+- `mcp.instances.headers` templates may name `choice` instance settings, and
+  a header whose template is exactly `{setting:<name>}` for an `optional`
+  setting is left out when that setting is empty, instead of turning the
+  instance off.
 - `HERMES_PROJECTS_LIBRARY_ROOT` and `HERMES_PROJECTS_LIBRARY_DENYLIST` are no
   longer read. Nothing in the stack set them: the projects library is always
   `/opt/projects`, with no folder excluded by name.

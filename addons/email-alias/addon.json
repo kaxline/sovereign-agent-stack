@@ -67,7 +67,8 @@
     },
     "errors": [
       "bad_input",
-      "no_mailbox"
+      "no_mailbox",
+      "service_error"
     ]
   },
   "mcp": {

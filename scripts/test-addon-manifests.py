@@ -2163,6 +2163,8 @@ check("email-alias: reads nothing, writes the alias service, no cron",
       ea["permissions"]["reads"] == [] and ea["permissions"]["writes"] == ["external:email-alias"]
       and ea["permissions"]["cron"] is False and ea["permissions"]["egress"] == ["internet"],
       str(ea["permissions"]))
+check("email-alias: instances.errors names the hook's own errors",
+      ea["instances"]["errors"] == ["bad_input", "no_mailbox", "service_error"], str(ea["instances"]))
 check("email-alias: connect and disconnect run scripts/alias.sh",
       am.hook(ea, "connect") == {"script": ["scripts/alias.sh", "connect"]}
       and am.hook(ea, "disconnect") == {"script": ["scripts/alias.sh", "disconnect"]})

@@ -14,8 +14,9 @@ containers that hold the account passwords, registered as `email` and
 [docs/email.md](../docs/email.md). The AI text detector (`detector/`) is
 described in [docs/detector.md](../docs/detector.md). The SQL MCP (`sql/`)
 is described in [docs/database.md](../docs/database.md), CalDAV calendars
-(`caldav/`) in [docs/calendar.md](../docs/calendar.md) and OpenCode
-(`opencode/`) in [docs/opencode.md](../docs/opencode.md). Messages
+(`caldav/`) in [docs/calendar.md](../docs/calendar.md), Email aliases
+(`email-alias/`) in [docs/email-aliases.md](../docs/email-aliases.md) and
+OpenCode (`opencode/`) in [docs/opencode.md](../docs/opencode.md). Messages
 (`messages/`) is described in [docs/messages.md](../docs/messages.md); its
 new-message webhook route is still set by the bootstrap's
 `configure_messages_webhook`, keyed on `MESSAGES_MCP_ENABLED`, because no
