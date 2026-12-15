@@ -38,6 +38,7 @@ for f in $FIRST_RUN; do
     bad "${f} calls require_python3"
   fi
 done
+# shellcheck disable=SC2154  # tk_failed is testkit.sh's count of bad calls
 [[ "$tk_failed" -eq 0 ]] && ok "first-run scripts run no host python3 or node"
 
 # sync-profiles.sh reads add-on manifests with awk. A scratch copy of the
