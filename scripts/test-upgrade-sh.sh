@@ -16,7 +16,7 @@ new_stack() {
   mkdir -p "${stack}/scripts/lib" "${stack}/upgrades"
   cp "${ROOT}/scripts/upgrade.sh" "${stack}/scripts/"
   cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/json-lines.sh" "${ROOT}/scripts/lib/data-root.sh" \
-    "${ROOT}/scripts/lib/python.sh" "${stack}/scripts/lib/"
+    "${ROOT}/scripts/lib/python.sh" "${ROOT}/scripts/lib/hermes_profiles.sh" "${stack}/scripts/lib/"
   cp "${ROOT}/upgrades/lib.sh" "${stack}/upgrades/"
   # shellcheck disable=SC2016  # expanded by the stub
   printf '#!/bin/sh\necho "$*" > "$(dirname "$0")/../up.args"\n' > "${stack}/scripts/up.sh"

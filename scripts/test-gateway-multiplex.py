@@ -365,6 +365,7 @@ def boot(env: list[str], check: str, standalone: bool = False, log_has: str = ""
                "-v", f"{seed}:/seed:ro",
                "-v", f"{init}:/etc/cont-init.d/0011-seed:ro",
                "-v", f"{hermes / '019-pin-profile-gateways.sh'}:/etc/cont-init.d/019-pin-profile-gateways:ro",
+               "-v", f"{hermes / 'hermes_profiles.py'}:/bootstrap/hermes_profiles.py:ro",
                "-v", f"{hermes / 'gateway-compat-proxy.py'}:/bootstrap/gateway-compat-proxy.py:ro",
                "-v", f"{hermes / 's6' / 'gateway-compat-proxy'}:/etc/s6-overlay/s6-rc.d/gateway-compat-proxy:ro",
                "-v", f"{hermes / 's6' / 'user-contents' / 'gateway-compat-proxy'}:"

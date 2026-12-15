@@ -48,6 +48,10 @@ MESSAGES_MCP_URL="${MESSAGES_MCP_URL:-http://messages-mcp:8000/mcp}"
 ADDONS_DIR="${ADDONS_DIR:-/bootstrap/addons}"
 PROFILE_CONFIG_PY="${PROFILE_CONFIG_PY:-/bootstrap/profile_config.py}"
 ADDON_MANIFEST_PY="${ADDON_MANIFEST_PY:-/bootstrap/addon_manifest.py}"
+# Which folders under profiles/ are profiles (scripts/lib/hermes_profiles.sh).
+HERMES_PROFILES_SH="${HERMES_PROFILES_SH:-/bootstrap/hermes_profiles.sh}"
+# shellcheck source=../../scripts/lib/hermes_profiles.sh
+. "$HERMES_PROFILES_SH"
 # Stores of add-ons with mcp.instances, one <short id>/ each (Twenty's
 # workspaces, Actual's budgets).
 ADDON_DATA_DIR="${ADDON_DATA_DIR:-/bootstrap/addon-data}"
@@ -167,17 +171,21 @@ bootstrap_inputs_hash() {
   } | sha256_stdin
 }
 
+# state_hash_home [NAME] DIR: the files of one home that bootstrap_state_hash covers.
+state_hash_home() {
+  _bsh_home="${2:-$1}"
+  echo "home ${_bsh_home}"
+  for _bsh_f in config.yaml .env .messages-webhook.json .mail-cron-toolsets.json; do
+    [ -f "${_bsh_home}/${_bsh_f}" ] || continue
+    echo "file ${_bsh_f}"
+    cat "${_bsh_home}/${_bsh_f}"
+  done
+}
+
 bootstrap_state_hash() {
   {
-    for _bsh_home in "$HERMES_HOME" "$HERMES_HOME"/profiles/*; do
-      [ -d "$_bsh_home" ] || continue
-      echo "home ${_bsh_home}"
-      for _bsh_f in config.yaml .env .messages-webhook.json .mail-cron-toolsets.json; do
-        [ -f "${_bsh_home}/${_bsh_f}" ] || continue
-        echo "file ${_bsh_f}"
-        cat "${_bsh_home}/${_bsh_f}"
-      done
-    done
+    [ -d "$HERMES_HOME" ] && state_hash_home "$HERMES_HOME"
+    hermes_each_live_profile "$HERMES_HOME" state_hash_home
   } | sha256_stdin
 }
 
@@ -454,8 +462,11 @@ configure_terminal_local() {
 }
 
 # Run FN once per profile: only $PROFILE when the bootstrap isn't shared,
-# otherwise the default profile, then $PROFILE, then every other directory
-# under profiles/. FN gets the profile name ("" for the default).
+# otherwise the default profile, then $PROFILE, then every other live profile
+# (hermes_each_live_profile). A folder that isn't a profile yet, such as a
+# memories/ bind-mount target, is left alone: writing config.yaml into it would
+# make Hermes list it and `hermes profile create` refuse it. FN gets the
+# profile name ("" for the default).
 for_each_profile() {
   _fep_fn="$1"
   if ! is_true "$BOOTSTRAP_SHARED"; then
@@ -466,14 +477,11 @@ for_each_profile() {
   if [ -n "$PROFILE" ]; then
     "$_fep_fn" "$PROFILE"
   fi
-  if [ -d "${HERMES_HOME}/profiles" ]; then
-    for _fep_dir in "${HERMES_HOME}/profiles"/*; do
-      [ -d "$_fep_dir" ] || continue
-      _fep_name="$(basename "$_fep_dir")"
-      [ "$_fep_name" = "$PROFILE" ] && continue
-      "$_fep_fn" "$_fep_name"
-    done
-  fi
+  hermes_each_live_profile "$HERMES_HOME" for_each_other_profile
+}
+
+for_each_other_profile() {
+  [ "$1" = "$PROFILE" ] || "$_fep_fn" "$1"
 }
 
 apply_terminal_backend_all_profiles() {

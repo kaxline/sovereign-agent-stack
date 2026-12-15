@@ -41,7 +41,12 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-logger = logging.getLogger("tools.mcp_tool")
+try:  # patch-mcp-wake.py installs it beside this module
+    from tools.hermes_profiles import live_homes
+except ImportError:  # outside the Hermes tree (scripts/test-mcp-wake.py)
+    from hermes_profiles import live_homes
+
+logger =logging.getLogger("tools.mcp_tool")
 
 WAKE_DIR_NAME = "mcp-wake"
 MIN_PARKED_RETRY_SECONDS = 10.0
@@ -114,14 +119,8 @@ def _load_yaml(path: Path) -> Any:
 
 def configured_profiles(name: str, root: Optional[Path] = None) -> list[str]:
     """Profiles whose config.yaml lists *name* under ``mcp_servers``."""
-    root = root or hermes_root()
-    homes = [("default", root)]
-    profiles = root / "profiles"
-    if profiles.is_dir():
-        homes += sorted((p.name, p) for p in profiles.iterdir()
-                        if p.is_dir() and not p.name.startswith("."))
     found = []
-    for profile, home in homes:
+    for profile, home in live_homes(root or hermes_root()):
         try:
             config = _load_yaml(home / "config.yaml") or {}
         except Exception:  # noqa: BLE001 - missing or unparsable config: not configured here
