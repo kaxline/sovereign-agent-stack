@@ -150,14 +150,12 @@ new_tmpd() {
 # stack_python, with the data root mounted. The caller's VK_ACCOUNT, if set
 # as a prefix to this call, reaches it.
 store_py() {
-  local mounts=(--mount "$DATA_ROOT")
-  path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
+  local mounts=()
   while [[ "${1:-}" == --mount ]]; do
     mounts+=(--mount "$2")
     shift 2
   done
-  ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" stack_python "${mounts[@]}" \
-    --env ASSISTANT_DATA_ROOT --env ADDONS_DIR --env VK_ACCOUNT \
+  stack_python_store ${mounts[@]+"${mounts[@]}"} --env VK_ACCOUNT \
     -I "${ROOT}/scripts/lib/vikunja_store.py" "$@"
 }
 
@@ -729,17 +727,12 @@ EOF
   fi
 
   local out rc=0
-  opts+=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR --env VK_BASE)
-  path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
+  opts+=(--env VK_BASE)
   # printf is a builtin: the pipe's writer is a subshell, not a new program.
+  # Without --owner-stdin the login is empty and vikunja_keys.py reads nothing.
   # The helper's answer is captured; only the protocol line reaches stdout.
-  if [[ -n "$owner_stdin" ]]; then
-    out="$(printf '%s' "$login" | VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}")" || rc=$?
-  else
-    out="$(VK_BASE="$base" ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}" </dev/null)" || rc=$?
-  fi
+  out="$(printf '%s' "$login" | VK_BASE="$base" \
+    stack_python_store "${opts[@]}" -I "${ROOT}/scripts/lib/vikunja_keys.py" "${args[@]}")" || rc=$?
   key_finish "$action" "$json" "$rc" "$out"
 }
 

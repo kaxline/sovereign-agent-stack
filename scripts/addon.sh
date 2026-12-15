@@ -172,15 +172,6 @@ ADDONS="${ADDONS_DIR:-${ROOT}/addons}"
 # compose. Checked below, once --json is known.
 DATA_ROOT="$(resolve_data_root_path)"
 
-# cli ARGS...: addon_cli.py in the Hermes image with the data root (and an
-# add-ons dir outside the repo) mounted. stdin passes through.
-cli() {
-  local mounts=(--mount "$DATA_ROOT")
-  path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
-  stack_python "${mounts[@]}" "${ROOT}/scripts/lib/addon_cli.py" \
-    --addons-dir "$ADDONS" --data-root "$DATA_ROOT" "$@"
-}
-
 # json_flags JSON: "FLAG VALUE" per line from configure's {"flags":{"FLAG":"1",...}}.
 json_flags() {
   printf '%s' "$1" | sed -n 's/.*"flags":{\([^}]*\)}.*/\1/p' | tr ',' '\n' \
@@ -280,7 +271,7 @@ reload_step() {
   esac
 }
 
-# cli_checked STEP ARGS...: cli with stdin from $CLI_IN (default /dev/null) and its stdout in
+# cli_checked STEP ARGS...: addon_cli with stdin from $CLI_IN (default /dev/null) and its stdout in
 # CLI_OUT. On failure, ev_fail with cli's own error line as the message:
 # exit 2 is bad_input, 3 missing_settings (addon_cli's Fail(..., 3)), anything else command_failed.
 # An empty STEP gives "step":null.
@@ -290,7 +281,7 @@ cli_checked() {
   local step="$1" err rc=0 msg code
   shift
   err="$(ev_log cli)"
-  CLI_OUT="$(cli "$@" < "${CLI_IN:-/dev/null}" 2> "$err")" || rc=$?
+  CLI_OUT="$(addon_cli "$@" < "${CLI_IN:-/dev/null}" 2> "$err")" || rc=$?
   [[ "$rc" == 0 ]] && return 0
   msg="$(sed -n 's/^error: //p' "$err" | tail -n 1)"
   [[ -n "$msg" ]] || msg="addon_cli.py $1 failed (exit ${rc})"
@@ -547,7 +538,7 @@ pull_images() {
 pull_pipe() {
   local log="$1" csv="$2"
   shift 2
-  pull_stream "$log" "$@" | cli pull-events "$csv"
+  pull_stream "$log" "$@" | addon_cli pull-events "$csv"
 }
 
 # Hooks. An init hook that succeeds is recorded (mark-init) inside its step.
@@ -557,7 +548,7 @@ pull_pipe() {
 # comma-separated) and HOOK_MESSAGE (its `message`, cleaned, else empty). The hook's stdin is HOOK_STDIN. Events and the result
 # come from the hook's stdout only; its stderr goes to the step log and is
 # never parsed. With HOOK_REDACT set (a staged values file), stdout and stderr
-# each go through `cli redact` before anything stores or prints them. A hook that fails goes through
+# each go through `addon_cli redact` before anything stores or prints them. A hook that fails goes through
 # ev_fail, so the caller's rollback runs: its error line's name passes through
 # when it is a shared name or in instances.errors, any other name becomes
 # command_failed (addon_cli.py hook-result decides). In JSON mode the hook's
@@ -583,9 +574,9 @@ hook_exec() {
   set -e
   [[ "${st[1]}" == 0 && "${st[2]}" == 0 && "${st[3]}" == 0 ]] || return 1
   [[ "${st[0]}" == 0 ]] || return "${st[0]}"
-  code="$(cli hook-result "$sid" 0 < "$raw" 2> /dev/null | sed -n 1p)" || return 1
+  code="$(addon_cli hook-result "$sid" 0 < "$raw" 2> /dev/null | sed -n 1p)" || return 1
   [[ -z "$code" ]] || return 1
-  if [[ "$hook" == init ]] && ! cli mark-init "$sid" < /dev/null; then
+  if [[ "$hook" == init ]] && ! addon_cli mark-init "$sid" < /dev/null; then
     printf '{"phase":"error","error":"command_failed","message":"recording init in state.json failed"}\n' >> "$raw"
     return 1
   fi
@@ -603,9 +594,9 @@ hook_split() {
   [[ "${st[1]}" == 0 ]] || return 1
   return "${st[0]}"
 }
-# hook_filter SID: `cli redact` with HOOK_REDACT, else cat.
+# hook_filter SID: `addon_cli redact` with HOOK_REDACT, else cat.
 hook_filter() {
-  if [[ -n "$HOOK_REDACT" ]]; then cli redact "$1" "$HOOK_REDACT"; else cat; fi
+  if [[ -n "$HOOK_REDACT" ]]; then addon_cli redact "$1" "$HOOK_REDACT"; else cat; fi
 }
 # hook_cmd KIND ARGV...: the hook itself, stdin from HOOK_STDIN.
 hook_cmd() {
@@ -619,7 +610,7 @@ hook_cmd() {
   fi
 }
 hook_events() {
-  if [[ "$EV_JSON" == 1 ]]; then cli hook-events "$1" >&3; else cli hook-events "$1"; fi
+  if [[ "$EV_JSON" == 1 ]]; then addon_cli hook-events "$1" >&3; else addon_cli hook-events "$1"; fi
 }
 run_hook() {
   local step="$1" sid="$2" hook="$3" raw rc=0 line first="" kind="" argv=() out code msg
@@ -681,7 +672,7 @@ cmd_list() {
   if [[ -n "$dir" ]]; then
     platform="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}' 2> /dev/null)" || platform=""
     if [[ -n "$platform" ]]; then
-      images="$(printf '%s' "$config" | cli images 2> /dev/null)" || images=""
+      images="$(printf '%s' "$config" | addon_cli images 2> /dev/null)" || images=""
       while IFS= read -r image; do
         [[ -n "$image" ]] || continue
         n=$((n + 1))
@@ -693,7 +684,7 @@ cmd_list() {
       printf 'warning: docker version failed; listing without download sizes\n' >&2
     fi
   fi
-  printf '%s' "$config" | cli list --flags "$(env_flags_json)" ${args[@]+"${args[@]}"}
+  printf '%s' "$config" | addon_cli list --flags "$(env_flags_json)" ${args[@]+"${args[@]}"}
 }
 
 cmd_configure() {
@@ -710,16 +701,16 @@ cmd_configure() {
   addon_lock
   if [[ "$remove" == 1 ]]; then
     [[ -n "$instance" ]] || { printf 'error: --remove needs --instance\n' >&2; exit 2; }
-    cli remove-instance "$sid" "$instance" < /dev/null
+    addon_cli remove-instance "$sid" "$instance" < /dev/null
     return
   fi
   if [[ -n "$instance" ]]; then
-    out="$(cli configure "$sid" --instance "$instance")" || rc=$?
+    out="$(addon_cli configure "$sid" --instance "$instance")" || rc=$?
   else
     # addon_cli returns gate flags only while builtin.flag is on in .env, so
     # configure never switches on part of a disabled add-on.
     flags="$(env_flags_json)"
-    out="$(cli configure "$sid" --flags "$flags")" || rc=$?
+    out="$(addon_cli configure "$sid" --flags "$flags")" || rc=$?
   fi
   [[ "$rc" == 0 ]] || exit "$rc"
   write_flags "$(json_flags "$out")"
@@ -733,7 +724,7 @@ cmd_configure() {
 start_failed() {
   local up_log="$EV_LAST_LOG" csv="" svc bad="" log
   for svc in "$@"; do csv="${csv:+${csv},}${svc}"; done
-  bad="$(docker compose ps -a --format json "$@" 2> /dev/null | cli failed-container "$csv" 2> /dev/null)" || bad=""
+  bad="$(docker compose ps -a --format json "$@" 2> /dev/null | addon_cli failed-container "$csv" 2> /dev/null)" || bad=""
   if [[ -n "$bad" ]]; then
     log="$(ev_log logs)"
     docker compose logs --no-color --tail 20 "$bad" > "$log" 2>&1 || true
@@ -997,7 +988,7 @@ EOF_PLAN
     fi
   fi
   for path in ${paths[@]+"${paths[@]}"}; do
-    if ! run_step delete "$path" cli delete-path "$path" --repo "$ROOT" --sid "$sid" < /dev/null; then
+    if ! run_step delete "$path" addon_cli delete-path "$path" --repo "$ROOT" --sid "$sid" < /dev/null; then
       msg=""
       [[ -n "$EV_LAST_LOG" ]] && msg="$(sed -n 's/^error: //p' "$EV_LAST_LOG" | tail -n 1)"
       EV_TARGET="$path"
@@ -1141,7 +1132,7 @@ cmd_run() {
     *) usage_error "run: unknown option $1" ;;
   esac
   [[ $# -eq 0 ]] || usage_error "run: too many arguments"
-  plan="$(cli "${planargs[@]}" < /dev/null)" || rc=$?
+  plan="$(addon_cli "${planargs[@]}" < /dev/null)" || rc=$?
   [[ "$rc" == 0 ]] || exit "$rc"
   local argv=()
   while IFS= read -r line; do
@@ -1166,7 +1157,7 @@ cmd_instances() {
     config=""
     printf 'warning: docker compose config failed; instance URLs on compose services are null\n' >&2
   fi
-  printf '%s' "$config" | cli instances "$sid" --flags "$(env_flags_json)"
+  printf '%s' "$config" | addon_cli instances "$sid" --flags "$(env_flags_json)"
 }
 
 # cmd_secret <short-id> --instance <slug> --level ro|rw: prints one key, no
@@ -1185,7 +1176,7 @@ cmd_secret() {
     esac
   done
   [[ -n "$slug" && -n "$level" ]] || usage_error "secret needs --instance and --level"
-  cli secret "$sid" "$slug" "$level" < /dev/null
+  addon_cli secret "$sid" "$slug" "$level" < /dev/null
 }
 
 trap on_exit EXIT

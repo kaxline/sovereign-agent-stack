@@ -108,15 +108,6 @@ json_safe() {
   [[ "$1" != *[[:cntrl:]]* ]]
 }
 
-# scripts/lib/addon_cli.py, called as scripts/addon.sh's cli() calls it. It
-# takes no lock.
-addon_cli() {
-  local mounts=(--mount "$DATA_ROOT")
-  path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
-  stack_python "${mounts[@]}" "${ROOT}/scripts/lib/addon_cli.py" \
-    --addons-dir "$ADDONS" --data-root "$DATA_ROOT" "$@"
-}
-
 stored() {
   [[ -f "${STORE}/instances/${1}.json" ]]
 }
@@ -134,10 +125,7 @@ load_rows() {
     [[ -f "$f" ]] && { any=1; break; }
   done
   if [[ -n "$any" ]]; then
-    local mounts=(--mount "$DATA_ROOT")
-    path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
-    ROWS="$(ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" stack_python "${mounts[@]}" \
-      --env ASSISTANT_DATA_ROOT --env ADDONS_DIR -I "${ROOT}/scripts/twenty_admin.py" list)" \
+    ROWS="$(stack_python_store -I "${ROOT}/scripts/twenty_admin.py" list)" \
       || jl_die "can't read the workspaces in ${STORE}"
   fi
   ROWS_LOADED=1
@@ -209,14 +197,13 @@ SQL
 crm_admin() {
   local base="http://twenty-server:3000" data pf="$password_file" name
   data="$(data_dir)"
-  local opts=(--network-of twenty-server --mount "$data" --mount "$STORE")
-  path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
+  local opts=(--network-of twenty-server --mount "$data")
   if [[ -n "$pf" ]]; then
     [[ "$pf" == /* ]] || pf="${ROOT}/${pf}"
     opts+=(--mount "$(dirname "$pf")")
   fi
   for name in TWENTY_BASE_URL TWENTY_USERNAME TWENTY_PASSWORD TWENTY_PASSWORD_FILE \
-    TWENTY_MULTIWORKSPACE ASSISTANT_DATA_ROOT ADDONS_DIR TWENTY_DATA_DIR; do
+    TWENTY_MULTIWORKSPACE TWENTY_DATA_DIR; do
     opts+=(--env "$name")
   done
   [[ "${STACK_PYTHON:-}" == host ]] && base="http://127.0.0.1:$(env_get TWENTY_PORT 3000)"
@@ -225,10 +212,8 @@ crm_admin() {
   TWENTY_PASSWORD="$password" \
   TWENTY_PASSWORD_FILE="$pf" \
   TWENTY_MULTIWORKSPACE="$(env_get TWENTY_MULTIWORKSPACE 0)" \
-  ASSISTANT_DATA_ROOT="$DATA_ROOT" \
-  ADDONS_DIR="$ADDONS" \
   TWENTY_DATA_DIR="$data" \
-    stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "$@"
+    stack_python_store "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "$@"
 }
 
 # Reads the owner login from .env into the caller's username, password and
@@ -309,11 +294,10 @@ to_phases() {
 # add-on's flag value (1 after init has turned it on). Returns 1 with no output
 # when the plan can't be read. Key values never leave the plan.
 registered_mcp() {
-  local mounts=(--mount "$DATA_ROOT") profile plan="" one
-  path_is_inside "$ADDONS" "$ROOT" || mounts+=(--mount "$ADDONS")
+  local profile plan="" one
   for profile in default api-server; do
     one="$(TWENTY_MCP_ENABLED="$1" TWENTY_LOCAL_ENABLED="$(env_get TWENTY_LOCAL_ENABLED 0)" \
-      stack_python "${mounts[@]}" --env TWENTY_MCP_ENABLED --env TWENTY_LOCAL_ENABLED \
+      stack_python_store --env TWENTY_MCP_ENABLED --env TWENTY_LOCAL_ENABLED \
       -I "${ROOT}/scripts/lib/addon_manifest.py" instances-plan "$ADDONS" "${DATA_ROOT}/addons" "$profile")" \
       || return 1
     plan="${plan}${one}"$'\n'
@@ -817,20 +801,16 @@ cmd_key() {
     key_finish "$action" "$json" "$rc" "$out"
     return
   fi
-  local opts=(--mount "$DATA_ROOT" --env ASSISTANT_DATA_ROOT --env ADDONS_DIR)
-  path_is_inside "$ADDONS" "$ROOT" || opts+=(--mount "$ADDONS")
-  if [[ -n "$owner_stdin" ]]; then
-    # printf is a builtin: the pipe's writer is a subshell, not a new program.
-    out="$(printf '%s' "$login" | ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-      stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}")" || rc=$?
-    key_finish "$action" "$json" "$rc" "$out"
-    return
+  local opts=()
+  if [[ -z "$owner_stdin" ]]; then
+    [[ -n "${TWENTY_OWNER_EMAIL:-}" && -n "${TWENTY_OWNER_PASSWORD:-}" ]] \
+      || jl_die "set TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD in the environment for workspace '${slug}'" missing_settings
+    opts=(--env TWENTY_OWNER_EMAIL --env TWENTY_OWNER_PASSWORD)
   fi
-  [[ -n "${TWENTY_OWNER_EMAIL:-}" && -n "${TWENTY_OWNER_PASSWORD:-}" ]] \
-    || jl_die "set TWENTY_OWNER_EMAIL and TWENTY_OWNER_PASSWORD in the environment for workspace '${slug}'" missing_settings
-  opts+=(--env TWENTY_OWNER_EMAIL --env TWENTY_OWNER_PASSWORD)
-  out="$(ASSISTANT_DATA_ROOT="$DATA_ROOT" ADDONS_DIR="$ADDONS" \
-    stack_python "${opts[@]}" -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}")" || rc=$?
+  # printf is a builtin: the pipe's writer is a subshell, not a new program.
+  # Without --owner-stdin the login is empty and twenty_admin.py reads nothing.
+  out="$(printf '%s' "$login" \
+    | stack_python_store ${opts[@]+"${opts[@]}"} -I "${ROOT}/scripts/twenty_admin.py" "${args[@]}")" || rc=$?
   key_finish "$action" "$json" "$rc" "$out"
 }
 
