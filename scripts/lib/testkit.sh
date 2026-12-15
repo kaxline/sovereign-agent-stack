@@ -223,12 +223,14 @@ expect_calls() {
 }
 
 # testkit_stack DIR SCRIPT [EXTRA...]: makes DIR a scratch stack root that
-# holds SCRIPT (a path from the repo root, such as scripts/addon.sh), every
-# file it sources and every scripts/lib/*.py it names, each with the files
-# they source or import from scripts/lib in turn, and each EXTRA (a file or
-# folder, also from the repo root). Everything keeps its path. Fails when a
-# file is missing or a source line can't be resolved. The repo root is $REPO,
-# else $ROOT. Uses the host python3.
+# holds SCRIPT (a path from the repo root, such as scripts/addon.sh) and each
+# EXTRA (a file or folder, also from the repo root), with what they need in
+# turn: every file a shell file sources, every .../scripts/*.py or
+# .../scripts/lib/*.py path it names (a scripts/lib file may name a sibling
+# as /NAME.py), and every scripts/lib module a Python file imports. Scripts a
+# shell file only runs are not followed; pass them as EXTRA. Everything keeps
+# its path. Fails when a file is missing or a source line can't be resolved.
+# The repo root is $REPO, else $ROOT. Uses the host python3.
 testkit_stack() {
   _tk_repo="${REPO:-${ROOT:-}}"
   [ -n "$_tk_repo" ] || fail "testkit_stack: set REPO or ROOT to the repo root"
@@ -238,14 +240,53 @@ import ast, os, re, shutil, sys
 
 repo, dest = sys.argv[1], sys.argv[2]
 LIB = "scripts/lib"
-SOURCE = re.compile(r"^\s*(?:source|\.)\s+(.+?)\s*$")
-PY = re.compile(r"\bscripts/lib/([A-Za-z0-9_]+\.py)\b")
+# A source command at the start of a line or after ; && || then do.
+SOURCE = re.compile(r"(?:^|;|&&|\|\||\bthen|\bdo)\s*(?:source|\.)\s+(\S.*)")
+SH_NAME = re.compile(r"/([A-Za-z0-9_.-]+\.sh)\b")
+PY = re.compile(r"/scripts/((?:lib/)?[A-Za-z0-9_-]+\.py)\b")
+LIB_PY = re.compile(r"/([A-Za-z0-9_]+\.py)\b")
 todo, seen = [], set()
 
 def need(rel, why):
     if not os.path.exists(os.path.join(repo, rel)):
         print("%s not found (needed by %s)" % (rel, why)); sys.exit(1)
     todo.append(rel)
+
+def imports(rel, text):
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Import):
+            mods = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            mods = [node.module]
+        else:
+            continue
+        for mod in mods:
+            top = LIB + "/" + mod.split(".")[0]
+            if os.path.isfile(os.path.join(repo, top + ".py")):
+                need(top + ".py", rel)
+            elif os.path.isdir(os.path.join(repo, top)):
+                need(top, rel)
+
+def sources(rel, text):
+    in_lib = os.path.dirname(rel) == LIB
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        m = SOURCE.search(line)
+        if m:
+            arg, name = m.group(1), SH_NAME.search(m.group(1))
+            if name and "scripts/lib/" in arg:
+                need(LIB + "/" + name.group(1), rel)
+            elif name and arg.lstrip("\"").startswith("$(dirname"):
+                need(os.path.dirname(rel) + "/" + name.group(1), rel)
+            else:
+                print("%s: cannot resolve source %s" % (rel, arg)); sys.exit(1)
+        for name in PY.findall(line):
+            need("scripts/" + name, rel)
+        if in_lib:
+            for name in LIB_PY.findall(line):
+                if os.path.isfile(os.path.join(repo, LIB, name)):
+                    need(LIB + "/" + name, rel)
 
 for rel in sys.argv[3:]:
     need(rel, "the test")
@@ -256,38 +297,17 @@ while todo:
     seen.add(rel)
     path = os.path.join(repo, rel)
     if os.path.isdir(path):
+        for base, dirs, files in os.walk(path):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for f in files:
+                if f.endswith(".py"):
+                    todo.append(os.path.relpath(os.path.join(base, f), repo))
         continue
     text = open(path, encoding="utf-8").read()
     if rel.endswith(".sh"):
-        for line in text.splitlines():
-            if line.lstrip().startswith("#"):
-                continue
-            m = SOURCE.match(line)
-            if m:
-                arg = m.group(1).strip("\"\x27")
-                name = arg.rsplit("/", 1)[-1]
-                if "scripts/lib/" in arg:
-                    need(LIB + "/" + name, rel)
-                elif arg.startswith("$(dirname"):
-                    need(os.path.dirname(rel) + "/" + name, rel)
-                else:
-                    print("%s: cannot resolve source %s" % (rel, arg)); sys.exit(1)
-            for name in PY.findall(line):
-                need(LIB + "/" + name, rel)
-    elif rel.endswith(".py") and rel.startswith(LIB + "/"):
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Import):
-                mods = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                mods = [node.module]
-            else:
-                continue
-            for mod in mods:
-                top = os.path.join(LIB, mod.split(".")[0])
-                if os.path.isfile(os.path.join(repo, top + ".py")):
-                    need(top + ".py", rel)
-                elif os.path.isdir(os.path.join(repo, top)):
-                    need(top, rel)
+        sources(rel, text)
+    elif rel.endswith(".py"):
+        imports(rel, text)
 for rel in sorted(seen):
     src, dst = os.path.join(repo, rel), os.path.join(dest, rel)
     os.makedirs(os.path.dirname(dst), exist_ok=True)

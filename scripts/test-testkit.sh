@@ -24,18 +24,23 @@ other() { :; }
 EOF
 
 # A small repo for testkit_stack: main.sh sources a.sh, which sources b.sh
-# beside it, and names m.py, which imports n.py and the package pkg.
+# beside it (after ||), and names m.py, which imports n.py and the package
+# pkg. b.sh names its sibling sib.py.
 # unused.sh is only in a comment.
 mkdir -p "${tmp}/repo/scripts/lib/pkg/__pycache__" "${tmp}/repo/scripts/extras"
 cat > "${tmp}/repo/scripts/main.sh" <<'EOF'
 # source "${ROOT}/scripts/lib/unused.sh"
 source "${ROOT}/scripts/lib/a.sh"
 python3 "${ROOT}/scripts/lib/m.py"
+echo "run python3 scripts/not-copied.py"
 EOF
 cat > "${tmp}/repo/scripts/lib/a.sh" <<'EOF'
-. "$(dirname "${BASH_SOURCE[0]}")/b.sh"
+declare -F b_fn > /dev/null || . "$(dirname "${BASH_SOURCE[0]}")/b.sh"
 EOF
-printf ':\n' > "${tmp}/repo/scripts/lib/b.sh"
+cat > "${tmp}/repo/scripts/lib/b.sh" <<'EOF'
+B_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sib.py"
+EOF
+printf '' > "${tmp}/repo/scripts/lib/sib.py"
 printf ':\n' > "${tmp}/repo/scripts/lib/unused.sh"
 printf 'import os\nimport n\nfrom pkg.x import y\n' > "${tmp}/repo/scripts/lib/m.py"
 printf 'from . import x\n' > "${tmp}/repo/scripts/lib/n.py"
@@ -56,6 +61,7 @@ stack_want="./scripts/extra.txt
 ./scripts/lib/n.py
 ./scripts/lib/pkg/__init__.py
 ./scripts/lib/pkg/x.py
+./scripts/lib/sib.py
 ./scripts/main.sh"
 
 # run SHELL SCRIPT: runs SCRIPT with testkit.sh sourced; sets out and rc.
