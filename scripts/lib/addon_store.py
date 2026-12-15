@@ -180,6 +180,8 @@ def _check_value(name: str, spec: dict, value):
         ok = isinstance(value, str)
     if not ok:
         raise InputError(f"{name}: the value does not fit type {t}", name)
+    if t == "int" and "min" in spec and value < spec["min"]:
+        raise InputError(f"{name}: the value is below the minimum, {spec['min']}", name)
     strings = [value] if isinstance(value, str) else (value if isinstance(value, list) else [])
     for item in strings:
         try:
