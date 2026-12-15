@@ -38,14 +38,18 @@ The stack changes it at container start: cont-init scripts in `compose/hermes/` 
 scripts that edit files under `/opt/hermes`, copy modules beside them and install the `bwbroker`
 plugin. Each patch anchors on text in the pinned release, so a bump means running the re-test
 commands below and `make hermes-image-test`. An overlay whose anchor no longer matches logs a
-warning and leaves Hermes unpatched; the container still starts.
+warning and leaves Hermes unpatched; the container still starts. The `client-gateway` image
+is built `FROM` the same Hermes tag (`HERMES_AGENT_IMAGE_TAG`), so a bump rebuilds it, and
+`scripts/test-client-gateway-*.py` belong to the bump's re-tests.
 
 The overlays fall into three classes:
 
 - **upstream**: a general fix or feature Hermes could take. A draft in `docs/upstream/` exists or
   is planned; the Upstream column says which. None is filed yet.
 - **client API**: the wire shape is something clients rely on whatever agent runs behind the
-  stack. The overlay stays as the Hermes implementation until a neutral client API replaces it.
+  stack. The overlay stays as the Hermes implementation. The `client-gateway` service
+  (ACP v1) maps two of them: `client-context` (ACP `systemPrompt` becomes `context`) and
+  `history-budget` (`_meta` `historyBudget` becomes `history_budget`).
 - **adapter**: Hermes-specific behaviour or plumbing that stays in `compose/hermes/`.
 
 `block-native-web-tools` and `11-warmup-uv-cache` have no re-test command.

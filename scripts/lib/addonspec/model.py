@@ -71,10 +71,10 @@ def data_volumes(manifest: dict) -> list[str]:
 
 
 def hook(manifest: dict, name: str) -> dict | None:
-    """The hook `name` (init, connect, disconnect), or None."""
-    where = manifest.get("instances") if name in INSTANCE_HOOKS else manifest.get("hooks")
+    """The hook `name` (prepare, init, connect or disconnect), or None."""
     if name not in INSTANCE_HOOKS and name not in HOOK_NAMES:
         return None
+    where = manifest.get("instances") if name in INSTANCE_HOOKS else manifest.get("hooks")
     found = where.get(name) if isinstance(where, dict) else None
     return found if isinstance(found, dict) else None
 
