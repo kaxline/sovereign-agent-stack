@@ -41,23 +41,17 @@ RECOVERY = "# assistant-stack: text-mimicked tool-call recovery"
 TRACE = "# assistant-stack: tool-eval turn trace"
 PHASE = "            _v = _run_phase(\n"
 
-def run(script, ok=True):
-    out = subprocess.run([sys.executable, script], capture_output=True, text=True)
-    if ok and out.returncode != 0:
-        raise SystemExit(f"FAIL {script}: {out.stdout}{out.stderr}")
-    return out
-
 # Trace patch alone: fails loudly, leaves the loop as shipped.
-out = run("/bootstrap/patch-tool-eval-trace.py", ok=False)
-assert out.returncode != 0 and "update this patch" in out.stdout + out.stderr, out.stdout + out.stderr
+refused = run_patch("patch-tool-eval-trace.py", ok=False)
+assert "update this patch" in refused, refused
 assert LOOP.read_text() == PRISTINE, "loop untouched without recovery"
 
 # Patch order from overlays.list.
-run("/bootstrap/patch-text-tool-call-recovery.py")
-run("/bootstrap/patch-block-native-web-tools.py")
-out = run("/bootstrap/patch-tool-eval-trace.py").stdout
+run_patch("patch-text-tool-call-recovery.py")
+run_patch("patch-block-native-web-tools.py")
+out = run_patch("patch-tool-eval-trace.py")
 assert "patched loop" in out and "patched web rewrite log" in out, out
-assert "already applied (loop " in run("/bootstrap/patch-tool-eval-trace.py").stdout
+assert "already applied (loop " in run_patch("patch-tool-eval-trace.py")
 text = LOOP.read_text()
 assert text.count(TRACE) == 1, text.count(TRACE)
 assert text.index(RECOVERY) < text.index(PHASE) < text.index(TRACE), "recovery, phase, trace"
@@ -99,9 +93,9 @@ assert src.count(marker_line) == 1, "recovery patch inserts its marker once"
 edited = src.replace(marker_line, marker_line + "            # an edited comment\n")
 Path("/tmp/recovery-edited.py").write_text(edited)
 Path("/tmp/overlay_patch.py").write_text(Path("/bootstrap/overlay_patch.py").read_text())
-run("/tmp/recovery-edited.py")
+run_patch("/tmp/recovery-edited.py")
 assert "# an edited comment" in LOOP.read_text()
-assert "patched loop" in run("/bootstrap/patch-tool-eval-trace.py").stdout
+assert "patched loop" in run_patch("patch-tool-eval-trace.py")
 text = LOOP.read_text()
 assert text.index("# an edited comment") < text.index(PHASE) < text.index(TRACE), "edited recovery, phase, trace"
 
@@ -142,4 +136,4 @@ names = tt.tool_call_names([bridged])
 checks.expect(names == ["tool_call", "browser_vault.enter_code", "mcp__searxng__searxng_web_search"], f"bridge: {names}")
 
 checks.finish("tool_eval_trace: ok")
-hermes_image.maybe_run(IMAGE_DRIVER)
+hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)

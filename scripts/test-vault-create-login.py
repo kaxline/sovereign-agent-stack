@@ -127,16 +127,10 @@ IMAGE_DRIVER = r'''
 import contextlib, http.server, json, os, subprocess, sys, tempfile, threading
 from types import SimpleNamespace
 
-def run(script):
-    out = subprocess.run([sys.executable, script], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL {script}: {out.stdout}{out.stderr}")
-    return out.stdout
-
-first = run("/bootstrap/patch-vault-create-login.py")
+first = run_patch("patch-vault-create-login.py")
 for part in ("create_login schema and dispatch", "vault prompt slots", "create_login contract"):
     assert f"patched {part}" in first, first
-again = run("/bootstrap/patch-vault-create-login.py")
+again = run_patch("patch-vault-create-login.py")
 assert "patched" not in again, again
 
 os.chdir("/opt/hermes")
@@ -324,7 +318,7 @@ def main() -> None:
     test_select_fields()
     test_schema()
     checks.finish("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":
