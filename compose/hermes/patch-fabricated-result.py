@@ -16,11 +16,9 @@ into /opt/hermes/agent/ and:
 """
 from __future__ import annotations
 
-from pathlib import Path
+from overlay_patch import BOOTSTRAP, ROOT, FileEdit, edit_files, install
 
-from overlay_patch import ROOT, FileEdit, edit_files, install
-
-HELPER_SRC = Path("/bootstrap/fabricated_result.py")
+HELPER_SRC = BOOTSTRAP / "fabricated_result.py"
 HELPER_DST = ROOT / "agent" / "fabricated_result.py"
 TURN_FINAL = ROOT / "agent" / "turn_final_response.py"
 PERSIST = ROOT / "agent" / "session_persistence.py"

@@ -135,6 +135,9 @@ source "${ROOT}/scripts/lib/python.sh"
 source "${ROOT}/scripts/lib/addon-events.sh"
 # shellcheck source=lib/stack-lock.sh
 source "${ROOT}/scripts/lib/stack-lock.sh"
+# For jl_line_get only: addon.sh prints its own protocol.
+# shellcheck source=lib/json-lines.sh
+source "${ROOT}/scripts/lib/json-lines.sh"
 
 # usage: the synopsis, the header's indented command lines, on stdout.
 usage() { awk 'NR > 1 && !/^#/ { exit } /^#   / { sub(/^# */, ""); print }' "${BASH_SOURCE[0]}"; }
@@ -174,7 +177,10 @@ DATA_ROOT="$(resolve_data_root_path)"
 
 # json_flags JSON: "FLAG VALUE" per line from configure's {"flags":{"FLAG":"1",...}}.
 json_flags() {
-  printf '%s' "$1" | sed -n 's/.*"flags":{\([^}]*\)}.*/\1/p' | tr ',' '\n' \
+  local flags
+  flags="$(jl_line_get "$1" flags)"
+  flags="${flags#"{"}"
+  printf '%s' "${flags%"}"}" | tr ',' '\n' \
     | sed -n 's/^"\([A-Z][A-Z0-9_]*\)":"\([01]\)"$/\1 \2/p'
 }
 

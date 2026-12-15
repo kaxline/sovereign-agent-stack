@@ -8,6 +8,9 @@
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 # shellcheck source=lib/data-root.sh
 source "$(dirname "${BASH_SOURCE[0]}")/data-root.sh"
+# jl_get reads instance files and manifests without python3.
+# shellcheck source=lib/json-lines.sh
+source "$(dirname "${BASH_SOURCE[0]}")/json-lines.sh"
 
 # The user data root as written, and as an absolute path. ASSISTANT_DATA_ROOT
 # from the environment wins over .env, as in compose, addon.sh and vault.sh.

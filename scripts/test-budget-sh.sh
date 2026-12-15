@@ -142,7 +142,6 @@ reset() {
   printf 'COMPOSE_PROFILES=core\nACTUAL_MCP_ENABLED=0\nACTUAL_LOCAL_ENABLED=0\n' > "$ENV_FILE"
 }
 pws=""
-mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 budget_entry() { # groupId name [deleted] [encryptKeyId]
   local key=null
   [[ -n "${4:-}" ]] && key="\"$4\""
@@ -281,7 +280,7 @@ srv='"server":"https://budget.example.com","sync_id":"sync-a"'
 connect_run main "{$srv,\"password\":\"right-SECRET\"}"
 [ "$brc" = 0 ] || fail "password connect ($(cat "$tmp/jout" "$tmp/jerr"))"
 [ "$(cat "$sec/main.session_token")" = tok-1 ] || fail "connect stores the session token"
-[ "$(mode "$sec/main.session_token")" = 600 ] || fail "the token file is mode 600"
+[ "$(mode_of "$sec/main.session_token")" = 600 ] || fail "the token file is mode 600"
 [ ! -e "$sec/main.encryption_password" ] || fail "no encryption file without a password"
 [ "$(jget 1 phase)" = "done" ] && [ "$(jget 1 account)" = main ] || fail "connect done line ($(cat "$tmp/jout"))"
 grep -qx '{"phase":"done","account":"main","mcp":\["budget-main"\]}' "$tmp/jout" || fail "connect lists budget-main ($(cat "$tmp/jout"))"
@@ -296,7 +295,7 @@ connect_run main "{$srv,\"password\":\"right-SECRET\",\"bind\":{\"default\":\"rw
 [ "$brc" = 0 ] || fail "connect with a bind ($(cat "$tmp/jout" "$tmp/jerr"))"
 grep -qx '{"phase":"done","account":"main","mcp":\["budget-main"\]}' "$tmp/jout" || fail "connect with a bind lists budget-main once ($(cat "$tmp/jout"))"
 [ "$(cat "$sec/main.encryption_password")" = enc-SECRET ] || fail "connect stores the encryption password"
-[ "$(mode "$sec/main.encryption_password")" = 600 ] || fail "the encryption file is mode 600"
+[ "$(mode_of "$sec/main.encryption_password")" = 600 ] || fail "the encryption file is mode 600"
 rm -f "$sec"/main.*
 
 connect_run main "{$srv,\"session_token\":\"tok-1\"}"
@@ -377,14 +376,14 @@ CONNECT_FLAGS=--replace connect_run main "$pwin"
 [ "$brc" = 0 ] || fail "connect --replace ($(cat "$tmp/jout" "$tmp/jerr"))"
 grep -qx '{"phase":"done","account":"main","mcp":\["budget-main"\]}' "$tmp/jout" || fail "connect --replace done line ($(cat "$tmp/jout"))"
 [ "$(cat "$sec/main.session_token")" = tok-1 ] || fail "connect --replace overwrites the session token"
-[ "$(mode "$sec/main.session_token")" = 600 ] || fail "the replaced token file is mode 600"
+[ "$(mode_of "$sec/main.session_token")" = 600 ] || fail "the replaced token file is mode 600"
 [ ! -e "$sec/main.encryption_password" ] || fail "connect --replace without an encryption password removes the old one"
 compgen -G "$sec/.write.*" > /dev/null && fail "connect --replace leaves no temp file"
 old_secrets
 CONNECT_FLAGS=--replace connect_run main "{$srv,\"password\":\"right-SECRET\",\"encryption_password\":\"enc-NEW\"}"
 [ "$brc" = 0 ] || fail "connect --replace with an encryption password ($(cat "$tmp/jout" "$tmp/jerr"))"
 [ "$(cat "$sec/main.encryption_password")" = enc-NEW ] || fail "connect --replace overwrites the encryption password"
-[ "$(mode "$sec/main.encryption_password")" = 600 ] || fail "the replaced encryption file is mode 600"
+[ "$(mode_of "$sec/main.encryption_password")" = 600 ] || fail "the replaced encryption file is mode 600"
 rm -f "$sec"/main.*
 
 # A failed check under --replace leaves the old secrets as they were.
@@ -695,7 +694,7 @@ so_run --json
 jlines_ok || fail "init --server-only --json prints JSON lines only ($(cat "$tmp/jout"))"
 [ -s "$STUB/server_pw" ] || fail "--server-only bootstraps the server"
 [ "$(cat "$so_secrets/server_password")" = "$(cat "$STUB/server_pw")" ] || fail "--server-only keeps the generated password in secrets/server_password"
-[ "$(mode "$so_secrets/server_password")" = 600 ] || fail "server_password is mode 600"
+[ "$(mode_of "$so_secrets/server_password")" = 600 ] || fail "server_password is mode 600"
 [ "$(wc -l < "$tmp/jout" | tr -d ' ')" = 1 ] || fail "--server-only prints one line ($(cat "$tmp/jout"))"
 [ "$(jget 1 phase)" = "done" ] && [ "$(jget 1 sync_id)" = sync-new ] && [ "$(jget 1 name)" = Budget ] || fail "--server-only done carries sync_id and name ($(cat "$tmp/jout"))"
 [ "$(jget 1 result.sync_id)" = sync-new ] && [ "$(jget 1 result.name)" = Budget ] || fail "--server-only done carries the budget as result ($(cat "$tmp/jout"))"
@@ -914,10 +913,10 @@ pp_run --json
 [ "$brc" = 0 ] || fail "prepare with host_ports on exits 0 ($brc, $(cat "$tmp/jout" "$tmp/jerr"))"
 for lv in ro rw; do
   [ -f "$pp_share/$lv.token" ] || fail "prepare writes $lv.token"
-  [ "$(mode "$pp_share/$lv.token")" = 600 ] || fail "$lv.token is mode 600 ($(mode "$pp_share/$lv.token"))"
+  [ "$(mode_of "$pp_share/$lv.token")" = 600 ] || fail "$lv.token is mode 600 ($(mode_of "$pp_share/$lv.token"))"
   [ "$(tr -d '\n' < "$pp_share/$lv.token" | wc -c | tr -d ' ')" = 64 ] || fail "$lv.token holds 32 bytes as hex"
 done
-[ "$(mode "$pp_share")" = 700 ] || fail "share/ is mode 700 ($(mode "$pp_share"))"
+[ "$(mode_of "$pp_share")" = 700 ] || fail "share/ is mode 700 ($(mode_of "$pp_share"))"
 [ "$(cat "$pp_share/ro.token")" != "$(cat "$pp_share/rw.token")" ] || fail "the two tokens differ"
 pp_ro="$(grep '^ACTUAL_MCP_RO_PORT=' "$ENV_FILE" | cut -d= -f2)"
 pp_rw="$(grep '^ACTUAL_MCP_RW_PORT=' "$ENV_FILE" | cut -d= -f2)"
@@ -965,12 +964,12 @@ pe_run() {
 rm -rf "$pp_data"
 printf 'ACTUAL_HOST_PORTS_ENABLED=0\n' > "$ENV_FILE"
 pe_run
-[ "$brc" = 0 ] && [ -d "$pp_share" ] && [ "$(mode "$pp_share")" = 700 ] || fail "ensure creates share/ at 0700 ($brc, $(cat "$tmp/jerr"))"
+[ "$brc" = 0 ] && [ -d "$pp_share" ] && [ "$(mode_of "$pp_share")" = 700 ] || fail "ensure creates share/ at 0700 ($brc, $(cat "$tmp/jerr"))"
 [ ! -e "$pp_share/ro.token" ] && [ ! -e "$pp_share/rw.token" ] || fail "ensure with the gate off writes no tokens"
 printf 'ACTUAL_HOST_PORTS_ENABLED=1\n' > "$ENV_FILE"
 pe_run
 [ "$brc" = 0 ] && [ -s "$pp_share/ro.token" ] && [ -s "$pp_share/rw.token" ] || fail "ensure with the gate on writes both tokens ($brc, $(cat "$tmp/jerr"))"
-[ "$(mode "$pp_share/ro.token")" = 600 ] || fail "ensure writes tokens at 0600"
+[ "$(mode_of "$pp_share/ro.token")" = 600 ] || fail "ensure writes tokens at 0600"
 ! grep -q 'ACTUAL_MCP_R._PORT' "$ENV_FILE" || fail "ensure picks no ports"
 pe_before="$(cat "$pp_share/ro.token" "$pp_share/rw.token")"
 pe_run

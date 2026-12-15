@@ -293,7 +293,7 @@ chmod 640 "$f"
 TMPDIR="${tmp}/elsewhere-does-not-exist" upsert_env "$f" B 3 \
   || fail "upsert_env must not need TMPDIR"
 [ "$(cat "$f")" = "$(printf 'A=1\nB=3')" ] || fail "upsert_env replace: $(cat "$f")"
-mode="$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")"
+mode="$(mode_of "$f")"
 [ "$mode" = 640 ] || fail "upsert_env kept mode 640, got $mode"
 inode_of() { stat -c %i "$1" 2>/dev/null || stat -f %i "$1"; }
 ino_before="$(inode_of "$f")"

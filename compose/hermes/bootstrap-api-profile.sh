@@ -240,6 +240,16 @@ config_path_for() {
   fi
 }
 
+# profile_config COMMAND ARG...: edit a config.yaml with profile_config.py
+# (its docstring lists the commands) and log what it prints. Returns its exit
+# status.
+profile_config() {
+  _pc_status=0
+  _pc_out="$(python3 "$PROFILE_CONFIG_PY" "$@")" || _pc_status=$?
+  if [ -n "$_pc_out" ]; then log "$_pc_out"; fi
+  return "$_pc_status"
+}
+
 # Write a real YAML list at a dotted key path in a config.yaml.
 #
 # `hermes config set` takes a single scalar and stores it verbatim, which makes
@@ -266,8 +276,7 @@ set_yaml_list() {
     _syl_policy=exact
     shift
   fi
-  _out="$(python3 "$PROFILE_CONFIG_PY" list --policy "$_syl_policy" "$@")"
-  if [ -n "$_out" ]; then log "$_out"; fi
+  profile_config list --policy "$_syl_policy" "$@"
 }
 
 # Ensure each desired item appears in a YAML list, preserving any extra user
@@ -275,8 +284,7 @@ set_yaml_list() {
 # left alone with a warning — needed when we add new disabled toolsets over
 # time (e.g. todo -> todo+web) without wiping hand-edited extras.
 ensure_yaml_list_items() {
-  _out="$(python3 "$PROFILE_CONFIG_PY" list --policy merge "$@")"
-  if [ -n "$_out" ]; then log "$_out"; fi
+  profile_config list --policy merge "$@"
 }
 
 # True when a URL points at a model server on this machine or LAN. Mirrors
@@ -403,54 +411,19 @@ python3() {
 
 # True when a profile's config.yaml has a non-null value at a dotted key.
 config_has_value() {
-  python3 - "$(config_path_for "$1")" "$2" <<'PY'
-import sys
-
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-try:
-    node = load(sys.argv[1])
-except FileNotFoundError:
-    raise SystemExit(1)
-for part in sys.argv[2].split("."):
-    node = node.get(part) if isinstance(node, dict) else None
-raise SystemExit(0 if node is not None else 1)
-PY
+  python3 "$PROFILE_CONFIG_PY" has "$(config_path_for "$1")" "$2"
 }
 
 # bot_desktop.placement=auto can start the browser on the SSH backend, which
 # has no Node or browser. gateway keeps it in this container. Written as YAML
 # because some Hermes versions reject the key in `hermes config set`.
 set_bot_desktop_placement() {
-  _sbdp_profile="$1"
-  _sbdp_value="$2"
-  _sbdp_cfg="$(config_path_for "$_sbdp_profile")"
+  _sbdp_cfg="$(config_path_for "$1")"
   if [ ! -f "$_sbdp_cfg" ]; then
     log "No config at ${_sbdp_cfg}; bot_desktop.placement was not written"
     return 0
   fi
-  python3 - "$_sbdp_cfg" "$_sbdp_value" <<'PY'
-import sys
-from pathlib import Path
-
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-path = Path(sys.argv[1])
-value = sys.argv[2]
-data = load(path)
-bot = data.get("bot_desktop")
-if not isinstance(bot, dict):
-    bot = {}
-if bot.get("placement") == value:
-    print(f"bot_desktop.placement already {value}")
-else:
-    bot["placement"] = value
-    data["bot_desktop"] = bot
-    save(path, data)
-    print(f"set bot_desktop.placement={value}")
-PY
+  profile_config set-scalar "$_sbdp_cfg" bot_desktop.placement "$2"
 }
 
 # Point shell and file tools at hermes-worker. The private key mount is
@@ -466,25 +439,7 @@ configure_terminal_ssh() {
   hermes_config_set "$_cts_profile" terminal.ssh_key /var/lib/hermes-worker-key/id_ed25519
   hermes_config_set "$_cts_profile" terminal.cwd /opt/projects
   set_bot_desktop_placement "$_cts_profile" gateway
-  _cts_cfg="$(config_path_for "$_cts_profile")"
-  if [ -f "$_cts_cfg" ]; then
-    python3 - "$_cts_cfg" <<'PY'
-import sys
-from pathlib import Path
-
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-path = Path(sys.argv[1])
-data = load(path)
-terminal = data.get("terminal")
-if isinstance(terminal, dict) and "env_passthrough" in terminal:
-    terminal.pop("env_passthrough", None)
-    data["terminal"] = terminal
-    save(path, data)
-    print("unset terminal.env_passthrough")
-PY
-  fi
+  profile_config unset "$(config_path_for "$_cts_profile")" terminal.env_passthrough
 }
 
 # Escape hatch. Drop leftover ssh keys so a previous ssh profile cannot
@@ -494,31 +449,8 @@ configure_terminal_local() {
   log "Terminal backend local for profile '${_ctl_profile:-default}'"
   hermes_config_set "$_ctl_profile" terminal.backend local
   set_bot_desktop_placement "$_ctl_profile" auto
-  _ctl_cfg="$(config_path_for "$_ctl_profile")"
-  if [ -f "$_ctl_cfg" ]; then
-    python3 - "$_ctl_cfg" <<'PY'
-import sys
-from pathlib import Path
-
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-path = Path(sys.argv[1])
-data = load(path)
-terminal = data.get("terminal")
-if not isinstance(terminal, dict):
-    raise SystemExit(0)
-removed = []
-for key in ("ssh_host", "ssh_user", "ssh_port", "ssh_key", "env_passthrough"):
-    if key in terminal:
-        terminal.pop(key, None)
-        removed.append(key)
-if removed:
-    data["terminal"] = terminal
-    save(path, data)
-    print("unset " + ", ".join("terminal." + key for key in removed))
-PY
-  fi
+  profile_config unset "$(config_path_for "$_ctl_profile")" terminal.ssh_host terminal.ssh_user \
+    terminal.ssh_port terminal.ssh_key terminal.env_passthrough
 }
 
 # Run FN once per profile: only $PROFILE when the bootstrap isn't shared,
@@ -853,37 +785,7 @@ register_web_mcp_servers() {
 #
 # Usage: drop_mcp_entries_for_url <profile> <keep-key> <url>
 drop_mcp_entries_for_url() {
-  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" <<'PY'
-import sys
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-cfg_path, keep_key, url = sys.argv[1:4]
-
-try:
-    config = load(cfg_path)
-except FileNotFoundError:
-    raise SystemExit(0)
-
-servers = config.get("mcp_servers")
-if not isinstance(servers, dict):
-    raise SystemExit(0)
-
-target = url.rstrip("/")
-removed = [
-    key for key, entry in servers.items()
-    if key != keep_key
-    and isinstance(entry, dict)
-    and str(entry.get("url", "")).rstrip("/") == target
-]
-for key in removed:
-    del servers[key]
-if removed:
-    save(cfg_path, config)
-    print(f"Removed MCP server(s) {', '.join(sorted(removed))} pointing at {url}")
-PY
-)"
-  if [ -n "$_out" ]; then log "$_out"; fi
+  profile_config mcp-drop-url --keep "$2" "$(config_path_for "$1")" "$3"
 }
 
 # Built-in add-ons with an mcp block, from addons/*/addon.json
@@ -968,33 +870,11 @@ register_addon_mcp_servers() {
 #
 # Usage: write_mcp_search_keywords <profile> <key> <keywords-json>
 write_mcp_search_keywords() {
-  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" <<'PY'
-import json
-import sys
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-cfg_path, key, raw = sys.argv[1:4]
-try:
-    config = load(cfg_path)
-except FileNotFoundError:
-    raise SystemExit(0)
-entry = (config.get("mcp_servers") or {}).get(key)
-if not isinstance(entry, dict):
-    raise SystemExit(0)
-keywords = json.loads(raw) if raw else None
-if entry.get("search_keywords") == keywords or (keywords is None and "search_keywords" not in entry):
-    raise SystemExit(0)
-if keywords is None:
-    entry.pop("search_keywords")
-    print(f"Removed mcp_servers.{key}.search_keywords")
-else:
-    entry["search_keywords"] = keywords
-    print(f"Wrote mcp_servers.{key}.search_keywords")
-save(cfg_path, config)
-PY
-)"
-  if [ -n "$_out" ]; then log "$_out"; fi
+  if [ -n "$3" ]; then
+    profile_config set-scalar --json --existing "$(config_path_for "$1")" "mcp_servers.$2.search_keywords" "$3"
+  else
+    profile_config unset "$(config_path_for "$1")" "mcp_servers.$2.search_keywords"
+  fi
 }
 
 # Built-in add-ons with a vaultBackend block (addon_manifest.py vault-plan): a
@@ -1167,52 +1047,19 @@ addon_instance_pin_args() {
 }
 
 # Write mcp_servers.<key> with a header that references the profile's env key,
-# "<scheme> ${<env-key>}". hermes config set cannot write a header map.
-# connect_timeout is not written, as in register_mcp_server.
+# "<scheme> ${<env-key>}", keeping the entry's other headers. hermes config
+# set cannot write a header map. Both header writers run profile_config.py
+# mcp-entry, which removes connect_timeout, as in register_mcp_server.
 #
 # Usage: write_bearer_mcp_entry <profile> <key> <url> <env-key> <timeout> [header] [scheme]
 write_bearer_mcp_entry() {
-  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" "$4" "$5" \
-    "${6:-Authorization}" "${7:-Bearer}" <<'PY'
-import sys
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-cfg_path, key, url, env_key, timeout, header, scheme = sys.argv[1:8]
-try:
-    config = load(cfg_path)
-except FileNotFoundError:
-    print(f"ERROR: {cfg_path} not found")
-    raise SystemExit(1)
-
-servers = config.get("mcp_servers")
-if not isinstance(servers, dict):
-    servers = {}
-    config["mcp_servers"] = servers
-entry = servers.get(key)
-if not isinstance(entry, dict):
-    entry = {}
-entry["url"] = url
-entry["timeout"] = int(timeout) if str(timeout).isdigit() else timeout
-entry.pop("connect_timeout", None)
-headers = entry.get("headers")
-if not isinstance(headers, dict):
-    headers = {}
-headers[header] = scheme + " ${" + env_key + "}"
-entry["headers"] = headers
-servers[key] = entry
-save(cfg_path, config)
-print(f"Wrote mcp_servers.{key}")
-PY
-)"
-  if [ -n "$_out" ]; then log "$_out"; fi
+  profile_config mcp-entry --header "${6:-Authorization}=${7:-Bearer} \${$4}" \
+    "$(config_path_for "$1")" "$2" "$3" "$5"
 }
 
 # Write mcp_servers.<key> with the headers an mcp.instances.headers block
 # filled in (a JSON object; a secret is already a ${<env-key>} reference),
-# replacing any headers the entry had, and the tool allowlist. hermes config
-# set cannot write a header map. connect_timeout is not written, as in
-# register_mcp_server.
+# replacing any headers the entry had, and the tool allowlist.
 #
 # Usage: write_headers_mcp_entry <profile> <key> <url> <timeout> <headers-json> [tool...]
 write_headers_mcp_entry() {
@@ -1222,44 +1069,8 @@ write_headers_mcp_entry() {
   _whm_timeout="$4"
   _whm_headers="$5"
   shift 5
-  _out="$(python3 - "$_whm_cfg" "$_whm_key" "$_whm_url" "$_whm_timeout" \
-    "$_whm_headers" "$@" <<'PY'
-import json
-import sys
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-cfg_path, key, url, timeout, headers = sys.argv[1:6]
-tools = sys.argv[6:]
-try:
-    config = load(cfg_path)
-except FileNotFoundError:
-    print(f"ERROR: {cfg_path} not found")
-    raise SystemExit(1)
-
-servers = config.get("mcp_servers")
-if not isinstance(servers, dict):
-    servers = {}
-    config["mcp_servers"] = servers
-entry = servers.get(key)
-if not isinstance(entry, dict):
-    entry = {}
-entry["url"] = url
-entry["timeout"] = int(timeout) if str(timeout).isdigit() else timeout
-entry.pop("connect_timeout", None)
-entry["headers"] = json.loads(headers)
-if tools:
-    tools_block = entry.get("tools")
-    if not isinstance(tools_block, dict):
-        tools_block = {}
-    tools_block["include"] = tools
-    entry["tools"] = tools_block
-servers[key] = entry
-save(cfg_path, config)
-print(f"Wrote mcp_servers.{key} ({len(tools)} tools)" if tools else f"Wrote mcp_servers.{key}")
-PY
-)"
-  if [ -n "$_out" ]; then log "$_out"; fi
+  profile_config mcp-entry --headers "$_whm_headers" "$_whm_cfg" "$_whm_key" "$_whm_url" \
+    "$_whm_timeout" "$@"
 }
 
 # Set or clear mcp_servers.<key>.trust, the key Hermes reads (full or
@@ -1270,36 +1081,11 @@ PY
 #
 # Usage: set_mcp_trust <profile> <key> <untrusted|"">
 set_mcp_trust() {
-  _out="$(python3 - "$(config_path_for "$1")" "$2" "$3" <<'PY'
-import sys
-sys.path.insert(0, "/bootstrap")
-from profile_config import load, save
-
-cfg_path, key, trust = sys.argv[1:4]
-try:
-    config = load(cfg_path)
-except FileNotFoundError:
-    print(f"ERROR: {cfg_path} not found")
-    raise SystemExit(1)
-
-servers = config.get("mcp_servers")
-entry = servers.get(key) if isinstance(servers, dict) else None
-if not isinstance(entry, dict):
-    raise SystemExit(0)
-if trust == "untrusted":
-    if entry.get("trust") == "untrusted":
-        raise SystemExit(0)
-    entry["trust"] = "untrusted"
-    print(f"Set mcp_servers.{key}.trust to untrusted")
-else:
-    if "trust" not in entry:
-        raise SystemExit(0)
-    del entry["trust"]
-    print(f"Removed mcp_servers.{key}.trust")
-save(cfg_path, config)
-PY
-)"
-  if [ -n "$_out" ]; then log "$_out"; fi
+  if [ "$3" = untrusted ]; then
+    profile_config set-scalar --existing "$(config_path_for "$1")" "mcp_servers.$2.trust" untrusted
+  else
+    profile_config unset "$(config_path_for "$1")" "mcp_servers.$2.trust"
+  fi
 }
 
 # Drop entries whose name starts with an add-on's instance prefix (crm-) and
@@ -1421,6 +1207,22 @@ PY
   done
 }
 
+# Copy an instance's key from its key file into the profile's .env as
+# <env-key>. Returns 1, with a warning naming the instance, when the file is
+# missing or empty. The key never reaches a log line or config.yaml.
+#
+# Usage: install_instance_key <env-file> <env-key> <key-file> <title> <name>
+install_instance_key() {
+  _iik_key="$(cat "$3" 2>/dev/null)" || _iik_key=""
+  if [ -z "$_iik_key" ]; then
+    log "WARNING: Skipping $4 instance '$5' - cannot read its key file"
+    return 1
+  fi
+  mkdir -p "$(dirname "$1")"
+  upsert_env "$1" "$2" "$_iik_key"
+  _iik_key=""
+}
+
 # After the last instance line of an add-on: warn when its flag is on and no
 # instance registered, unless there were instances and every one was skipped
 # for an expected reason: a gate (the local Twenty instance is off), a profile
@@ -1504,19 +1306,12 @@ register_addon_instance_servers() {
       esac
       continue
     fi
+    if [ -n "$_rai_keyfile" ]; then
+      install_instance_key "$_rai_env" "$_rai_keyenv" "$_rai_keyfile" "$_rai_t" "$_rai_name" || continue
+    fi
     if [ -n "$_rai_headers" ]; then
       # mcp.instances.headers (CalDAV): the account rides in the headers, and
       # its secret, if any, in the profile's .env.
-      if [ -n "$_rai_keyfile" ]; then
-        _rai_key="$(cat "$_rai_keyfile" 2>/dev/null)" || _rai_key=""
-        if [ -z "$_rai_key" ]; then
-          log "WARNING: Skipping ${_rai_t} instance '${_rai_name}' - cannot read its key file"
-          continue
-        fi
-        mkdir -p "$(dirname "$_rai_env")"
-        upsert_env "$_rai_env" "$_rai_keyenv" "$_rai_key"
-        _rai_key=""
-      fi
       log "Registering ${_rai_t} MCP server '${_rai_name}' for profile '${_rai_profile:-default}' at ${_rai_url}"
       # shellcheck disable=SC2086
       write_headers_mcp_entry "$_rai_profile" "$_rai_name" "$_rai_url" "$_rai_timeout" \
@@ -1526,14 +1321,6 @@ register_addon_instance_servers() {
       register_mcp_server "$_rai_profile" "$_rai_name" "$_rai_t" \
         "$_rai_url" "$_rai_timeout" $_rai_tools
     else
-      _rai_key="$(cat "$_rai_keyfile" 2>/dev/null)" || _rai_key=""
-      if [ -z "$_rai_key" ]; then
-        log "WARNING: Skipping ${_rai_t} instance '${_rai_name}' - cannot read its key file"
-        continue
-      fi
-      mkdir -p "$(dirname "$_rai_env")"
-      upsert_env "$_rai_env" "$_rai_keyenv" "$_rai_key"
-      _rai_key=""
       log "Registering ${_rai_t} MCP server '${_rai_name}' for profile '${_rai_profile:-default}' at ${_rai_url}"
       write_bearer_mcp_entry "$_rai_profile" "$_rai_name" "$_rai_url" "$_rai_keyenv" \
         "$_rai_timeout" "$_rai_header" "$_rai_scheme"

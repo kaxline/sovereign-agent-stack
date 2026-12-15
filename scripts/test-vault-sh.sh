@@ -139,7 +139,6 @@ dfield() { tail -1 "$out" | python3 -c "import json,sys; v=json.load(sys.stdin).
 # Runs with stdin from a string (the masked prompts read it).
 run_in() { local input="$1"; shift; printf '%s' "$input" | "$vault" "$@" > "$out" 2>&1; }
 reset_stub() { rm -f "$STUB"/* 2>/dev/null || true; }
-mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 logged() { grep -qF -- "$1" "$STUB/log" 2>/dev/null; }
 said() { grep -qF -- "$1" "$out"; }
 PW="syn-master-$$-Zq9"

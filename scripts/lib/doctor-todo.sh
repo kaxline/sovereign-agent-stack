@@ -4,11 +4,6 @@
 # Nothing here prints a token or a password.
 # shellcheck shell=bash
 
-# A string field from an instance file, without a JSON parser.
-todo_json_get() {
-  sed -n "s/.*\"${2}\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -1 || true
-}
-
 # todo_flag_checks: VIKUNJA_LOCAL_ENABLED against the todo profile and
 # VIKUNJA_MCP_ENABLED against todo-mcp, as sync-profiles.sh keeps them.
 todo_flag_checks() {
@@ -32,7 +27,7 @@ todo_account_checks() {
   if [[ ! -f "$f" ]] && ! env_true VIKUNJA_LOCAL_ENABLED; then
     :
   elif [[ -f "$f" ]]; then
-    account="$(todo_json_get "$f" account)"
+    account="$(jl_get "$f" account)"
     for name in token_ro token_rw account_password; do
       [[ -s "${store}/secrets/main.${name}" ]] || missing="${missing:+$missing, }main.${name}"
     done
@@ -80,7 +75,7 @@ todo_profile_checks() {
   local pair label cfg envfile name keyenv block slug f main_on=0
   local store="${DATA_ROOT}/addons/vikunja"
   if [[ -f "${store}/instances/main.json" ]] && env_true VIKUNJA_MCP_ENABLED; then
-    if grep -Eq '"local": *true' "${store}/instances/main.json" && ! env_true VIKUNJA_LOCAL_ENABLED; then
+    if [[ "$(jl_get --json "${store}/instances/main.json" local)" == true ]] && ! env_true VIKUNJA_LOCAL_ENABLED; then
       main_on=0
     else
       main_on=1

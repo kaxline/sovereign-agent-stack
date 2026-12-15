@@ -10,8 +10,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-fail=0
-bad() { printf 'FAIL: %s\n' "$1" >&2; fail=1; }
+# shellcheck source=lib/testkit.sh
+. "${REPO}/scripts/lib/testkit.sh"
 
 # run_lib CODE ARGS...: CODE in a bash that has sourced data-root.sh.
 run_lib() {
@@ -36,7 +36,7 @@ while IFS= read -r rel; do
 done <<< "$templates"
 grep -qF "mkdir -p ${root}/voice/my-voice/samples" "$root/voice/README.md" \
   || bad "voice/README.md does not name the data root literally"
-n="$(printf '%s\n' "$out" | grep -c '^Wrote ' || true)"
+n="$(printf '%s\n' "$out" | grep -c '^==> Wrote ' || true)"
 [[ "$n" == "$(printf '%s\n' "$templates" | wc -l | tr -d ' ')" ]] || bad "expected one Wrote line per template, got: $out"
 
 # --- a second run changes nothing and says nothing ---
@@ -47,7 +47,7 @@ out="$(run_lib 'seed_data_root "$1"' "$root" 2>&1)" || bad "second seed_data_roo
 [[ "$(cat "$root/memory/people.md")" == mine ]] || bad "an existing people.md was replaced"
 [[ "$(cat "$root/voice/README.md")" == mine ]] || bad "an existing voice/README.md was replaced"
 [[ -f "$root/memory/INDEX.md" ]] || bad "a removed INDEX.md was not seeded again"
-[[ "$out" == "Wrote $root/memory/INDEX.md" ]] || bad "second run printed more than the one new file: $out"
+[[ "$out" == "==> Wrote $root/memory/INDEX.md" ]] || bad "second run printed more than the one new file: $out"
 
 # --- seed_file fills each NAME and uses the caller's log ---
 out="$(run_lib 'log() { printf "[t] %s\n" "$1"; }; seed_file "$SEED_DIR/getting-started.md" "$1" "WORKSPACE=$2"' \
@@ -68,5 +68,4 @@ for f in setup.sh data-dir.sh corpus.sh; do
   fi
 done
 
-[[ "$fail" == 0 ]] || exit 1
-echo "seed-data-root: ok"
+finish "seed-data-root: ok"

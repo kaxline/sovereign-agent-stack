@@ -41,7 +41,7 @@ disconnect_hook() {
   hook_parse "$script" disconnect "$note" "$@"
   # Read straight from the file (addon_store writes json.dumps(indent=2)), so
   # an unreadable store can't fail the hook.
-  if grep -Eq '"local": *true' "${STORE}/instances/${HOOK_SLUG}.json" 2>/dev/null; then
+  if [[ "$(jl_get --json "${STORE}/instances/${HOOK_SLUG}.json" local)" == true ]]; then
     jl_done "\"account\":$(jl_value "$HOOK_SLUG"),\"message\":$(jl_str "$message")"
   else
     jl_done "\"account\":$(jl_value "$HOOK_SLUG")"

@@ -117,10 +117,9 @@ stored() {
   [[ -f "${STORE}/instances/${1}.json" ]]
 }
 
-# The stored workspaces, one line each from twenty_admin.py list: slug, local
-# (1/0), access, url, workspace_url, workspace_id, has key_ro, has key_rw,
-# tab-separated, "-" for empty. Loaded once per run, in the main shell, so
-# command substitutions reuse it. No instance files: no container.
+# The stored workspaces, one JSON object per line from twenty_admin.py list,
+# read with row_get. Loaded once per run, in the main shell, so command
+# substitutions reuse it. No instance files: no container.
 ROWS=""
 ROWS_LOADED=""
 load_rows() {
@@ -136,25 +135,35 @@ load_rows() {
   ROWS_LOADED=1
 }
 
-# row_get SLUG N: field N (1-based) of SLUG's row, empty for "-" or no row.
-row_get() {
-  local v
-  v="$(printf '%s\n' "$ROWS" | awk -F'\t' -v s="$1" -v n="$2" '$1 == s { print $n; exit }')"
-  [[ "$v" == - ]] && v=""
-  printf '%s' "$v"
+# row_of SLUG: SLUG's row, or nothing.
+row_of() {
+  local line
+  while IFS= read -r line; do
+    [[ -n "$line" && "$(jl_line_get "$line" slug)" == "$1" ]] || continue
+    printf '%s' "$line"
+    return 0
+  done <<< "$ROWS"
 }
 
-has_row() {
-  printf '%s\n' "$ROWS" | awk -F'\t' -v s="$1" '$1 == s { f = 1 } END { exit !f }'
-}
+# row_get SLUG KEY: KEY of SLUG's row (twenty_admin.py's cmd_list names the
+# keys), empty for no row.
+row_get() { jl_line_get "$(row_of "$1")" "$2"; }
 
-# Slugs of workspaces on the local instance.
+has_row() { [[ -n "$(row_of "$1")" ]]; }
+
+# Slugs of workspaces on the local instance, one per line. Printed in one
+# write, so a reader that stops early (head -1) can't fail it with SIGPIPE.
 local_slugs() {
-  printf '%s\n' "$ROWS" | awk -F'\t' '$2 == "1" { print $1 }'
+  local line out=""
+  while IFS= read -r line; do
+    [[ -n "$line" && "$(jl_line_get "$line" local)" == true ]] || continue
+    out="${out}$(jl_line_get "$line" slug)"$'\n'
+  done <<< "$ROWS"
+  printf '%s' "$out"
 }
 
 is_local_slug() {
-  [[ "$(row_get "$1" 2)" == 1 ]]
+  [[ "$(row_get "$1" local)" == true ]]
 }
 
 data_dir() {
@@ -580,10 +589,10 @@ cmd_access() {
   [[ -n "$access" ]] || jl_die "usage: crm.sh access --slug S read|write" bad_input
   stored "$slug" || jl_die "no workspace '${slug}' in ${STORE}" not_found
   load_rows
-  if [[ "$access" == read && "$(row_get "$slug" 7)" != 1 ]]; then
+  if [[ "$access" == read && "$(row_get "$slug" key_ro)" != true ]]; then
     jl_die "${slug} has no TWENTY_KEY_RO; read access needs one" missing_key
   fi
-  if [[ "$access" == write && "$(row_get "$slug" 8)" != 1 ]]; then
+  if [[ "$access" == write && "$(row_get "$slug" key_rw)" != true ]]; then
     jl_die "${slug} has no TWENTY_KEY_RW; write access needs one" missing_key
   fi
   configure_reload twenty "$slug" "{\"access\":\"${access}\"}" jl_die \
@@ -678,7 +687,7 @@ cmd_open() {
   [[ -n "$slug" ]] || slug="$(default_slug)"
   local url
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init or make crm-add" not_found
-  url="$(row_get "$slug" 5)"
+  url="$(row_get "$slug" url)"
   [[ -n "$url" ]] || url="http://localhost:$(env_get TWENTY_PORT 3000)/"
   if is_local_slug "$slug"; then
     local link
@@ -711,7 +720,7 @@ update_workspace_urls() {
   for slug in $(local_slugs); do
     url="http://localhost:${port}/"
     if [[ "$multi" == 1 ]]; then
-      id="$(row_get "$slug" 6)"
+      id="$(row_get "$slug" workspace_id)"
       [[ -n "$id" ]] || continue
       sub="$(printf "SELECT subdomain FROM core.workspace WHERE id = :'id';\n" | twenty_psql -v id="$id" || true)"
       [[ -n "$sub" ]] || continue

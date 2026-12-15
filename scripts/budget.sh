@@ -179,7 +179,6 @@ http() {
 }
 
 json_ok() { [[ "$1" == *'"status":"ok"'* ]]; }
-json_field() { printf '%s' "$1" | sed -n "s/.*\"$2\":\"\\([^\"]*\\)\".*/\\1/p"; }
 
 
 # "<sync id>\t<name>\t<1|0>" per budget (1: it has an encryption key) in a /sync/list-user-files answer, leaving
@@ -299,9 +298,9 @@ sign_in() {
   [[ -n "$pw" ]] || jl_fail login_refused "" "no password or session token given"
   api_body="$(printf '{"loginMethod":"password","password":"%s"}' "$(jl_escape_exact "$pw")")"
   api_call POST /account/login
-  token="$(json_field "$api_resp" token)"
+  token="$(jl_line_get "$(jl_line_get "$api_resp" data)" token)"
   [[ -n "$token" ]] && return 0
-  reason="$(json_field "$api_resp" reason)"
+  reason="$(jl_line_get "$api_resp" reason)"
   case "$reason" in
     invalid-password) jl_fail login_refused "" "the server refused the password" ;;
     token-not-found | token-expired) jl_fail token_expired "" "the session token has expired" ;;
@@ -322,9 +321,9 @@ cmd_budgets() {
   server_base "$in_server"
   sign_in
   api_call GET /sync/list-user-files
-  json_ok "$api_resp" || case "$(json_field "$api_resp" reason)" in
+  json_ok "$api_resp" || case "$(jl_line_get "$api_resp" reason)" in
     token-not-found | token-expired | unauthorized) jl_fail token_expired "" "the session token has expired" ;;
-    *) jl_fail server_unreachable "" "couldn't list the budgets: $(json_field "$api_resp" reason)" ;;
+    *) jl_fail server_unreachable "" "couldn't list the budgets: $(jl_line_get "$api_resp" reason)" ;;
   esac
   local rows id name enc list="" sep=""
   rows="$(printf '%s' "$api_resp" | parse_user_files)"
@@ -497,7 +496,7 @@ probe_server() {
 # bootstrap_server PASSWORD: sets the server password of a new server.
 bootstrap_server() {
   resp="$(printf '{"password":"%s"}' "$1" | http POST /account/bootstrap)" || resp=""
-  json_ok "$resp" || jl_fail server_unreachable "" "bootstrap failed: $(json_field "$resp" reason)"
+  json_ok "$resp" || jl_fail server_unreachable "" "bootstrap failed: $(jl_line_get "$resp" reason)"
   jl_log "Set a generated server password on actual-server"
 }
 
@@ -568,7 +567,7 @@ init_server_only() {
   sign_in
 
   api_call GET /sync/list-user-files
-  json_ok "$api_resp" || jl_fail server_unreachable "" "couldn't list the server's budgets: $(json_field "$api_resp" reason)"
+  json_ok "$api_resp" || jl_fail server_unreachable "" "couldn't list the server's budgets: $(jl_line_get "$api_resp" reason)"
   files="$(printf '%s' "$api_resp" | parse_user_files)"
   n="$(printf '%s' "$files" | grep -c . || true)"
   if [[ "$n" -eq 0 ]]; then

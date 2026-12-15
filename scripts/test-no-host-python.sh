@@ -18,8 +18,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-fail=0
-bad() { printf 'FAIL %s\n' "$*" >&2; fail=1; }
+# shellcheck source=lib/testkit.sh
+. "${ROOT}/scripts/lib/testkit.sh"
 
 FIRST_RUN="scripts/setup.sh scripts/sync-profiles.sh scripts/sync-signal-profile.sh
 scripts/sync-buzz-profile.sh scripts/sync-terminal-backend.sh scripts/check-n8n-keys.sh
@@ -38,7 +38,8 @@ for f in $FIRST_RUN; do
     bad "${f} calls require_python3"
   fi
 done
-[[ "$fail" -eq 0 ]] && echo "ok: first-run scripts run no host python3 or node"
+# shellcheck disable=SC2154  # tk_failed is testkit.sh's count of bad calls
+[[ "$tk_failed" -eq 0 ]] && ok "first-run scripts run no host python3 or node"
 
 # sync-profiles.sh reads add-on manifests with awk. A scratch copy of the
 # script gets a manifest with a builtin block and one gate; --table must list both.
@@ -74,7 +75,7 @@ fi
 # --- Live check ---
 # hermes_image_gate exits 0 when the live check is left out, so the host
 # part's result has to be settled first.
-[[ "$fail" -eq 0 ]] || exit 1
+finish
 # shellcheck source=lib/python.sh
 source "${ROOT}/scripts/lib/python.sh"
 # shellcheck source=lib/hermes-image.sh
@@ -124,5 +125,4 @@ else
   bad "sync-terminal-backend.sh without host python3: $(tail -3 "$tmp/sync.log")"
 fi
 
-[[ "$fail" -eq 0 ]] && echo "OK no host python3, node or make on the first run"
-exit "$fail"
+finish "OK no host python3, node or make on the first run"

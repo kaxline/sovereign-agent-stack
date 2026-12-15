@@ -3,11 +3,11 @@
 # scripts/test-actual-doctor.sh sources doctor-kit.sh and runs it against stubs.
 # shellcheck shell=bash
 
-# The write tools named in the add-on manifest, one per line. sed, not jq or
-# python3: the host may have neither.
+# The write tools named in the add-on manifest (mcp.writeTools), one per
+# line. jl_get, not jq or python3: the host may have neither.
 actual_write_tools() {
-  sed -n '/"writeTools"[[:space:]]*:/,/\]/p' "${ROOT}/addons/actual/addon.json" \
-    | grep -o '"[A-Za-z0-9_-]*"' | tr -d '"' | grep -vx writeTools || true
+  jl_line_get "$(jl_get "${ROOT}/addons/actual/addon.json" mcp)" writeTools \
+    | grep -o '"[A-Za-z0-9_-]*"' | tr -d '"' || true
 }
 
 # An MCP tools/list from inside the hermes container (it shares the budget
@@ -42,7 +42,7 @@ actual_has_rows() {
   validate_data_root_path "$DATA_ROOT" 2>/dev/null || return 1
   for f in "${DATA_ROOT}/addons/actual/instances/"*.json; do
     [[ -e "$f" ]] || continue
-    grep -q '"endpoint"' "$f" 2>/dev/null || return 0
+    [[ -n "$(jl_get --json "$f" endpoint)" ]] || return 0
   done
   return 1
 }
@@ -83,17 +83,21 @@ actual_services() {
 actual_budget_rows() {
   local lines line slug state access good=""
   lines="$("${ROOT}/scripts/budget.sh" status --json 2>/dev/null || true)"
-  # One object per line: the rows' "},{" separators become line breaks.
-  lines="$(printf '%s\n' "$lines" | sed -n 's/^{"phase":"done","instances":\[\(.*\)\]}$/\1/p' | sed 's/},{/}\
+  # The done line's rows, one object per line: their "},{" separators
+  # become line breaks.
+  lines="$(printf '%s\n' "$lines" | grep '^{"phase":"done",' | tail -1 || true)"
+  lines="$(jl_line_get "$lines" instances)"
+  lines="${lines#"["}"
+  lines="$(printf '%s\n' "${lines%"]"}" | sed 's/},{/}\
 {/g')"
   while IFS= read -r line; do
     case "$line" in
       '{"slug"'*) ;;
       *) continue ;;
     esac
-    slug="$(printf '%s' "$line" | sed -n 's/.*"slug":"\([^"]*\)".*/\1/p')"
-    state="$(printf '%s' "$line" | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')"
-    access="$(printf '%s' "$line" | sed -n 's/.*"access":"\([^"]*\)".*/\1/p')"
+    slug="$(jl_line_get "$line" slug)"
+    state="$(jl_line_get "$line" state)"
+    access="$(jl_line_get "$line" access)"
     case "$state" in
       ok)
         ok "budget-${slug}: ok"
