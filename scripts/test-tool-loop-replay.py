@@ -25,16 +25,13 @@ import sys
 # Without the notes overlay, _queue_loop_note does not exist: replay must refuse
 # and leave every file as it was, not insert a call that raises NameError.
 before = open("/opt/hermes/run_agent.py", encoding="utf-8").read()
-out = subprocess.run([sys.executable, "/bootstrap/patch-tool-loop-replay.py"], capture_output=True, text=True)
-assert out.returncode != 0 and "not patched" in (out.stdout + out.stderr), out.stdout + out.stderr
-assert "tool-loop notes outside the untrusted wrapper" in out.stdout + out.stderr, out.stdout + out.stderr
+refused = run_patch("patch-tool-loop-replay.py", ok=False)
+assert "not patched" in refused, refused
+assert "tool-loop notes outside the untrusted wrapper" in refused, refused
 assert open("/opt/hermes/run_agent.py", encoding="utf-8").read() == before, "replay wrote run_agent.py without notes"
 
-for script in ("/bootstrap/patch-tool-loop-notes.py", "/bootstrap/patch-tool-loop-replay.py"):
-    out = subprocess.run([sys.executable, script], capture_output=True, text=True)
-    assert "patched" in out.stdout and "not patched" not in out.stdout, out.stdout + out.stderr
-again = subprocess.run([sys.executable, "/bootstrap/patch-tool-loop-replay.py"], capture_output=True, text=True)
-assert "already applied" in again.stdout, again.stdout + again.stderr
+run_patch("patch-tool-loop-notes.py")
+assert_applies_once("patch-tool-loop-replay.py")
 
 sys.path.insert(0, "/opt/hermes")
 from run_agent import AIAgent
@@ -125,7 +122,7 @@ def main() -> None:
     test_runs_after_notes()
     test_requires_notes_marker()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

@@ -50,20 +50,41 @@ def overlay_order(path, group=None) -> list[str]:
 
 OVERLAY_LIST = HERMES_DIR / "overlays.list"
 
-# Prelude for drivers that apply overlays. Defines ``run_patch(name)``, which
-# runs /bootstrap/<name> and fails the driver on a non-zero exit, returning its
-# stdout; ``run_patches(names)``, which runs each of ``names`` once in the
-# container's order (overlays.list) and returns {name: stdout}; and
-# ``overlay_order(path, group=None)``.
+# Prelude for drivers that apply overlays. Defines:
+# - ``run_patch(name, env=None, ok=True)``: runs /bootstrap/<name> (or <name>
+#   itself when it is an absolute path) with ``env`` as its environment. It fails
+#   the driver on a non-zero exit and returns stdout; with ``ok=False`` it fails
+#   the driver on a zero exit and returns stdout and stderr together.
+# - ``assert_applies_once(name, env=None)``: runs it twice; the first run must
+#   print "patched" and no "not patched", the second "already applied" and no
+#   "patched". Returns the first run's stdout.
+# - ``run_patches(names)``: runs each of ``names`` once in the container's
+#   order (overlays.list) and returns {name: stdout}.
+# - ``overlay_order(path, group=None)``.
+# scripts/test-run-patch-guard.py fails on tests that run patches any other way.
 PATCH_PRELUDE = inspect.getsource(overlay_order) + r'''
 import subprocess as _patch_subprocess
 import sys as _patch_sys
 
-def run_patch(name):
-    out = _patch_subprocess.run([_patch_sys.executable, "/bootstrap/" + name], capture_output=True, text=True)
-    if out.returncode != 0:
+def run_patch(name, env=None, ok=True):
+    path = name if name.startswith("/") else "/bootstrap/" + name
+    out = _patch_subprocess.run([_patch_sys.executable, path], capture_output=True, text=True, env=env)
+    if ok and out.returncode != 0:
         raise SystemExit(f"FAIL {name}: {out.stdout}{out.stderr}")
+    if not ok:
+        if out.returncode == 0:
+            raise SystemExit(f"FAIL {name} exited 0, expected a refusal: {out.stdout}{out.stderr}")
+        return out.stdout + out.stderr
     return out.stdout
+
+def assert_applies_once(name, env=None):
+    first = run_patch(name, env)
+    if "patched" not in first or "not patched" in first:
+        raise SystemExit(f"FAIL {name} first run did not patch: {first}")
+    again = run_patch(name, env)
+    if "already applied" not in again or "patched" in again:
+        raise SystemExit(f"FAIL {name} second run was not a no-op: {again}")
+    return first
 
 def run_patches(names):
     order = overlay_order("/bootstrap/overlays.list")

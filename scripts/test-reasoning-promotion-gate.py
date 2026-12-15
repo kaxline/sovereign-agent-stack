@@ -39,9 +39,7 @@ import subprocess
 import sys
 
 # Fabricated-result patches the same turn-end block; the gate must survive it.
-out = subprocess.run([sys.executable, "/bootstrap/patch-fabricated-result.py"], capture_output=True, text=True)
-if out.returncode != 0:
-    raise SystemExit(f"FAIL patch-fabricated-result: {out.stdout}{out.stderr}")
+run_patch("patch-fabricated-result.py")
 sys.path.insert(0, "/opt/hermes")
 from agent.reasoning_promotion import answer_in_reasoning_capability  # noqa: F401
 '''
@@ -89,7 +87,8 @@ print("image ok")
 
 def main() -> None:
     hermes_image.maybe_run(
-        IMAGE_DRIVER + hermes_image.TURN_DRIVER_PRELUDE + IMAGE_CHECKS, stdin=SESSION_REASONING
+        hermes_image.PATCH_PRELUDE + IMAGE_DRIVER + hermes_image.TURN_DRIVER_PRELUDE + IMAGE_CHECKS,
+        stdin=SESSION_REASONING
     )
 
 if __name__ == "__main__":
