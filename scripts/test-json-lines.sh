@@ -235,6 +235,39 @@ run_script 'jl_on_exit false; jl_on_exit "exit 7"; jl_on_exit "echo last-ran >&2
 eq "failing cleanup exit" "$rc" 0
 grep -q last-ran "$tmp/err" || fail "a cleanup after a failing one didn't run"
 
+# --- jl_get, jl_line_get -----------------------------------------------------
+eq "line compact" "$(jl_line_get '{"a":"x","b":"y"}' b)" y
+eq "line spaces" "$(jl_line_get '{ "a" :	"x" , "b"  :  "y" }' b)" y
+eq "line escaped quote" "$(jl_line_get '{"a":"say \"hi\" \\","b":1}' a)" 'say \"hi\" \\'
+eq "line quote in value" "$(jl_line_get '{"m":"\"b\":\"no\"","b":"yes"}' b)" yes
+eq "line missing" "$(jl_line_get '{"a":"x"}' b)" ''
+eq "line substring key" "$(jl_line_get '{"slug_old":"no","old":"no2","slug":"yes"}' slug)" yes
+eq "line longer key" "$(jl_line_get '{"slug":"no"}' slu)" ''
+eq "line number" "$(jl_line_get '{"n":12,"m":-3.5e2}' m)" -3.5e2
+eq "line bool" "$(jl_line_get '{"local":true}' local)" true
+eq "line null" "$(jl_line_get '{"x":null}' x)" null
+eq "line empty string" "$(jl_line_get '{"e":"","f":"g"}' f)" g
+eq "line nested key ignored" "$(jl_line_get '{"o":{"a":"in"},"a":"out"}' a)" out
+eq "line nested only" "$(jl_line_get '{"o":{"a":"in"}}' a)" ''
+eq "line object" "$(jl_line_get '{"o":{"a":"}","b":[1]},"z":0}' o)" '{"a":"}","b":[1]}'
+eq "line array" "$(jl_line_get '{"l":[1,"]",{"x":2}]}' l)" '[1,"]",{"x":2}]'
+eq "line repeated key" "$(jl_line_get '{"a":"first","a":"second"}' a)" first
+eq "line not an object" "$(jl_line_get '["a","b"]' a)" ''
+eq "line not JSON" "$(jl_line_get 'a: b' a)" ''
+eq "line truncated" "$(jl_line_get '{"a":"x' a)" ''
+printf '{\n  "id": "org.example.todo",\n  "builtin": {\n    "flag": "A_ENABLED",\n    "id": "inner"\n  },\n  "name": "x\\"y",\n  "n": 3\n}\n' > "$tmp/j.json"
+eq "file string" "$(jl_get "$tmp/j.json" id)" org.example.todo
+eq "file escaped quote" "$(jl_get "$tmp/j.json" name)" 'x\"y'
+eq "file number" "$(jl_get "$tmp/j.json" n)" 3
+eq "file nested" "$(jl_line_get "$(jl_get "$tmp/j.json" builtin)" flag)" A_ENABLED
+eq "file missing key" "$(jl_get "$tmp/j.json" flag)" ''
+eq "file missing" "$(jl_get "$tmp/nope.json" id)" ''
+printf '{"a":\r\n  "crlf"\r\n}\r\n' > "$tmp/crlf.json"
+eq "file crlf" "$(jl_get "$tmp/crlf.json" a)" crlf
+rc=0
+jl_line_get '{"a b":1}' 'a b' 2> /dev/null || rc=$?
+eq "bad key" "$rc" 2
+
 # --- write_secret_value ------------------------------------------------------
 write_secret_value "$tmp/s/k" v
 eq "secret content" "$(od -An -c "$tmp/s/k" | tr -d ' ')" 'v'

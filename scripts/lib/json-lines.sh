@@ -251,6 +251,94 @@ for k in sys.argv[1:]:
   eval "$out"
 }
 
+# jl_get FILE KEY: KEY's value in FILE, one JSON object in any layout
+# (json.dumps(indent=2) files: instance files, manifests, compose config).
+# jl_line_get TEXT KEY: the same for TEXT, such as a compact JSON line.
+# Only the object's own keys count, not keys of nested objects; the first of
+# a repeated key wins. A string value prints as its contents with escapes
+# kept (\" stays \"), so it can go back between quotes as JSON; any other
+# value prints as written, a nested object or array included. Prints nothing
+# for a missing key, a missing file or text that isn't a JSON object up to
+# the key, and returns 0 then too, so `v="$(jl_get ...)"` is safe under set -e.
+# KEY is letters, digits, _, - and . only. sed and jq aren't used: no jq on
+# the host, and sed patterns differ in what whitespace and escapes they take.
+jl_get() {
+  _jl_key_ok "$2" || return 2
+  [[ -r "$1" ]] || return 0
+  _jl_scan "$2" < "$1"
+}
+
+jl_line_get() {
+  _jl_key_ok "$2" || return 2
+  printf '%s' "$1" | _jl_scan "$2"
+}
+
+# In a variable because bash 3.2 parses some unquoted regexes in [[ =~ ]]
+# differently.
+_JL_KEY_RE='^[A-Za-z0-9_.-]+$'
+_jl_key_ok() {
+  [[ "$1" =~ $_JL_KEY_RE ]] && return 0
+  printf 'jl_get: bad key %s\n' "$1" >&2
+  return 1
+}
+
+# _jl_scan KEY: jl_get's scanner over stdin. RS is \001, which JSON text
+# can't hold, so the whole input is one record.
+_jl_scan() {
+  awk -v key="$1" '
+    BEGIN { RS = "\001" }
+    NR == 1 { s = $0 }
+    function ws() { while (i <= n && index(" \t\r\n", substr(s, i, 1))) i++ }
+    function str(  st, c) {
+      st = ++i
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == "\\") i += 2
+        else if (c == "\"") { i++; return substr(s, st, i - 1 - st) }
+        else i++
+      }
+      bad = 1
+      return ""
+    }
+    function skip(  c, d) {
+      c = substr(s, i, 1)
+      if (c == "\"") { str(); return }
+      if (c == "{" || c == "[") {
+        d = 0
+        while (i <= n) {
+          c = substr(s, i, 1)
+          if (c == "\"") { str(); continue }
+          if (c == "{" || c == "[") d++
+          else if (c == "}" || c == "]") { if (--d == 0) { i++; return } }
+          i++
+        }
+        bad = 1
+        return
+      }
+      while (i <= n && !index(",}] \t\r\n", substr(s, i, 1))) i++
+    }
+    END {
+      n = length(s); i = 1; ws()
+      if (substr(s, i, 1) != "{") exit
+      i++
+      for (;;) {
+        ws()
+        if (substr(s, i, 1) != "\"") exit
+        k = str()
+        ws()
+        if (bad || substr(s, i, 1) != ":") exit
+        i++; ws(); st = i
+        if (substr(s, i, 1) == "\"") v = str()
+        else { skip(); v = substr(s, st, i - st) }
+        if (bad || v == "" && substr(s, st, 1) != "\"") exit
+        if (k == key) { printf "%s", v; exit }
+        ws()
+        if (substr(s, i, 1) != ",") exit
+        i++
+      }
+    }'
+}
+
 # jl_norm_url URL [SUFFIX]: URL without trailing slashes, SUFFIX (default
 # /mcp) removed once from the end, trailing slashes removed again.
 jl_norm_url() {
