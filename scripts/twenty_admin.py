@@ -330,16 +330,10 @@ class Workspaces:
     adds key_ro and key_rw from secrets/ when they are set."""
 
     def __init__(self, env) -> None:
-        root = env.get("ASSISTANT_DATA_ROOT", "")
-        if not root:
-            raise TwentyError("ASSISTANT_DATA_ROOT is not set")
-        addons = Path(env.get("ADDONS_DIR") or SCRIPTS.parent / "addons")
         try:
-            self.manifest = json.loads((addons / "twenty" / "addon.json").read_text())
-        except (OSError, ValueError):
-            raise TwentyError(f"can't read {addons / 'twenty' / 'addon.json'}") from None
-        self.data_root = Path(root)
-        self.dir = addon_store.addon_dir(self.data_root, self.manifest)
+            self.manifest, self.data_root, self.dir = addon_store.open_store("twenty", env)
+        except addon_store.InputError as exc:
+            raise TwentyError(str(exc)) from None
 
     def slugs(self) -> list[str]:
         return addon_store.slugs(self.dir)
@@ -349,11 +343,7 @@ class Workspaces:
             return None
         values = addon_store.instance_values(self.dir, slug)
         for name in KEYS:
-            path = self.dir / "secrets" / f"{slug}.{name}"
-            try:
-                text = path.read_text()
-            except OSError:
-                continue
+            text = addon_store.read_secret(self.dir, slug, name)
             if text:
                 values[name] = text
         return values

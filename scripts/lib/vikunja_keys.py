@@ -52,23 +52,13 @@ def emit(*fields: str) -> None:
     print("\t".join(plain(f) for f in fields), flush=True)
 
 
-def _read_secret(path: Path) -> str:
-    try:
-        return path.read_text().strip()
-    except OSError:
-        return ""
-
-
 def stored_login(slug: str) -> tuple[str, str]:
-    root = os.environ.get("ASSISTANT_DATA_ROOT", "")
-    addons = Path(os.environ.get("ADDONS_DIR") or Path(__file__).resolve().parents[2] / "addons")
     try:
-        manifest = json.loads((addons / "vikunja" / "addon.json").read_text())
-        d = addon_store.addon_dir(Path(root), manifest)
-    except (OSError, ValueError, addon_store.InputError):
+        _, _, d = addon_store.open_store("vikunja", os.environ)
+    except addon_store.InputError:
         raise KeyError_("command_failed", "can't read the Vikunja add-on's store") from None
     account = (addon_store.instance_values(d, slug).get("account") or "").strip()
-    password = _read_secret(d / "secrets" / f"{slug}.account_password")
+    password = addon_store.read_secret(d, slug, "account_password").strip()
     if not account or not password:
         raise KeyError_("bad_input", f"instance '{slug}' has no stored account; run ./scripts/todo.sh init")
     return account, password

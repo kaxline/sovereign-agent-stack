@@ -14,9 +14,11 @@ that mounts it finds a directory before the first configure. Every file is writt
 renamed. No exception message, and nothing listing() returns, holds a secret
 value; messages name the setting only.
 
-Other modules call instance_schema() (the manifest's instance settings),
-instance_values() (one instance's non-secret values as stored, {} when its file
-is missing or unreadable), slugs() and SLUG_RE. The slug rule, the slug lister
+Programs that run on their own open an add-on with open_store() and read an
+instance's secret with read_secret(). Other modules call instance_schema()
+(the manifest's instance settings), instance_values() (one instance's
+non-secret values as stored, {} when its file is missing or unreadable),
+slugs() and SLUG_RE. The slug rule, the slug lister
 and the file reader live in addonspec (rules and instances), which the
 bootstrap runs without this module; the functions here wrap them through
 addon_manifest.
@@ -61,6 +63,38 @@ def addon_dir(data_root: Path, manifest: dict) -> Path:
     if target == base or base not in target.parents:
         raise InputError("the add-on directory is outside data/addons", "id")
     return target
+
+
+def load_manifest(short_id: str, environ) -> dict:
+    """addons/SHORT_ID/addon.json under ENVIRON's ADDONS_DIR, else this
+    checkout's addons/. Raises InputError naming the file it can't read."""
+    addons = Path(environ.get("ADDONS_DIR") or Path(__file__).resolve().parents[2] / "addons")
+    path = addons / short_id / "addon.json"
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise InputError(f"can't read {path}") from None
+
+
+def open_store(short_id: str, environ) -> tuple[dict, Path, Path]:
+    """(manifest, data root, add-on directory) of add-on SHORT_ID, for a
+    program that ENVIRON points at the store with ASSISTANT_DATA_ROOT and,
+    when the add-ons are not in this checkout, ADDONS_DIR. Raises InputError
+    when ASSISTANT_DATA_ROOT is unset or the manifest can't be read."""
+    root = environ.get("ASSISTANT_DATA_ROOT", "")
+    if not root:
+        raise InputError("ASSISTANT_DATA_ROOT is not set")
+    manifest = load_manifest(short_id, environ)
+    return manifest, Path(root), addon_dir(Path(root), manifest)
+
+
+def read_secret(d: Path, slug: str, name: str) -> str:
+    """Instance SLUG's secret NAME as stored, or "" when it is missing or
+    unreadable."""
+    try:
+        return (d / "secrets" / f"{slug}.{name}").read_text()
+    except OSError:
+        return ""
 
 
 def _slug(slug) -> str:
