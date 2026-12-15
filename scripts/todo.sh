@@ -29,6 +29,7 @@ JL_STEP=""
 
 ENV_PATH="${ENV_FILE:-.env}"
 SERVICE_FILE="${ROOT}/compose/postgres/services/vikunja.env"
+# shellcheck disable=SC2034  # read by lib/python.sh (stack_python_store)
 ADDONS="${ADDONS_DIR:-${ROOT}/addons}"
 # ASSISTANT_DATA_ROOT from the environment wins over the env file, as it does
 # for compose.

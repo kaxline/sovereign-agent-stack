@@ -99,6 +99,7 @@ EOF
 # JSON lines and stderr text follow docs/extending.md#json-lines. Results go
 # to fd 3, the stdout jl_init saved; json_mode sends stray stdout to stderr.
 json_mode() {
+  # shellcheck disable=SC2034  # read by lib/json-lines.sh
   JL_JSON=1
   exec 1>&2
 }
