@@ -113,6 +113,18 @@ the stack under another app.
 
 ### Fixed
 
+- The `web-browser` gateway refuses `Target.sendMessageToTarget` to the agent
+  client, and lets `Target.attachToTarget`, and `Target.setAutoAttach` with
+  `autoAttach: true`, through only with `flatten: true`. A non-flat session
+  carried refused calls (`Network.getAllCookies`, `IO.read`, a `file:`
+  navigation) inside a string the gateway didn't read. Hermes attaches
+  flattened, so its browser tools are unaffected; another CDP client on the
+  `stack` endpoint must do the same. The credential client's allowlist is
+  unchanged.
+- opencode-mcp resolves `.`, `..` and doubled slashes in a directory before
+  matching it against the coding roots, and gives OpenCode the resolved path.
+  `coding_start_task` accepted `<root>/../sibling` as inside the root and sent
+  it on unchanged; it now answers `needs_access` for the resolved path.
 - `crm.sh key` on a hosted Twenty with multi-workspace on: an owner of several
   workspaces got `ambiguous_workspace` from every call, because a hosted
   instance never stored `workspace_id`, and the sign-in sent the base address
@@ -216,6 +228,20 @@ the stack under another app.
   `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
+- A folder under `data/hermes/profiles/` counts as a profile by Hermes' own
+  rule everywhere the stack looks: its name matches
+  `[a-z0-9][a-z0-9_-]{0,63}` and is not `default`, it holds `config.yaml`,
+  `.env`, `SOUL.md`, `profile.yaml`, `auth.json` or `state.db`, and
+  `profiles/.deleted/<name>` does not exist. Before, each script had its own
+  rule. On a healthy install nothing changes. A folder with none of those
+  files (a `memories/` bind-mount target, a failed `hermes profile create`)
+  no longer gets the bootstrap's config written into it, is not listed by
+  `scripts/sessions.sh` and is refused as an import target
+  (`profile_missing`); `019-pin-profile-gateways` and
+  `scripts/gateway-topology.sh` no longer require `SOUL.md`. The rule is in
+  `scripts/lib/hermes_profiles.sh` and `hermes_profiles.py`, which the
+  `hermes` and bootstrap services mount at `/bootstrap/`; a compose override
+  that replaces those services' volumes needs the new mounts.
 - An untrusted MCP entry can list its read tools (Boundary CR 0059 R1):
   `mcp_servers.<name>.read_tools: [tool, ...]` on an entry with
   `trust: untrusted`. A call to a listed tool runs without the trust prompt,

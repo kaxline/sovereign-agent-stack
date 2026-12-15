@@ -29,17 +29,21 @@ cp -c -R "$src" "$work/home" 2>/dev/null || cp -R "$src" "$work/home"
 
 docker run --rm --init --network none --user "$(id -u):$(id -g)" \
   -v "$work/home:/opt/data" -e HERMES_HOME=/opt/data \
+  -v "$ROOT/scripts/lib/hermes_profiles.py:/bootstrap/hermes_profiles.py:ro" \
   --entrypoint sh "$image" -c '
 set -e
 /opt/hermes/.venv/bin/python - <<"PY"
 import sys
-from pathlib import Path
 sys.path.insert(0, "/opt/hermes")
 from hermes_cli.config import read_user_config_raw
 from utils import atomic_roundtrip_yaml_update
+sys.path.insert(0, "/bootstrap")
+from hermes_profiles import live_profiles
 
-root = Path("/opt/data/profiles")
-for cfg_path in sorted(root.glob("*/config.yaml")) if root.is_dir() else []:
+for name, home in live_profiles("/opt/data"):
+    cfg_path = home / "config.yaml"
+    if not cfg_path.exists():
+        continue
     gw = read_user_config_raw(cfg_path).get("gateway")
     if isinstance(gw, dict) and gw.get("standalone") is not None:
         atomic_roundtrip_yaml_update(cfg_path, "gateway.standalone", False)

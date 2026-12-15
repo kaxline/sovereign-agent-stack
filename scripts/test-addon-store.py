@@ -51,7 +51,7 @@ MANIFEST["id"] = "io.example.test.mailer"
 MANIFEST["gates"] = [{"flag": "GPTR_EXTRA_ENABLED", "profile": "research", "seed": False}]
 MANIFEST["settings"] = {
     "since": {"type": "date", "label": "Since"},
-    "interval": {"type": "int", "label": "Interval", "default": 300},
+    "interval": {"type": "int", "label": "Interval", "default": 300, "min": 60},
     "drafts": {"type": "bool", "label": "Drafts", "default": False, "flag": "GPTR_EXTRA_ENABLED"},
     "tags": {"type": "list", "optional": True},
     "mode": {"type": "choice", "options": ["a", "b"], "optional": True},
@@ -211,6 +211,8 @@ with tempfile.TemporaryDirectory() as tmp:
            setting="interval", secret="x")
     raises("bool is not an int", st.InputError, lambda: st.apply_settings(MANIFEST, root, {"interval": True}),
            setting="interval")
+    raises("an int below its min is refused", st.InputError,
+           lambda: st.apply_settings(MANIFEST, root, {"interval": 59}), setting="interval")
     raises("unknown name", st.InputError, lambda: st.apply_settings(MANIFEST, root, {"nope": 1}), setting="nope")
     raises("bad choice", st.InputError, lambda: st.apply_settings(MANIFEST, root, {"mode": "zzz"}), setting="mode")
     raises("bad date", st.InputError, lambda: st.apply_settings(MANIFEST, root, {"since": "2026-13-45"}),

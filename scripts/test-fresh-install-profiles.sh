@@ -83,6 +83,7 @@ run_bootstrap() {
   _status=0
   env -i PATH="${tmp}/bin:/usr/bin:/bin:/usr/local/bin" \
     HERMES_HOME="${tmp}/home" \
+    HERMES_PROFILES_SH="${ROOT}/scripts/lib/hermes_profiles.sh" \
     HERMES_API_PROFILE_NAME=api-server \
     BOOTSTRAP_API_ENV="${tmp}/bootstrap/api-server.env" \
     ADDON_DATA_DIR="${tmp}/addon-data" \

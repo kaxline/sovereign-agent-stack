@@ -37,7 +37,7 @@ def host_checks(checks: Checks) -> None:
                   f"clients are stack (agent) and credentials, got {rules.CLIENTS}")
 
     # --- the agent client: the contract's refused list, everything else through
-    for method in ("Runtime.evaluate", "Page.enable", "Target.attachToTarget", "DOM.getDocument",
+    for method in ("Runtime.evaluate", "Page.enable", "DOM.getDocument",
                    "Network.enable", "Network.getResponseBody", "IO.close", "Input.dispatchKeyEvent"):
         checks.expect(verdict(rules.AGENT, method) == rules.ALLOW, f"agent may call {method}")
     for method in ("Network.getAllCookies", "Network.getCookies", "Network.setCookie",
@@ -45,8 +45,30 @@ def host_checks(checks: Checks) -> None:
                    "Storage.getCookies", "Storage.setCookies", "Storage.clearCookies",
                    "DOMStorage.getDOMStorageItems", "DOMStorage.enable", "IndexedDB.requestData",
                    "CacheStorage.requestCacheNames", "IO.read",
-                   "Target.exposeDevToolsProtocol", "Target.attachToBrowserTarget"):
+                   "Target.exposeDevToolsProtocol", "Target.attachToBrowserTarget",
+                   "Target.sendMessageToTarget"):
         checks.expect(verdict(rules.AGENT, method) == rules.REFUSE, f"agent may not call {method}")
+
+    # Non-flat sessions: a refused call wrapped in Target.sendMessageToTarget
+    # never reaches the browser, and no session opens without flatten.
+    for inner in ('{"id":1,"method":"Network.getAllCookies"}', '{"id":2,"method":"Runtime.evaluate"}'):
+        checks.expect(verdict(rules.AGENT, "Target.sendMessageToTarget",
+                              {"sessionId": "S", "message": inner}) == rules.REFUSE,
+                      f"agent may not send {inner} through sendMessageToTarget")
+    checks.expect(verdict(rules.AGENT, "Target.attachToTarget", {"targetId": "T", "flatten": True})
+                  == rules.ALLOW, "agent may attach flattened")
+    for params in ({"targetId": "T"}, {"targetId": "T", "flatten": False},
+                   {"targetId": "T", "flatten": "true"}, None):
+        checks.expect(verdict(rules.AGENT, "Target.attachToTarget", params) == rules.REFUSE,
+                      f"agent may not attach non-flat with {params}")
+    for params in ({"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True},
+                   {"autoAttach": False, "waitForDebuggerOnStart": False}):
+        checks.expect(verdict(rules.AGENT, "Target.setAutoAttach", params) == rules.ALLOW,
+                      f"agent may set auto-attach with {params}")
+    for params in ({"autoAttach": True, "waitForDebuggerOnStart": False},
+                   {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": False}, None):
+        checks.expect(verdict(rules.AGENT, "Target.setAutoAttach", params) == rules.REFUSE,
+                      f"agent may not auto-attach non-flat with {params}")
 
     # Fetch: the dialog-bridge pattern only, auth interception off.
     for pattern in (DIALOG, "http://hermes-dialog-bridge.invalid/", DIALOG.rstrip("*") + "dialog"):
@@ -101,7 +123,8 @@ def host_checks(checks: Checks) -> None:
         checks.expect(verdict(rules.CREDENTIALS, method) == rules.ALLOW,
                       f"the credential client may call {method}")
     for method in ("Page.navigate", "Target.createTarget", "Network.getAllCookies", "DOM.getDocument",
-                   "Fetch.enable", "Target.attachToBrowserTarget", "Input.dispatchKeyEvent"):
+                   "Fetch.enable", "Target.attachToBrowserTarget", "Input.dispatchKeyEvent",
+                   "Target.sendMessageToTarget"):
         checks.expect(verdict(rules.CREDENTIALS, method) == rules.REFUSE,
                       f"the credential client may not call {method}")
 
@@ -195,6 +218,12 @@ async def main():
         ok = await call(agent, "Page.navigate", {"url": "https://example.com/"}, 4)
         if ok.get("result", {}).get("saw") != "Page.navigate":
             fail(f"an http navigation should pass, got {ok}")
+        seen.clear()
+        attach = await call(agent, "Target.attachToTarget", {"targetId": "T"}, 41)
+        wrapped = await call(agent, "Target.sendMessageToTarget",
+                             {"sessionId": "S", "message": json.dumps({"id": 1, "method": "Network.getAllCookies"})}, 42)
+        if "error" not in attach or "error" not in wrapped or seen:
+            fail(f"a non-flat attach and a wrapped call should be refused here, got {attach} {wrapped} {seen}")
 
         # A second client at the same time, as the broker is beside the driver.
         async with websockets.connect(f"{base}/credentials?token={TOKENS['credentials']}") as cred:

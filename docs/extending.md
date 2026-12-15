@@ -1021,7 +1021,8 @@ Values on `configure` must be JSON-native: numbers as numbers, bools as bools,
 lists of strings for `list`, `YYYY-MM-DD` strings for `date`. Secrets are
 accepted only in that JSON on stdin, never as arguments or environment.
 Sending `""` for a secret clears it, and it then counts as unset. A setting
-name the manifest doesn't declare exits 2. Plain settings go to
+name the manifest doesn't declare exits 2, and so does an `int` below its
+setting's `min`. Plain settings go to
 `data/addons/<short-id>/config/settings.env`. A `bool` setting that names a
 `flag` (always a gate flag) also writes that flag to `.env`, but only while
 the add-on's own flag is on; while the add-on is disabled the value is stored

@@ -29,6 +29,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hermes_profiles import live_homes  # noqa: E402
+
 
 def _lines(path: Path) -> list[tuple[int, str]]:
     """(indent, text) for each line that is not blank or a comment. A path of
@@ -120,10 +123,7 @@ def yaml_list(path: Path, dotted: str) -> list[str]:
 
 
 def _configs() -> list[Path]:
-    paths = [Path("data/hermes/config.yaml")]
-    profiles = Path("data/hermes/profiles")
-    if profiles.is_dir():
-        paths.extend(sorted(profiles.glob("*/config.yaml")))
+    paths = [home / "config.yaml" for _, home in live_homes("data/hermes")]
     return [p for p in paths if p.is_file()]
 
 
@@ -204,10 +204,8 @@ def cmd_override_mounts(path: str, service: str, *flags: str) -> int:
 
 
 def cmd_proxy_mismatch(want: str) -> int:
-    for cfg in [Path("data/hermes/config.yaml")] + sorted(
-        Path("data/hermes/profiles").glob("*/config.yaml")
-    ):
-        if cfg.is_file() and yaml_get(cfg, "model.base_url") != want:
+    for cfg in _configs():
+        if yaml_get(cfg, "model.base_url") != want:
             print(f"hermes {cfg}")
     local = Path("opencode/opencode.local.json")
     if local.is_file():
