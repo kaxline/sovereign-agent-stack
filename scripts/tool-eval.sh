@@ -66,7 +66,7 @@ api_key() {
     exit 1
   fi
   local key
-  key="$(grep -E '^API_SERVER_KEY=' "$BROWSER_ENV" | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+  key="$(env_get_file "$BROWSER_ENV" API_SERVER_KEY)"
   if [[ -z "$key" || "$key" == change-me* ]]; then
     echo "API_SERVER_KEY in browser.env is unset or still a placeholder" >&2
     exit 1
@@ -75,11 +75,7 @@ api_key() {
 }
 
 profiles_csv() {
-  local val=""
-  if [[ -f .env ]]; then
-    val="$(grep -E '^COMPOSE_PROFILES=' .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
-  fi
-  echo "${val:-core}"
+  env_get COMPOSE_PROFILES core
 }
 
 cmd_reset() {

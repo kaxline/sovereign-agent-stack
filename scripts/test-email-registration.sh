@@ -37,7 +37,7 @@ for profile in "" browser; do
   run "$profile"; got "$EMAIL"
   p="${profile:-default}"
   expect_calls "on: ${p} should register email and drop email-drafts" \
-    "register:${p}:email:Email (read-only):${URL}:60:30:${TOOLS}" \
+    "register:${p}:email:Email (read-only):${URL}:60:${TOOLS}" \
     "drop:${p}:email:${URL}" \
     "pin:${p}:email:${TOOLS}" \
     "drop:${p}::${DRAFTS_URL}"
@@ -49,10 +49,10 @@ for profile in "" browser; do
   run "$profile"; got "$EMAIL"
   p="${profile:-default}"
   expect_calls "gate on: ${p} should register email and email-drafts" \
-    "register:${p}:email:Email (read-only):${URL}:60:30:${TOOLS}" \
+    "register:${p}:email:Email (read-only):${URL}:60:${TOOLS}" \
     "drop:${p}:email:${URL}" \
     "pin:${p}:email:${TOOLS}" \
-    "register:${p}:email-drafts:Email drafts (no sending):${DRAFTS_URL}:60:30:${DRAFT_TOOLS}" \
+    "register:${p}:email-drafts:Email drafts (no sending):${DRAFTS_URL}:60:${DRAFT_TOOLS}" \
     "drop:${p}:email-drafts:${DRAFTS_URL}" \
     "pin:${p}:email-drafts:${DRAFT_TOOLS}"
 done

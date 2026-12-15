@@ -23,6 +23,7 @@ and whether anyone is watching. Hermes implements an identity as a profile.
 | Chat API for clients | An authenticated API, per identity, that clients and automations use to run turns |
 | Browser with a credential-fill hook | A browser tool whose login fills go through a pluggable backend, so a credential backend can fill a field without the model, or the agent process, holding the value |
 | Tool results kept wrapped as untrusted | Results from MCP, browser and web tools reach the model inside a wrapper that tells it not to follow instructions in them; stack guidance goes outside the wrapper |
+| Ask before untrusted MCP calls | On an instance whose trust is `untrusted`, the agent asks the person before each call that is not read-only. See [tools](tools.md) |
 | An adapter that applies the plans | Something that reads `mcp-plan`, `instances-plan` and `vault-plan` (and the cron fence) from `scripts/lib/addon_manifest.py` and writes the agent's own configuration from them |
 
 ## How Hermes meets them
@@ -40,7 +41,7 @@ profile only), before `hermes` starts. Both mount `addons/`,
 
 | Plan | Function |
 |---|---|
-| `mcp-plan` | `register_addon_mcp_servers` |
+| `mcp-plan` | `register_addon_mcp_servers`. It leaves out the `connect_timeout` field: Hermes v1.0.0 deprecated `mcp_servers.<name>.connect_timeout` and connects within its built-in 60 s, so the adapter removes the key from the entries it writes |
 | `instances-plan` | `register_addon_instance_servers`, which copies each key into the profile's `.env` as `<NAME>_<SUFFIX>` (`KEY` for an entry with `auth` and for an endpoint instance, the secret's name for a header secret: `CALDAV_PERSONAL_PASSWORD`) and puts only a header that references it in `config.yaml`. Field 15, `trust`, is `untrusted` for an instance whose stored trust is `untrusted` and empty otherwise; the adapter makes the agent ask before each call that is not read-only on an untrusted one (Hermes: `mcp_servers.<name>.trust: untrusted`, written by `set_mcp_trust`, which deletes the key when the field is empty) |
 | `vault-plan` | `register_addon_vault_backends` |
 | `mcp-urls` | `set_stack_mcp_parked_retry` (through `addon_mcp_urls`) |
@@ -175,6 +176,10 @@ above.
 - **The browser.** `browser_exec` and `browser_vault` run inside the `hermes`
   container, and the vault actions, the redaction and the broker fill are
   overlays on Hermes code.
+- **Stack skills.** The skills in `compose/hermes/skills` are mounted read-only at
+  `/opt/skills` and registered in each profile through `skills.external_dirs`.
+- **Terminal backend.** The bootstrap writes `HERMES_TERMINAL_BACKEND` (`ssh` or `local`) into
+  every profile's terminal configuration; a replacement takes over that choice.
 - **Messaging channels.** Signal through `signal-cli` ([signal.md](../signal.md)),
   Buzz as a Hermes gateway platform ([buzz.md](../buzz.md)), and the webhook
   route that `messages-mcp` forwards to, set up by

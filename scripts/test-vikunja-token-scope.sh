@@ -38,7 +38,7 @@ profile_env_file() { printf 'env:%s\n' "${1:-default}"; }
 mkdir() { :; }
 upsert_env() { calls="${calls}upsert:${1}:${2}=${3};"; }
 remove_env_key() { calls="${calls}remove:${1}:${2};"; }
-write_bearer_mcp_entry() { calls="${calls}write:${1:-default}:${2}:${3}:${4}:${5}:${6}:${7}:${8};"; }
+write_bearer_mcp_entry() { calls="${calls}write:${1:-default}:${2}:${3}:${4}:${5}:${6}:${7};"; }
 register_mcp_server() { calls="${calls}register:${1:-default}:${2};"; }
 pin_mcp_tools() { calls="${calls}pin:${1:-default}:${2}:$(shift 2; echo "$*");"; }
 set_mcp_trust() { calls="${calls}trust:${1:-default}:${2}:${3};"; }
@@ -80,12 +80,12 @@ for flag in 0 "" false; do
 done
 
 export VIKUNJA_MCP_ENABLED=1
-unset VIKUNJA_MCP_TIMEOUT VIKUNJA_MCP_CONNECT_TIMEOUT 2>/dev/null || true
+unset VIKUNJA_MCP_TIMEOUT 2>/dev/null || true
 for profile in "" browser; do
   p="${profile:-default}"
   run "$profile"
   has "upsert:env:${p}:TODOS_MAIN_KEY=rw-secret-main;" || fail "${p}: main gets the read/write token ($calls)"
-  has "write:${p}:todos-main:${URL}:TODOS_MAIN_KEY:60:30:Authorization:Bearer;" \
+  has "write:${p}:todos-main:${URL}:TODOS_MAIN_KEY:60:Authorization:Bearer;" \
     || fail "${p}: todos-main with a Bearer header from TODOS_MAIN_KEY ($calls)"
   has "kw:${p}:todos-main:${KW};" || fail "${p}: todos-main gets the manifest's keywords ($calls)"
   has "pin:${p}:todos-main:${PIN_RW};" || fail "${p}: todos-main pins the read/write set ($calls)"

@@ -5,11 +5,6 @@
   "title": "Todo lists",
   "tagline": "Keep todo lists you and Hermes both edit",
   "description": "Registers Vikunja list stores with Hermes over MCP, one todos-<name> server per instance, and runs the bundled Vikunja (vikunja, with vikunja-proxy publishing its web app on 127.0.0.1:VIKUNJA_PORT) when VIKUNJA_LOCAL_ENABLED is on. The bundled server is the instance named main; other instances are remote Vikunja servers reached by URL. Each instance holds a read-only and a read-write API token, and its access setting picks which one the default and browser profiles get; mcp.profiles maps api-server to the read-only token. The token's scopes are the boundary: the bootstrap writes no tools.include, and Vikunja lists only the tools a token may call. VIKUNJA_MCP_ENABLED switches the registration and starts no service. Bundled tasks live in schema vikunja in the shared Postgres, so the SQL add-on can read them; attachments live in VIKUNJA_FILES_DIR. The prepare hook registers the schema before anything starts; the init hook creates the account with a generated password and mints main's two tokens. See docs/todo.md. Servers are named todos-<name>, not todo-<name>: Hermes aliases each MCP server name to its toolset, and todo is the built-in session-only toolset the bootstrap disables.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.15",
   "builtin": {
     "flag": "VIKUNJA_MCP_ENABLED",
     "profile": "todo-mcp",
@@ -134,10 +129,8 @@
     },
     "transport": "http",
     "timeout": 60,
-    "connectTimeout": 30,
     "env": {
-      "timeout": "VIKUNJA_MCP_TIMEOUT",
-      "connectTimeout": "VIKUNJA_MCP_CONNECT_TIMEOUT"
+      "timeout": "VIKUNJA_MCP_TIMEOUT"
     },
     "tools": [
       "do_action",

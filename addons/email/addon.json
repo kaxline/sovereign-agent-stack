@@ -5,11 +5,6 @@
   "title": "Email (IMAP)",
   "tagline": "Read-only email for Hermes from IMAP accounts",
   "description": "email-indexer logs in to each IMAP account and builds a scoped index on the email_index volume; email-mcp serves that index to Hermes read-only. The drafts setting (EMAIL_DRAFTS_ENABLED) adds email-drafts-mcp, which queues drafts, and email-outbox, which saves them to the account's Drafts mailbox over IMAP; nothing is sent. Passwords are files under data/addons/email/secrets, mounted only into email-indexer and email-outbox, which reach the internet on a network Hermes isn't on. Neither MCP server is offered to unattended api-server sessions or to cron. See docs/email.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.13",
   "builtin": {
     "flag": "EMAIL_ENABLED",
     "profile": "email",
@@ -62,7 +57,6 @@
       "transport": "http",
       "path": "/mcp",
       "timeout": 60,
-      "connectTimeout": 30,
       "tools": [
         "mail_status",
         "mail_search",
@@ -91,7 +85,6 @@
       "transport": "http",
       "path": "/mcp",
       "timeout": 60,
-      "connectTimeout": 30,
       "tools": [
         "mail_draft_create",
         "mail_draft_status"

@@ -47,7 +47,7 @@ Some data stays outside the data root:
 | `MAIL_DRAFTS_DIR` | `./data/mail-drafts` | drafts the agent queues through `mail-drafts-mcp`, which `scripts/mail-drafts.py` saves to Mail on the host |
 | `MESSAGES_INDEX_DIR` | `./data/messages` | the Messages index, mounted read-only into `messages-mcp` |
 | `MESSAGES_EVENTS_DIR` | `./data/messages-events` | the Messages watcher's outbox of new-message events |
-| `BITWARDEN_HOST_DATA_DIR` | `./data/addons/bitwarden` | the Bitwarden add-on's `secrets/`, `bw/`, `broker/` and `broker-api/` |
+| `BITWARDEN_HOST_DATA_DIR` | `./data/addons/bitwarden` | the Bitwarden add-on's `secrets/`, `bw/`, `broker/`, `broker-api/`, `local/` (the local Vaultwarden's admin token and TLS material) and `vaultwarden/`; see [Bitwarden](../bitwarden.md) |
 | `SIGNAL_CLI_DATA_DIR` | set by the user | Signal session store; see [Signal](../signal.md) |
 
 Named Docker volumes hold the rest: `neo4j_data` and `neo4j_logs`, `n8n_storage` (n8n's SQLite

@@ -29,7 +29,7 @@ for profile in "" browser; do
   run "$profile"; got "$MAIL"
   p="${profile:-default}"
   expect_calls "${p} should register the four read tools and pin them" \
-    "register:${p}:mail:Mail (read-only):${URL}:60:30:${TOOLS}" \
+    "register:${p}:mail:Mail (read-only):${URL}:60:${TOOLS}" \
     "drop:${p}:mail:${URL}" \
     "pin:${p}:mail:${TOOLS}"
 done
@@ -47,18 +47,18 @@ for on in true TRUE yes YES; do
   esac
 done
 
-# MAIL_MCP_URL, MAIL_MCP_TIMEOUT and MAIL_MCP_CONNECT_TIMEOUT still override the manifest.
+# MAIL_MCP_URL and MAIL_MCP_TIMEOUT still override the manifest.
 MAIL_MCP_ENABLED=1
-export MAIL_MCP_URL="http://elsewhere:9000/mcp" MAIL_MCP_TIMEOUT=90 MAIL_MCP_CONNECT_TIMEOUT=45
+export MAIL_MCP_URL="http://elsewhere:9000/mcp" MAIL_MCP_TIMEOUT=90
 run browser; got "$MAIL"
 expect_calls "MAIL_MCP_* overrides the manifest" \
-  "register:browser:mail:Mail (read-only):http://elsewhere:9000/mcp:90:45:${TOOLS}" \
+  "register:browser:mail:Mail (read-only):http://elsewhere:9000/mcp:90:${TOOLS}" \
   "drop:browser:mail:http://elsewhere:9000/mcp" \
   "pin:browser:mail:${TOOLS}"
 MAIL_MCP_ENABLED=0
 run browser; got "$MAIL"
 expect_calls "MAIL_MCP_URL is the URL dropped" "drop:browser::http://elsewhere:9000/mcp"
-unset MAIL_MCP_URL MAIL_MCP_TIMEOUT MAIL_MCP_CONNECT_TIMEOUT
+unset MAIL_MCP_URL MAIL_MCP_TIMEOUT
 
 # reconcile_stack_eager_tools re-pins the same tools under both names.
 MAIL_MCP_ENABLED=1

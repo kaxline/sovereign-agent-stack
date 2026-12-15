@@ -62,6 +62,17 @@ check("gptr manifest is valid as built-in", am.validate(BASE) == [],
       str(am.validate(BASE)))
 
 refused("missing permissions", variant(permissions=None), "'permissions'")
+
+# publisher, minStackVersion and maxStackVersion are gone; mcp.connectTimeout is optional.
+check("a manifest without publisher, minStackVersion or connectTimeout is valid",
+      not any(k in BASE for k in ("publisher", "minStackVersion", "maxStackVersion"))
+      and "connectTimeout" not in BASE["mcp"] and am.validate(BASE) == [])
+for key, value in (("publisher", {"name": "x", "url": "https://example.com"}),
+                   ("minStackVersion", "0.3.12"), ("maxStackVersion", "1.0.0")):
+    refused(f"{key} is an unknown field", variant(**{key: value}), "unknown fields")
+refused("connectTimeout, when set, is a positive number", variant(mcp__connectTimeout=0),
+        "mcp.connectTimeout must be a positive number")
+check("an mcp entry may still set connectTimeout", am.validate(variant(mcp__connectTimeout=30)) == [])
 refused("bad id", variant(id="gptr"), "reverse-domain")
 refused("built-in without builtin block", variant(builtin=None), "builtin block")
 refused("an image in a built-in manifest", variant(services__server__image="x@sha256:" + "a" * 64),
@@ -305,7 +316,7 @@ refused("cron yes", variant(permissions__cron="yes"), "permissions.cron")
 # --- mcp-plan ---------------------------------------------------------------
 env = {"GPTR_MCP_ENABLED": "1"}
 plan = am.mcp_plan(ROOT / "addons", "browser", env)
-want = ("gptr|GPT Researcher|1|rw|http://gptr-mcp:8000/sse|900|30|sse|"
+want = ("gptr|GPT Researcher|1|rw|http://gptr-mcp:8000/sse|900||sse|"
         "deep_research quick_search write_report get_research_sources get_research_context|"
         "deep_research quick_search write_report|http://gptr-mcp:8000/sse")
 check("plan for browser with the flag on", want in plan, str(plan))
@@ -315,7 +326,7 @@ check("plan leaves api-server without access", any(line.startswith("gptr|GPT Res
 plan = am.mcp_plan(ROOT / "addons", "default",
                    {"GPTR_MCP_ENABLED": "0", "GPTR_MCP_URL": "http://elsewhere:9/sse", "GPTR_MCP_TIMEOUT": "60"})
 check("plan honours the env overrides and the flag off",
-      any(line.startswith("gptr|GPT Researcher|0|rw|http://elsewhere:9/sse|60|30|") for line in plan), str(plan))
+      any(line.startswith("gptr|GPT Researcher|0|rw|http://elsewhere:9/sse|60||") for line in plan), str(plan))
 
 with tempfile.TemporaryDirectory() as tmp:
     bad = Path(tmp) / "broken"
@@ -735,7 +746,7 @@ INST_MCP = {
                  "secret": {"ro": "key_ro", "rw": "key_rw"}},
         "gate": {"setting": "local", "flag": "TWENTY_LOCAL_ENABLED"},
     },
-    "transport": "http", "timeout": 120, "connectTimeout": 30,
+    "transport": "http", "timeout": 120,
     "tools": ["search_things", "create_thing"], "pin": ["search_things"],
     "writeTools": ["create_thing"],
     "profiles": {"default": "rw", "browser": "ro"},
@@ -970,7 +981,7 @@ with tempfile.TemporaryDirectory() as tmp:
           m[2:6] == ["1", "http://twenty-server:3000/mcp?mode=meta", "CRM_MAIN_KEY",
                      str(data / "twenty" / "secrets" / "main.key_rw")], str(m))
     check("crm-main carries timeouts, the seven pins and the Bearer header",
-          m[6:8] == ["60", "30"] and m[8] == TW_PINS and m[9] == "" and m[10:12] == ["Authorization", "Bearer"]
+          m[6:8] == ["60", ""] and m[8] == TW_PINS and m[9] == "" and m[10:12] == ["Authorization", "Bearer"]
           and m[12] == " ".join(TW["mcp"]["tools"]), str(m))
     check("a trailing slash on the url is dropped",
           rows.get("crm-remote", [""] * 4)[3] == "https://crm.example.com/mcp?mode=meta", str(rows.get("crm-remote")))
@@ -1085,12 +1096,12 @@ with tempfile.TemporaryDirectory() as tmp:
           subprocess.run([sys.executable, str(ROOT / "scripts/lib/addon_manifest.py"), "instances-plan",
                           str(ROOT / "addons"), str(Path(tmp) / "missing"), "default"],
                          capture_output=True, text=True, env={"TWENTY_MCP_ENABLED": "1"}).stdout.splitlines()
-          == ["budget-*|Actual Budget|0||||120|60|get-accounts get-grouped-categories get-transactions "
+          == ["budget-*|Actual Budget|0||||120||get-accounts get-grouped-categories get-transactions "
               "monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||",
-              "caldav-*|CalDAV calendars|0||PASSWORD||60|30|" + " ".join(CD_TOOLS)
+              "caldav-*|CalDAV calendars|0||PASSWORD||60||" + " ".join(CD_TOOLS)
               + "|CALDAV_MCP_ENABLED|||||",
-              "crm-*|Twenty CRM|1||||60|30|" + TW_PINS + "|TWENTY_MCP_ENABLED|||||",
-              "todos-*|Todo lists|0||||60|30|tasks_list tasks_read tasks_create tasks_update "
+              "crm-*|Twenty CRM|1||||60||" + TW_PINS + "|TWENTY_MCP_ENABLED|||||",
+              "todos-*|Todo lists|0||||60||tasks_list tasks_read tasks_create tasks_update "
               "projects_list projects_create|VIKUNJA_MCP_ENABLED|||||"])
 
 # A broken manifest with mcp.instances still names its prefix, off, so the

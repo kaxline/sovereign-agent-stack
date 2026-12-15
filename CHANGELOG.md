@@ -10,6 +10,27 @@ the stack under another app.
 
 ### Breaking
 
+- The add-on manifest no longer has `publisher`, `minStackVersion` or
+  `maxStackVersion`, and `mcp.connectTimeout` (with `mcp.env.connectTimeout`)
+  is optional. The validator refuses the three removed keys like any unknown
+  top-level field (`manifest has unknown fields: ...`), so a third-party
+  manifest that still sets them is skipped until they are deleted. No built-in
+  add-on sets `connectTimeout` any more, so the `mcp-plan` and
+  `instances-plan` `connect_timeout` and `connect` fields are empty; the
+  fields stay in place for parsers. The Hermes bootstrap's
+  `register_mcp_server`, `write_bearer_mcp_entry` and `write_headers_mcp_entry`
+  lost their connect-timeout argument (it was never written). The
+  `hermes` service no longer sets `LIGHTRAG_MCP_CONNECT_TIMEOUT`,
+  `CALDAV_MCP_CONNECT_TIMEOUT`, `TWENTY_MCP_CONNECT_TIMEOUT`,
+  `OPENCODE_MCP_CONNECT_TIMEOUT`, `SQL_MCP_CONNECT_TIMEOUT`,
+  `VIKUNJA_MCP_CONNECT_TIMEOUT`, `MAIL_MCP_CONNECT_TIMEOUT`,
+  `MAIL_DRAFTS_MCP_CONNECT_TIMEOUT`, `GPTR_MCP_CONNECT_TIMEOUT` or
+  `MESSAGES_MCP_CONNECT_TIMEOUT`; setting them in `.env` has no effect (they
+  had none on Hermes v1.0.0). `LLM_CONNECT_TIMEOUT` is unchanged.
+- `HERMES_BROWSER_PROFILE_NAME` and `HERMES_API_PROFILE_NAME` are gone. The
+  Hermes profiles are always `browser` and `api-server`; the bootstrap keys
+  several settings on the name `browser`, so a rename dropped them. A value
+  left in `.env` is ignored.
 - The add-on manifest validator refuses a setting name, in `settings` or
   `instances.settings`, that does not start with a letter or holds anything
   but letters, digits, `-` and `_`, with `settings.<name>: name must start
@@ -97,6 +118,9 @@ the stack under another app.
   which gateway build it reached. It was always `dev`: the
   `CLIENT_GATEWAY_VERSION` variable it read was set nowhere, and the gateway
   no longer reads it. See "ACP pin" in `compose/client-gateway/ACP.md`.
+- The hermes bootstrap's skip stamp now covers the web-browser token file, by
+  mtime. After the token file was replaced by hand, the next start skipped the
+  bootstrap and attended profiles kept the old `WEB_BROWSER_AGENT_TOKEN`.
 - messages-mcp's `/watermark` answers 503 when its index can't be opened, as
   mail-mcp's does. It answered 200 `unavailable`, which the messages triage
   job took for a new watermark, so each index outage cost a model run or two.
@@ -189,6 +213,9 @@ the stack under another app.
   reason `client too slow` and handles it as a dropped connection. Replies
   to the client's own requests, including a `session/load` replay, wait for
   room instead. See "Slow clients" in `compose/client-gateway/ACP.md`.
+- `HERMES_PROJECTS_LIBRARY_ROOT` and `HERMES_PROJECTS_LIBRARY_DENYLIST` are no
+  longer read. Nothing in the stack set them: the projects library is always
+  `/opt/projects`, with no folder excluded by name.
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from
   `COMPOSE_PROFILES`. That was the profile's name before `core`; no compose
   profile has it now, so a value left in `.env` selects nothing.

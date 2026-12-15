@@ -32,7 +32,7 @@ for profile in "" browser; do
   run "$profile"; got "$DRAFTS"
   p="${profile:-default}"
   expect_calls "${p} should register the two draft tools and pin them" \
-    "register:${p}:drafts:Mail drafts (no sending):${URL}:60:30:${TOOLS}" \
+    "register:${p}:drafts:Mail drafts (no sending):${URL}:60:${TOOLS}" \
     "drop:${p}:drafts:${URL}" \
     "pin:${p}:drafts:${TOOLS}"
 done
@@ -48,19 +48,19 @@ for profile in "" browser; do
   p="${profile:-default}"
   expect_calls "${p}: drafts on, mail off registers drafts and drops mail" \
     "drop:${p}::${MAIL_URL}" \
-    "register:${p}:drafts:Mail drafts (no sending):${URL}:60:30:${TOOLS}" \
+    "register:${p}:drafts:Mail drafts (no sending):${URL}:60:${TOOLS}" \
     "drop:${p}:drafts:${URL}" \
     "pin:${p}:drafts:${TOOLS}"
 done
 
 # MAIL_DRAFTS_MCP_URL and its timeouts still override the manifest.
-export MAIL_DRAFTS_MCP_URL="http://elsewhere:9000/mcp" MAIL_DRAFTS_MCP_TIMEOUT=90 MAIL_DRAFTS_MCP_CONNECT_TIMEOUT=45
+export MAIL_DRAFTS_MCP_URL="http://elsewhere:9000/mcp" MAIL_DRAFTS_MCP_TIMEOUT=90
 run browser; got "$DRAFTS"
 expect_calls "MAIL_DRAFTS_MCP_* overrides the manifest" \
-  "register:browser:drafts:Mail drafts (no sending):http://elsewhere:9000/mcp:90:45:${TOOLS}" \
+  "register:browser:drafts:Mail drafts (no sending):http://elsewhere:9000/mcp:90:${TOOLS}" \
   "drop:browser:drafts:http://elsewhere:9000/mcp" \
   "pin:browser:drafts:${TOOLS}"
-unset MAIL_DRAFTS_MCP_URL MAIL_DRAFTS_MCP_TIMEOUT MAIL_DRAFTS_MCP_CONNECT_TIMEOUT
+unset MAIL_DRAFTS_MCP_URL MAIL_DRAFTS_MCP_TIMEOUT
 
 # reconcile_stack_eager_tools re-pins the same tools under both names.
 pins=" $(addon_mcp_pin_args browser) "

@@ -431,7 +431,7 @@ services:
       - HERMES_GID=${HERMES_GID:-1000}
       - TZ=${TZ:-UTC}
       - HERMES_TERMINAL_BACKEND=${HERMES_TERMINAL_BACKEND:-ssh}
-      - HERMES_API_PROFILE_NAME=${HERMES_API_PROFILE_NAME:-api-server}
+      - HERMES_API_PROFILE_NAME=api-server
       - HERMES_API_MAX_TURNS=${HERMES_API_MAX_TURNS:-20}
       # The gateway listens on 8643 in the container whatever the host port:
       # the healthcheck, the compat proxy and in-network clients use 8643.
@@ -455,15 +455,12 @@ services:
       - LIGHTRAG_MCP_URL=${LIGHTRAG_MCP_URL:-http://lightrag-mcp:8000/mcp}
       - LIGHTRAG_MCP_ENABLED=${LIGHTRAG_MCP_ENABLED:-0}
       - LIGHTRAG_MCP_TIMEOUT=${LIGHTRAG_MCP_TIMEOUT:-120}
-      - LIGHTRAG_MCP_CONNECT_TIMEOUT=${LIGHTRAG_MCP_CONNECT_TIMEOUT:-30}
       # CalDAV calendars: one MCP entry per account in the add-on's instance store. docs/calendar.md
       - CALDAV_MCP_ENABLED=${CALDAV_MCP_ENABLED:-0}
       - CALDAV_MCP_TIMEOUT=${CALDAV_MCP_TIMEOUT:-60}
-      - CALDAV_MCP_CONNECT_TIMEOUT=${CALDAV_MCP_CONNECT_TIMEOUT:-30}
       # Twenty CRM: one MCP entry per workspace in the add-on's instance store. docs/crm.md
       - TWENTY_MCP_ENABLED=${TWENTY_MCP_ENABLED:-0}
       - TWENTY_MCP_TIMEOUT=${TWENTY_MCP_TIMEOUT:-60}
-      - TWENTY_MCP_CONNECT_TIMEOUT=${TWENTY_MCP_CONNECT_TIMEOUT:-30}
       # 0: local workspaces aren't registered (no twenty-server to reach).
       - TWENTY_LOCAL_ENABLED=${TWENTY_LOCAL_ENABLED:-0}
       # Twenty's instance store (one MCP entry per workspace), mounted below.
@@ -475,29 +472,24 @@ services:
       - OPENCODE_MCP_URL=${OPENCODE_MCP_URL:-http://opencode-mcp:8000/sse}
       - OPENCODE_MCP_ENABLED=${OPENCODE_MCP_ENABLED:-0}
       - OPENCODE_MCP_TIMEOUT=${OPENCODE_MCP_TIMEOUT:-600}
-      - OPENCODE_MCP_CONNECT_TIMEOUT=${OPENCODE_MCP_CONNECT_TIMEOUT:-30}
       # SQL MCP (db profile): ro on api-server, rw on default + browser.
       - SQL_MCP_ENABLED=${SQL_MCP_ENABLED:-0}
       - SQL_MCP_RO_URL=${SQL_MCP_RO_URL:-http://sql-mcp-ro:8000/sse}
       - SQL_MCP_RW_URL=${SQL_MCP_RW_URL:-http://sql-mcp-rw:8000/sse}
       - SQL_MCP_TIMEOUT=${SQL_MCP_TIMEOUT:-60}
-      - SQL_MCP_CONNECT_TIMEOUT=${SQL_MCP_CONNECT_TIMEOUT:-30}
       # Vikunja MCP (todo-mcp profile): one MCP entry per list store in the add-on's instance store.
       - VIKUNJA_MCP_ENABLED=${VIKUNJA_MCP_ENABLED:-0}
       # 0: the bundled instance (main) isn't registered (no vikunja to reach).
       - VIKUNJA_LOCAL_ENABLED=${VIKUNJA_LOCAL_ENABLED:-0}
       - VIKUNJA_MCP_TIMEOUT=${VIKUNJA_MCP_TIMEOUT:-60}
-      - VIKUNJA_MCP_CONNECT_TIMEOUT=${VIKUNJA_MCP_CONNECT_TIMEOUT:-30}
       # Mail MCP (mail profile): default + browser only, never api-server.
       - MAIL_MCP_ENABLED=${MAIL_MCP_ENABLED:-0}
       - MAIL_MCP_URL=${MAIL_MCP_URL:-http://mail-mcp:8000/mcp}
       - MAIL_MCP_TIMEOUT=${MAIL_MCP_TIMEOUT:-60}
-      - MAIL_MCP_CONNECT_TIMEOUT=${MAIL_MCP_CONNECT_TIMEOUT:-30}
       # Mail drafts MCP (mail-drafts profile): default + browser only, never api-server.
       - MAIL_DRAFTS_ENABLED=${MAIL_DRAFTS_ENABLED:-0}
       - MAIL_DRAFTS_MCP_URL=${MAIL_DRAFTS_MCP_URL:-http://mail-drafts-mcp:8000/mcp}
       - MAIL_DRAFTS_MCP_TIMEOUT=${MAIL_DRAFTS_MCP_TIMEOUT:-60}
-      - MAIL_DRAFTS_MCP_CONNECT_TIMEOUT=${MAIL_DRAFTS_MCP_CONNECT_TIMEOUT:-30}
       # Email add-on (profiles email, email-drafts): default + browser only, never api-server.
       - EMAIL_ENABLED=${EMAIL_ENABLED:-0}
       - EMAIL_DRAFTS_ENABLED=${EMAIL_DRAFTS_ENABLED:-0}
@@ -509,14 +501,12 @@ services:
       - GPTR_MCP_ENABLED=${GPTR_MCP_ENABLED:-0}
       - GPTR_MCP_URL=${GPTR_MCP_URL:-http://gptr-mcp:8000/sse}
       - GPTR_MCP_TIMEOUT=${GPTR_MCP_TIMEOUT:-900}
-      - GPTR_MCP_CONNECT_TIMEOUT=${GPTR_MCP_CONNECT_TIMEOUT:-30}
       # Bitwarden broker's login backend (bitwarden profile): default + browser only.
       - BITWARDEN_ENABLED=${BITWARDEN_ENABLED:-0}
       # Messages MCP (messages profile): default + browser only, never api-server.
       - MESSAGES_MCP_ENABLED=${MESSAGES_MCP_ENABLED:-0}
       - MESSAGES_MCP_URL=${MESSAGES_MCP_URL:-http://messages-mcp:8000/mcp}
       - MESSAGES_MCP_TIMEOUT=${MESSAGES_MCP_TIMEOUT:-60}
-      - MESSAGES_MCP_CONNECT_TIMEOUT=${MESSAGES_MCP_CONNECT_TIMEOUT:-30}
       # The default profile's webhook route for new-message events checks this.
       - MESSAGES_WEBHOOK_SECRET=${MESSAGES_WEBHOOK_SECRET:-}
       - MESSAGES_WEBHOOK_PORT=${MESSAGES_WEBHOOK_PORT:-8646}
@@ -572,7 +562,7 @@ services:
       service: hermes-api-bootstrap
     user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
     environment:
-      - HERMES_API_PROFILE_NAME=${HERMES_BROWSER_PROFILE_NAME:-browser}
+      - HERMES_API_PROFILE_NAME=browser
       # Interactive chat: a human is watching and can interrupt, and the tight
       # unattended cap would only truncate useful work mid-task.
       - HERMES_API_MAX_TURNS=${HERMES_BROWSER_MAX_TURNS:-60}

@@ -38,14 +38,18 @@ The stack changes it at container start: cont-init scripts in `compose/hermes/` 
 scripts that edit files under `/opt/hermes`, copy modules beside them and install the `bwbroker`
 plugin. Each patch anchors on text in the pinned release, so a bump means running the re-test
 commands below and `make hermes-image-test`. An overlay whose anchor no longer matches logs a
-warning and leaves Hermes unpatched; the container still starts.
+warning and leaves Hermes unpatched; the container still starts. The `client-gateway` image
+is built `FROM` the same Hermes tag (`HERMES_AGENT_IMAGE_TAG`), so a bump rebuilds it, and
+`scripts/test-client-gateway-*.py` belong to the bump's re-tests.
 
 The overlays fall into three classes:
 
 - **upstream**: a general fix or feature Hermes could take. A draft in `docs/upstream/` exists or
   is planned; the Upstream column says which. None is filed yet.
 - **client API**: the wire shape is something clients rely on whatever agent runs behind the
-  stack. The overlay stays as the Hermes implementation until a neutral client API replaces it.
+  stack. The overlay stays as the Hermes implementation. The `client-gateway` service
+  (ACP v1) maps two of them: `client-context` (ACP `systemPrompt` becomes `context`) and
+  `history-budget` (`_meta` `historyBudget` becomes `history_budget`).
 - **adapter**: Hermes-specific behaviour or plumbing that stays in `compose/hermes/`.
 
 `block-native-web-tools` and `11-warmup-uv-cache` have no re-test command.
@@ -69,7 +73,7 @@ The overlays fall into three classes:
 | `kanban-wake` | over | Re-keys `kanban_notify_subs` through the compression lineage so `tui` subscriptions keep receiving events; repairable `gave_up` text. | adapter | stays in the adapter | `scripts/test-kanban-wake.py` |
 | `kanban-hold` | over | `hold: true` on the dashboard's `POST /runs/{run_id}/terminate` moves the task to a sticky `blocked` in one transaction, then stops the worker; run outcome `blocked` with `operator_stop`. One upstream file (`plugin_api.py`). | upstream | [draft](../upstream/kanban-terminate-hold.md), not filed | `scripts/test-kanban-hold.py --image` |
 | `dashboard-board` | over | Kanban page honours `?task=<id>&board=<slug>`; `?embed=1` hides sidebar and headers. | adapter | stays in the adapter | `scripts/test-dashboard-handoff.py` (covers the same container start; no dedicated board test) |
-| `projects-library` | over | Merges the `/opt/projects` folder library into `projects.list` / `projects.tree`; a side patch changes [Hermes WebUI](#hermes-webui). | adapter | stays in the adapter | `python3 scripts/test-project-sources.py` (`make project-sources-test`) covers the host indexer only; neither patch has a dedicated test |
+| `projects-library` | over | Merges the `/opt/projects` folder library into `projects.list` / `projects.tree`; a side patch changes [Hermes WebUI](#hermes-webui). | adapter | stays in the adapter | `python3 scripts/test-projects-library.py` (merge logic and both patches); `python3 scripts/test-project-sources.py` (`make project-sources-test`) covers the host indexer |
 
 ### Credential handling
 
@@ -140,4 +144,4 @@ starts unpatched.
 
 | Overlay | Over cap | What it changes | Class | Upstream | Re-test |
 |---|---|---|---|---|---|
-| `patch-webui-projects-library` | over | Appends a wrapper to `api/workspace.py` that rebinds `load_workspaces` to merge in the `/opt/projects` folders. Anchors on the stock `def load_workspaces(` line and needs the file's `logger` and `Path` import. | adapter | stays in the adapter | none |
+| `patch-webui-projects-library` | over | Appends a wrapper to `api/workspace.py` that rebinds `load_workspaces` to merge in the `/opt/projects` folders. Anchors on the stock `def load_workspaces(` line and needs the file's `logger` and `Path` import. | adapter | stays in the adapter | `python3 scripts/test-projects-library.py` (skips when the WebUI image is not local) |
