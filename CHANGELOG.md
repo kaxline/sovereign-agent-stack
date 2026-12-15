@@ -27,6 +27,10 @@ the stack under another app.
   `MAIL_DRAFTS_MCP_CONNECT_TIMEOUT`, `GPTR_MCP_CONNECT_TIMEOUT` or
   `MESSAGES_MCP_CONNECT_TIMEOUT`; setting them in `.env` has no effect (they
   had none on Hermes v1.0.0). `LLM_CONNECT_TIMEOUT` is unchanged.
+- `HERMES_BROWSER_PROFILE_NAME` and `HERMES_API_PROFILE_NAME` are gone. The
+  Hermes profiles are always `browser` and `api-server`; the bootstrap keys
+  several settings on the name `browser`, so a rename dropped them. A value
+  left in `.env` is ignored.
 - The add-on manifest validator refuses a setting name, in `settings` or
   `instances.settings`, that does not start with a letter or holds anything
   but letters, digits, `-` and `_`, with `settings.<name>: name must start
@@ -109,6 +113,9 @@ the stack under another app.
 
 ### Fixed
 
+- The hermes bootstrap's skip stamp now covers the web-browser token file, by
+  mtime. After the token file was replaced by hand, the next start skipped the
+  bootstrap and attended profiles kept the old `WEB_BROWSER_AGENT_TOKEN`.
 - messages-mcp's `/watermark` answers 503 when its index can't be opened, as
   mail-mcp's does. It answered 200 `unavailable`, which the messages triage
   job took for a new watermark, so each index outage cost a model run or two.
@@ -193,6 +200,9 @@ the stack under another app.
   `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
+- `HERMES_PROJECTS_LIBRARY_ROOT` and `HERMES_PROJECTS_LIBRARY_DENYLIST` are no
+  longer read. Nothing in the stack set them: the projects library is always
+  `/opt/projects`, with no folder excluded by name.
 - `setup.sh` and `sync-profiles.sh` no longer remove `hermes-webui` from
   `COMPOSE_PROFILES`. That was the profile's name before `core`; no compose
   profile has it now, so a value left in `.env` selects nothing.

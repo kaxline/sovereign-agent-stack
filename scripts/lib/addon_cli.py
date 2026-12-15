@@ -25,8 +25,9 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         gate flags from the stored settings.
     connect-endpoint SID SLUG --endpoint URL [--replace]
         Stores SLUG as an endpoint instance (addon_store.apply_endpoint_instance)
-        from the JSON {"access", "trust", "ro", "rw"} on stdin; trust defaults
-        to trusted, rw is needed only for write access. Prints `replaced` when
+        from the JSON {"access", "trust", "bind", "ro", "rw"} on stdin; trust
+        defaults to trusted, rw is needed only for write access. `bind` maps
+        profile to ro or rw and is checked as configure checks it. Prints `replaced` when
         SLUG existed, else `new`. An existing SLUG without --replace exits 2
         with "slug: exists".
     instances SID [--flags JSON]

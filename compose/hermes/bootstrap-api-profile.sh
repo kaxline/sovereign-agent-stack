@@ -1,11 +1,15 @@
 #!/bin/sh
 # Idempotent bootstrap for a Hermes gateway profile (max_turns, toolset, API port).
 #
-# Runs once per profile. The `api-server` profile is the unattended default; the
-# `browser` profile (Hermes WebUI) reuses this script with a different name,
-# port, turn cap, and toolset. Every profile-specific value is an env var, and
-# the default-profile side effects below are idempotent, so running this a
-# second time for a second profile is safe.
+# Runs once per profile. The profile names are fixed: `api-server` is the
+# unattended default and `browser` is the Hermes WebUI profile. Compose picks
+# which one a container bootstraps by setting HERMES_API_PROFILE_NAME to the
+# literal name. Most other values here (port, turn cap, toolset) are env vars,
+# but these apply only to the profile named `browser`: the session_search
+# pinning (also on for the hermes-cli toolset), the model.max_tokens cap, the
+# auto-title setting and the signal-adapter pin. The default-profile side
+# effects below are idempotent, so running this a second time for a second
+# profile is safe.
 set -e
 
 HERMES_HOME="${HERMES_HOME:-/opt/data}"
@@ -112,9 +116,11 @@ sha256_stdin() {
 # what the last complete run recorded:
 #
 # - inputs: this script, the profile's env file, the
-#   add-on instances (key files by name and mtime), the add-on manifests and their reader, the
-#   image, and every environment variable this container gets. One stamp per
-#   profile under STAMP_DIR.
+#   add-on instances (key files by name and mtime), the web-browser token file
+#   (by mtime), the add-on manifests and their reader, the image, and every
+#   environment variable this container gets. Every file the bootstrap copies
+#   from belongs here, or a replaced file is not picked up until another input
+#   changes. One stamp per profile under STAMP_DIR.
 # - state: every file the bootstrap writes, in the default profile and every
 #   named profile. One stamp shared by both bootstraps, written by whichever
 #   ran last. A config edited by hand or by Hermes, or a profile added or
@@ -144,6 +150,9 @@ bootstrap_inputs_hash() {
       [ -f "$_bih_f" ] || continue
       echo "$_bih_f $(stat -c %Y "$_bih_f" 2>/dev/null || stat -f %m "$_bih_f" 2>/dev/null || echo unknown)"
     done
+    # set_browser_cdp_url copies this token into each attended profile's .env.
+    _bih_f="${WEB_BROWSER_TOKEN_FILE:-/run/web-browser/agent}"
+    echo "web-browser-token $_bih_f $(stat -c %Y "$_bih_f" 2>/dev/null || stat -f %m "$_bih_f" 2>/dev/null || echo none)"
     # A changed add-on manifest, or reader, changes what gets registered.
     echo "addons"
     cat "$ADDON_MANIFEST_PY" 2>/dev/null || true

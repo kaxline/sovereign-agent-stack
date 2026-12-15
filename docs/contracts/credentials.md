@@ -12,7 +12,7 @@ A credential backend gives the agent's browser:
 
 | Operation | What it does |
 |---|---|
-| List logins | Opaque handles with a label, the username, the origins the login is for and whether it has TOTP. No values |
+| List logins | Opaque handles with a label, the username, the origins the login is for, whether it has TOTP and `sign_in_only`, which tells the agent to use sign in because a fill is refused for that login. No values |
 | Fill | Writes the password or a TOTP code for a handle into a field of a browser page, given the page's CDP target. Refuses a page whose origin isn't one of the login's. Returns whether it filled, the origin and redaction digests of the value, never the value |
 | Sign in | Signs a handle in to its site in a browser the agent cannot reach, step by step, and hands the resulting session to a page of the agent's browser. Returns page snapshots without input values, and the handover's origin and cookie count. No value and no redaction digest |
 | Request access | Records that the agent asked for a login it doesn't have, for a site and with a reason. The person approves outside the chat |
@@ -48,7 +48,9 @@ gateway, and `vault`, the route to the local Vaultwarden. `bitwarden-egress`, wh
 joins, is its route to Bitwarden's servers and, through `host.docker.internal`
 (`extra_hosts: host-gateway`), to Boundary's relay on the host's loopback. It listens on
 `0.0.0.0:8099` and every call must carry the bearer token in `<add-on data dir>/broker-api/api-token`, which `./scripts/vault.sh api-token` creates and
-`hermes` mounts read-only at `/run/bitwarden/api-token`.
+`hermes` mounts read-only at `/run/bitwarden/api-token`. Agent code can read that token, so
+the guarantee that a value never reaches the agent rests on no route returning one; see
+[Bitwarden](../bitwarden.md) and [SECURITY.md](../../SECURITY.md).
 
 The add-on's `secrets/` folder (`<add-on data dir>/secrets`) holds each account's `client_id`, the
 local account's API key and master password, the local Vaultwarden's CA certificate, and

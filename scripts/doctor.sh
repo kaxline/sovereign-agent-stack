@@ -552,7 +552,7 @@ if [[ "$signal_enabled" -eq 1 ]]; then
   fi
   data_dir="$(env_get SIGNAL_CLI_DATA_DIR "${HOME}/.local/share/signal-cli")"
   data_dir="${data_dir/\$HOME/$HOME}"
-  data_dir="${data_dir/#\~/$HOME}"
+  data_dir="$(expand_user_path "$data_dir")"
   if [[ -d "$data_dir" ]]; then
     ok "SIGNAL_CLI_DATA_DIR exists (${data_dir})"
   else
