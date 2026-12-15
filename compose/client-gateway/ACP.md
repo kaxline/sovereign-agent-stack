@@ -80,7 +80,7 @@ gateway writes to the socket in order. Frames that answer the client's own reque
 error replies and a `session/load` replay) wait for room in the queue, so a long replay reaches the
 client whole. Updates and requests from a session go to each watcher's queue without waiting for
 any socket, so a client that stops reading does not hold up the other watchers or the turn. When
-one of those finds 256 frames waiting in a connection's queue, the gateway closes the socket with
+one of those finds 1024 frames waiting in a connection's queue, the gateway closes the socket with
 code 1008 and reason `client too slow`, and treats it as a dropped connection: it stops watching its
 sessions, its requests other than `session/prompt` are cancelled, its turns keep running, and
 permission requests waiting on it count as unanswered. A client that reconnects and loads the
