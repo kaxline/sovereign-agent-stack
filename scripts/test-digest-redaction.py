@@ -223,10 +223,7 @@ os.makedirs("/tmp/dr", exist_ok=True)
 with open("/tmp/dr/digest_redaction.py", "w") as fh:
     fh.write(sys.stdin.read())
 env = dict(os.environ, DIGEST_REDACTION_BOOTSTRAP="/tmp/dr")
-for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-digest-redaction.py"], capture_output=True, text=True, env=env)
-    assert out.returncode == 0, out.stdout + out.stderr
-assert "already applied" in out.stdout, out.stdout
+assert_applies_once("patch-digest-redaction.py", env)
 # v0.23.2 moved the registry to agent/redact_vault_values.py; agent.redact re-exports it.
 split = os.path.isfile("/opt/hermes/agent/redact_vault_values.py")
 src = open("/opt/hermes/agent/redact_vault_values.py" if split else "/opt/hermes/agent/redact.py").read()
@@ -284,7 +281,7 @@ def main() -> None:
     test_malformed_entries_ignored()
     test_timing()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER, stdin=MODULE.read_text(encoding="utf-8"))
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER, stdin=MODULE.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
