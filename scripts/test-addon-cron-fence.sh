@@ -71,7 +71,8 @@ printf '{"server": "local", "sync_id": "s1", "bind": {"default": "rw"}}\n' > "$w
 mkdir -p "$work/addon-data/caldav/instances"
 printf '{"url": "https://cal.example.com/dav", "username": "someone"}\n' > "$work/addon-data/caldav/instances/work.json"
 fn_source "$BOOTSTRAP" fence_mail_from_cron > "$work/fence.sh"
-for fn in is_true config_path_for for_each_profile fence_mail_from_cron_all_profiles; do
+cat "$ROOT/scripts/lib/hermes_profiles.sh" > "$work/sweep.sh"
+for fn in is_true config_path_for for_each_profile for_each_other_profile fence_mail_from_cron_all_profiles; do
   fn_source "$BOOTSTRAP" "$fn" >> "$work/sweep.sh"
 done
 # A Hermes home with the bootstrap's own profile, an agent made by

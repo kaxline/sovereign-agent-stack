@@ -22,6 +22,9 @@ mkdir -p "${tmp}/bin" "${tmp}/bootstrap" "${tmp}/addon-data/twenty/instances" \
   "${tmp}/addon-data/twenty/secrets" "${tmp}/addon-data/caldav/instances" \
   "${home}/profiles/api-server" "${home}/profiles/browser" "${home}/profiles/worker"
 printf 'model:\n  default: test\n' > "${home}/config.yaml"
+# worker is a profile without a config.yaml yet: SOUL.md is what
+# `hermes profile create` leaves, and enough for Hermes to list it.
+printf 'synthetic\n' > "${home}/profiles/worker/SOUL.md"
 printf 'API_SERVER_KEY=api-key\n' > "${tmp}/bootstrap/api-server.env"
 printf 'API_SERVER_KEY=browser-key\n' > "${tmp}/bootstrap/browser.env"
 
@@ -63,6 +66,7 @@ run() {
   _status=0
   env -i PATH="${tmp}/bin:/usr/bin:/bin:/usr/local/bin" \
     HERMES_HOME="$home" \
+    HERMES_PROFILES_SH="${ROOT}/scripts/lib/hermes_profiles.sh" \
     HERMES_API_PROFILE_NAME="$_profile" \
     BOOTSTRAP_API_ENV="${tmp}/bootstrap/${_profile}.env" \
     ADDON_DATA_DIR="${tmp}/addon-data" \
@@ -171,7 +175,14 @@ expect_full "default token path was skipped" api-server
 expect_skip "api-server not skipped before the config edit" api-server
 printf 'model:\n  default: edited\n' > "${home}/config.yaml"
 expect_full "hand-edited config.yaml was skipped" api-server
+# A folder that is not a profile yet (a memories/ bind-mount target) changes
+# nothing and gets nothing written into it.
+mkdir -p "${home}/profiles/shell/memories"
+expect_skip "a folder that is not a profile forced a full run" api-server
+run api-server HERMES_BOOTSTRAP_FORCE=1 || fail "forced run exited non-zero"
+grep -q "^shell	" "${tmp}/queue" && fail "the bootstrap queued keys for a folder that is not a profile"
 mkdir -p "${home}/profiles/new-worker"
+printf 'synthetic\n' > "${home}/profiles/new-worker/SOUL.md"
 expect_full "new profile was skipped" api-server
 grep -q "^new-worker	terminal.backend	ssh$" "${tmp}/queue" || fail "new profile not swept"
 
