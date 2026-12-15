@@ -262,6 +262,10 @@ def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile:
     if "headers" in inst and not endpoint_inst:
         filled_map, empty = {}, ""
         for hname, htemplate in inst["headers"].items():
+            bare = SETTING_REF_RE.fullmatch(htemplate)
+            if (bare and schema.get(bare.group(1), {}).get("optional")
+                    and not values.get(bare.group(1))):
+                continue
             value = SETTING_REF_RE.sub(
                 lambda m: values.get(m.group(1)) if isinstance(values.get(m.group(1)), str) else "",
                 htemplate)

@@ -116,8 +116,10 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
     Without `auth` the entry takes no key, and the bootstrap writes
     `tools.include`: `tools` less `writeTools` at `ro`.
   - `headers` (optional, not with `auth`): a map from header name to a
-    template. `{setting:<name>}` names a `url` or `string` instance setting
-    and is filled verbatim; `{secret:<name>}`, at most once across all
+    template. `{setting:<name>}` names a `url`, `string` or `choice` instance
+    setting and is filled verbatim. A header whose whole template is
+    `{setting:<name>}` for an `optional` setting is left out when that
+    setting is empty, and the instance still registers; `{secret:<name>}`, at most once across all
     headers, names a stored `secret` instance setting (not `transient`). The
     bootstrap writes that secret into the profile's `.env` as
     `<NAME>_<SETTING>` (`caldav-work-cal` and `password` give

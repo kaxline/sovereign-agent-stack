@@ -2012,7 +2012,7 @@ refused("mcp.instances.headers with a bad header name", hdr_manifest({"X Dav": "
 refused("mcp.instances.headers naming a header twice",
         hdr_manifest({"X-Dav": "{setting:url}", "x-dav": "{setting:username}"}), "HTTP header name")
 refused("mcp.instances.headers naming a bool setting", hdr_manifest({"X-Dav": "{setting:local}"}),
-        "not a url or string")
+        "not a url, string or choice")
 refused("mcp.instances.headers {secret:} naming a string", hdr_manifest({"X-Dav": "{secret:username}"}),
         "stored secret")
 refused("mcp.instances.headers {secret:} naming a transient secret",
@@ -2024,6 +2024,42 @@ refused("mcp.instances.headers with two secrets",
         "one {secret:<name>}")
 refused("mcp.instances.headers with an unknown placeholder", hdr_manifest({"X-Dav": "{slug}"}),
         "the only placeholders")
+# Header templates may name choice settings, and a bare {setting:<name>} for an
+# optional setting that has no value leaves its header out instead of turning
+# the instance off.
+CH_SETTINGS = {"service": {"type": "choice", "options": ["simplelogin", "addy"]},
+               "domain": {"type": "string", "optional": True},
+               "token": {"type": "secret"}}
+CH_HDR = {"X-Svc": "{setting:service}", "X-Domain": "{setting:domain}", "X-Key": "{secret:token}"}
+check("mcp.instances.headers may name a choice setting",
+      not any("X-Svc" in e for e in am.validate(hdr_manifest(CH_HDR, CH_SETTINGS))),
+      str(am.validate(hdr_manifest(CH_HDR, CH_SETTINGS))))
+
+
+def ch_row(headers, values):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "addons" / "gptr").mkdir(parents=True)
+        (root / "addons" / "gptr" / "addon.json").write_text(am.canonical(hdr_manifest(headers, CH_SETTINGS)))
+        store = root / "data" / "gptr"
+        (store / "instances").mkdir(parents=True)
+        (store / "secrets").mkdir()
+        (store / "instances" / "home.json").write_text(json.dumps(values))
+        (store / "secrets" / "home.token").write_text("fake-token")
+        lines = am.instances_plan(root / "addons", root / "data", "default", {"GPTR_MCP_ENABLED": "1"})
+        return next((l.split("|") for l in lines if l.split("|")[0] == "crm-home"), None)
+
+
+r = ch_row(CH_HDR, {"service": "simplelogin"})
+check("an empty optional bare header is left out and the instance stays on",
+      r is not None and r[2] == "1"
+      and json.loads(r[13]) == {"X-Svc": "simplelogin", "X-Key": "${CRM_HOME_TOKEN}"}, str(r))
+r = ch_row(CH_HDR, {"service": "simplelogin", "domain": "d.example.com"})
+check("a set optional header is filled",
+      r is not None and r[2] == "1" and json.loads(r[13]).get("X-Domain") == "d.example.com", str(r))
+r = ch_row({**CH_HDR, "X-Domain": "prefix-{setting:domain}"}, {"service": "simplelogin"})
+check("only a bare optional ref is left out; one inside other text fills empty",
+      r is not None and r[2] == "1" and json.loads(r[13]).get("X-Domain") == "prefix-", str(r))
 check("instance_key_env takes a suffix",
       am.instance_key_env("caldav-work-cal", "password") == "CALDAV_WORK_CAL_PASSWORD"
       and am.instance_key_env("crm-sales-eu") == "CRM_SALES_EU_KEY")

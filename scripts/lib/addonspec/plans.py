@@ -326,8 +326,9 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
     headers is empty unless the entry has mcp.instances.headers. Then it is a
     JSON object of the filled headers, with the secret as ${<keyenv>}, and
     keyenv and keyfile name the secret's key as for auth; header and scheme
-    stay empty. An instance whose header would be empty or hold a control
-    character is off with reason header.
+    stay empty. A header that is exactly {setting:<optional setting>} is left
+    out when the setting is empty. An instance whose other header would be
+    empty or hold a control character is off with reason header.
 
     An endpoint instance (connect --endpoint) uses endpoint_auth for its
     header, scheme and key, ignores mcp.instances.headers, and its stored
