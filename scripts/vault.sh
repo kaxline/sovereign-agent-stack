@@ -19,6 +19,8 @@ source "${ROOT}/scripts/lib/secret.sh"
 source "${ROOT}/scripts/lib/python.sh"
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
+# shellcheck source=lib/hermes_profiles.sh
+source "${ROOT}/scripts/lib/hermes_profiles.sh"
 
 # JSON lines and stderr text follow docs/extending.md#json-lines.
 # shellcheck disable=SC2034  # read by lib/json-lines.sh
@@ -1373,11 +1375,16 @@ cmd_api_token() {
 # reload-plugins control verb. Tools reach new sessions; open ones keep theirs.
 # A marker stays until a reload succeeds. With hermes stopped there is nothing
 # to reload: it loads the config when it starts, and the marker is cleared later.
+# plugins_marked NAME DIR: sets cmd_reload_plugins' found when DIR has the marker.
+plugins_marked() {
+  [[ -e "$2/$PLUGINS_MARKER" ]] && found=1
+  return 0
+}
+
 cmd_reload_plugins() {
-  local m found=""
-  for m in "$HERMES_DATA_DIR/$PLUGINS_MARKER" "$HERMES_DATA_DIR"/profiles/*/"$PLUGINS_MARKER"; do
-    [[ -e "$m" ]] && found=1
-  done
+  local found=""
+  [[ -e "$HERMES_DATA_DIR/$PLUGINS_MARKER" ]] && found=1
+  hermes_each_live_profile "$HERMES_DATA_DIR" plugins_marked
   [[ -n "$found" ]] || return 0
   command -v docker >/dev/null 2>&1 || return 0
   svc_running hermes || return 0
@@ -1389,15 +1396,15 @@ from pathlib import Path
 
 sys.path.insert(0, "/opt/hermes")
 from gateway.control_socket import reload_gateway_plugins
+sys.path.insert(0, "/bootstrap")
+from hermes_profiles import live_homes
 
 marker = sys.argv[1]
 root = Path(os.environ.get("HERMES_HOME") or "/opt/data")
-homes = [root] + sorted(p for p in (root / "profiles").glob("*") if p.is_dir())
-for home in homes:
+for name, home in live_homes(root):
     flag = home / marker
     if not flag.exists():
         continue
-    name = "default" if home == root else home.name
     answer = reload_gateway_plugins(home)
     if answer is None and home != root:  # a profile the multiplexer serves
         answer = reload_gateway_plugins(root, profile_home=home)

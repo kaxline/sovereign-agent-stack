@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Let a client wake a parked MCP server, and tune the parked probe per server.
 
-Compatibility overlay (not upstream). Copies mcp_wake.py into tools/ and:
+Compatibility overlay (not upstream). Copies mcp_wake.py and the hermes_profiles.py
+it reads into tools/ and:
 
 - reads ``mcp_servers.<name>.parked_retry_interval`` when a server parks
   (tools/mcp/connection.py from v1.0.0, tools/mcp/server_run.py on v0.23.6), and marks the task parked
@@ -15,6 +16,9 @@ Compatibility overlay (not upstream). Copies mcp_wake.py into tools/ and:
 See mcp_wake.py for the design and docs/extending.md for the contract.
 """
 from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
 
 from overlay_patch import BOOTSTRAP, ROOT, edit, install
 
@@ -171,6 +175,10 @@ def _patch_api_server() -> None:
 
 def main() -> None:
     install(BOOTSTRAP / "mcp_wake.py", ROOT / "tools" / "mcp_wake.py", TAG)
+    # /bootstrap/hermes_profiles.py in the hermes service (scripts/lib/hermes_profiles.py).
+    spec = importlib.util.find_spec("hermes_profiles")
+    source = Path(spec.origin) if spec and spec.origin else BOOTSTRAP / "hermes_profiles.py"
+    install(source, ROOT / "tools" / "hermes_profiles.py", TAG)
     _patch_server_run()
     _patch_loop()
     _patch_api_server()

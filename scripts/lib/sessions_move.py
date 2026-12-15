@@ -45,6 +45,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/opt/hermes")
+# The hermes container mounts scripts/lib/hermes_profiles.py here.
+sys.path.insert(0, "/bootstrap")
+from hermes_profiles import is_live, live_profiles  # noqa: E402
 
 HOME = Path(os.environ.get("HERMES_HOME", "/opt/data"))
 # Below Hermes' 25 MB per-call cap: each batch holds the write lock for one
@@ -133,15 +136,11 @@ class _Store:
 
 
 def _profile_exists(name):
-    return name == "default" or (HOME / "profiles" / name).is_dir()
+    return name == "default" or is_live(HOME / "profiles" / name)
 
 
 def cmd_profiles():
-    names = ["default"]
-    root = HOME / "profiles"
-    if root.is_dir():
-        names += sorted(p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
-    for name in names:
+    for name in ["default"] + [n for n, _ in live_profiles(HOME)]:
         print(name)
 
 
