@@ -16,7 +16,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 bootstrap="${ROOT}/compose/hermes/bootstrap-api-profile.sh"
 
 load_fns "$bootstrap" addon_instances_plan addon_instance_key_env addon_instance_urls \
-  addon_instance_pin_args addon_instances_warn_none register_addon_instance_servers mcp_tool_name
+  addon_instance_pin_args addon_instances_warn_none register_addon_instance_servers mcp_tool_name \
+  install_instance_key
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

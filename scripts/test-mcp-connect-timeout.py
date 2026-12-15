@@ -4,7 +4,8 @@
 Hermes v1.0.0 deprecated the key and logs a warning for each server that has
 it; its built-in connect timeout is 60 s.
 
-Host: register_mcp_server and both header writers never write the key, and
+Host: register_mcp_server and both header writers (profile_config.py
+mcp-entry) never write the key, and
 SEARXNG_MCP_CONNECT_TIMEOUT is gone.
 Image (skips without the pinned image unless --image): register_mcp_server
 through config_flush, on a default-profile config.yaml whose searxng entry has
@@ -35,8 +36,14 @@ def host_checks() -> None:
            "no header writer sets entry['connect_timeout']")
     expect(not re.search(r'hermes_config_set [^\n]*\.connect_timeout"', text),
            "register_mcp_server doesn't set connect_timeout")
-    expect(text.count('entry.pop("connect_timeout", None)') == 2,
-           "write_bearer_mcp_entry and write_headers_mcp_entry drop connect_timeout")
+    for name in ("write_bearer_mcp_entry", "write_headers_mcp_entry"):
+        m = re.search(rf"^{name}\(\) {{\n(.*?)^}}", text, re.S | re.M)
+        expect(m is not None and "profile_config mcp-entry" in m.group(1),
+               f"{name} writes through profile_config.py mcp-entry")
+    pc = (ROOT / "compose" / "hermes" / "profile_config.py").read_text()
+    m = re.search(r"^def mcp_entry\(.*?(?=^def )", pc, re.S | re.M)
+    expect(m is not None and 'entry.pop("connect_timeout", None)' in m.group(0),
+           "profile_config.mcp_entry drops connect_timeout")
 
 
 IMAGE_DRIVER = r'''
@@ -74,7 +81,7 @@ script = (
     'CONFIG_QUEUE="$(mktemp)"\nCONFIG_UNSET_QUEUE="$(mktemp)"\n'
     "log() { :; }\n"
     + "".join(func(n) for n in ("config_path_for", "hermes_config_set", "hermes_config_unset",
-                                "config_flush", "set_yaml_list", "register_mcp_server"))
+                                "config_flush", "profile_config", "set_yaml_list", "register_mcp_server"))
     + "python3() { config_flush || exit 1; command python3 \"$@\"; }\n"
     + 'register_mcp_server "" searxng SearXNG http://mcp-searxng:3000/mcp 60 searxng_web_search\n'
     + "config_flush\nconfig_flush\n"

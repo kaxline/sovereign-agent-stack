@@ -99,7 +99,8 @@ echo "ok: cron fence"
 # --- register_addon_instance_servers with stubbed writers ----------------------
 registration_harness
 trap 'rm -rf "$tmp" "$REG_TMP"' EXIT
-load_fns "$bootstrap" addon_instances_plan register_addon_instance_servers addon_instances_warn_none
+load_fns "$bootstrap" addon_instances_plan register_addon_instance_servers addon_instances_warn_none \
+  install_instance_key
 ADDON_DATA_DIR="$data"
 ACTUAL_MCP_ENABLED=1
 TWENTY_MCP_ENABLED=0

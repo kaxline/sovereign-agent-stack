@@ -43,10 +43,10 @@ printf ro > "$work/addon-data/vikunja/secrets/main.token_ro"
 printf rw > "$work/addon-data/vikunja/secrets/main.token_rw"
 printf '{"server": "local", "sync_id": "s1", "bind": {"default": "rw", "browser": "ro", "api-server": "ro"}}\n' \
   > "$work/addon-data/actual/instances/home.json"
-for fn in addon_mcp_plan register_addon_mcp_servers register_mcp_server set_yaml_list \
+for fn in addon_mcp_plan register_addon_mcp_servers register_mcp_server set_yaml_list profile_config \
     drop_mcp_entries_for_url write_bearer_mcp_entry write_headers_mcp_entry write_mcp_search_keywords config_path_for \
     addon_instances_plan register_addon_instance_servers addon_instances_warn_none \
-    reconcile_addon_instance_servers addon_instance_key_env; do
+    reconcile_addon_instance_servers addon_instance_key_env install_instance_key; do
   fn_source "$BOOTSTRAP" "$fn"
 done > "$work/fns.sh"
 

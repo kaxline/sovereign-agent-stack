@@ -122,6 +122,7 @@ scripts/test-history-budget.py                  ci image
 scripts/test-history-task-ids.py                ci image
 scripts/test-hosted-rooms.py                    image
 scripts/test-image-pins.py                      ci
+scripts/test-inline-python-heredocs.py          ci
 scripts/test-install-sh.sh                      ci
 scripts/test-intent-ack.py                      ci image
 scripts/test-json-lines.sh                      ci
