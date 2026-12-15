@@ -157,7 +157,7 @@ _ORCH_NOTE = (
 )
 
 
-def _schemas(kt: Any) -> tuple[dict, dict]:
+def _schemas() -> tuple[dict, dict]:
     from tools import kanban_tools_schemas as _s
 
     update = _s._schema(
@@ -203,15 +203,20 @@ def install_tools(kt: Any) -> None:
     """Register kanban_update and kanban_archive with the kanban tools module ``kt``."""
     if getattr(kt, "_assistant_kanban_edit_installed", False):
         return
-    update_schema, archive_schema = _schemas(kt)
+    update_schema, archive_schema = _schemas()
 
-    def _handle_update(args: dict, **kw) -> str:
-        kt._reject_delegated_child_mutation("kanban_update")
-        kt._require_orchestrator_tool("kanban_update")
+    def _guarded_task_id(tool: str, args: dict) -> str:
+        """The guards every orchestrator-only task tool runs before touching the board."""
+        kt._reject_delegated_child_mutation(tool)
+        kt._require_orchestrator_tool(tool)
         tid = args.get("task_id")
         kt._check(tid, "task_id is required")
         tid = str(tid)
         kt._enforce_worker_task_ownership(tid)
+        return tid
+
+    def _handle_update(args: dict, **kw) -> str:
+        tid = _guarded_task_id("kanban_update", args)
         # A null is "not sent"; an empty string is the explicit clear.
         kwargs = {k: args[k] for k in ("workspace_kind", "workspace_path", "project_id")
                   if args.get(k) is not None}
@@ -223,12 +228,7 @@ def install_tools(kt: Any) -> None:
                           **kt._fields(task, ("status", "workspace_kind", "workspace_path", "project_id")))
 
     def _handle_archive(args: dict, **kw) -> str:
-        kt._reject_delegated_child_mutation("kanban_archive")
-        kt._require_orchestrator_tool("kanban_archive")
-        tid = args.get("task_id")
-        kt._check(tid, "task_id is required")
-        tid = str(tid)
-        kt._enforce_worker_task_ownership(tid)
+        tid = _guarded_task_id("kanban_archive", args)
         with kt._board(args.get("board")) as (kb, conn):
             task = kb.get_task(conn, tid)
             kt._check(task is not None, f"unknown task {tid}")

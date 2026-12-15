@@ -30,7 +30,7 @@ for profile in "" browser; do
   run "$profile"; got
   p="${profile:-default}"
   expect_calls "${p} registers the five tools over SSE and pins three" \
-    "register:${p}:gptr:GPT Researcher:${URL}:900:30:${TOOLS}" \
+    "register:${p}:gptr:GPT Researcher:${URL}:900:${TOOLS}" \
     "drop:${p}:gptr:${URL}" \
     "set:${p}:mcp_servers.gptr.transport=sse" \
     "pin:${p}:gptr:${PINS}"

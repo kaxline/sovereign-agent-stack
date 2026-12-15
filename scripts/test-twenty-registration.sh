@@ -36,7 +36,7 @@ profile_env_file() { printf 'env:%s\n' "${1:-default}"; }
 mkdir() { :; }
 upsert_env() { calls="${calls}upsert:${1}:${2}=${3};"; }
 remove_env_key() { calls="${calls}remove:${1}:${2};"; }
-write_bearer_mcp_entry() { calls="${calls}write:${1:-default}:${2}:${3}:${4}:${5}:${6}:${7}:${8};"; }
+write_bearer_mcp_entry() { calls="${calls}write:${1:-default}:${2}:${3}:${4}:${5}:${6}:${7};"; }
 pin_mcp_tools() { calls="${calls}pin:${1:-default}:${2}:$(shift 2; echo "$*");"; }
 set_mcp_trust() { calls="${calls}trust:${1:-default}:${2}:${3};"; }
 write_mcp_search_keywords() { :; }
@@ -83,12 +83,12 @@ instance creds '{"url": "https://user:pw-secret-creds@crm.example.com", "access"
 key creds.key_rw rw-secret-creds
 
 export TWENTY_MCP_ENABLED=1 TWENTY_LOCAL_ENABLED=1
-unset TWENTY_MCP_TIMEOUT TWENTY_MCP_CONNECT_TIMEOUT 2>/dev/null || true
+unset TWENTY_MCP_TIMEOUT 2>/dev/null || true
 for profile in "" browser; do
   run "$profile"
   p="${profile:-default}"
   has "upsert:env:${p}:CRM_MAIN_KEY=rw-secret-main;" || fail "${p}: main gets the read/write key ($calls)"
-  has "write:${p}:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:60:30:Authorization:Bearer;" \
+  has "write:${p}:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:60:Authorization:Bearer;" \
     || fail "${p}: crm-main at twenty-server with a Bearer header from CRM_MAIN_KEY ($calls)"
   has "pin:${p}:crm-main:${PINS};" || fail "${p}: crm-main pins the seven tools"
   has "upsert:env:${p}:CRM_REMOTE_KEY=rw-secret-remote;" || fail "${p}: remote gets its read/write key"
@@ -180,10 +180,10 @@ key remote.key_rw rw-secret-remote
 TWENTY_LOCAL_ENABLED=1
 
 # Timeouts from the manifest's env names.
-export TWENTY_MCP_TIMEOUT=90 TWENTY_MCP_CONNECT_TIMEOUT=10
+export TWENTY_MCP_TIMEOUT=90
 run ""
-unset TWENTY_MCP_TIMEOUT TWENTY_MCP_CONNECT_TIMEOUT
-has "write:default:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:90:10:" || fail "TWENTY_MCP_TIMEOUT and TWENTY_MCP_CONNECT_TIMEOUT apply ($calls)"
+unset TWENTY_MCP_TIMEOUT
+has "write:default:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:90:" || fail "TWENTY_MCP_TIMEOUT applies ($calls)"
 
 # Disabled: nothing written, every crm-* entry dropped by the reconcile.
 TWENTY_MCP_ENABLED=0

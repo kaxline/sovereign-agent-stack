@@ -71,10 +71,10 @@ def data_volumes(manifest: dict) -> list[str]:
 
 
 def hook(manifest: dict, name: str) -> dict | None:
-    """The hook `name` (init, connect, disconnect), or None."""
-    where = manifest.get("instances") if name in INSTANCE_HOOKS else manifest.get("hooks")
+    """The hook `name` (prepare, init, connect or disconnect), or None."""
     if name not in INSTANCE_HOOKS and name not in HOOK_NAMES:
         return None
+    where = manifest.get("instances") if name in INSTANCE_HOOKS else manifest.get("hooks")
     found = where.get(name) if isinstance(where, dict) else None
     return found if isinstance(found, dict) else None
 
@@ -135,7 +135,7 @@ def entry_params(manifest: dict, mcp: dict, environ) -> tuple[str, str, str]:
     its own; the flag is its when.gate, else builtin.flag."""
     env = mcp.get("env", {})
     timeout = environ.get(env.get("timeout", ""), "") or str(mcp["timeout"])
-    connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp["connectTimeout"])
+    connect = environ.get(env.get("connectTimeout", ""), "") or str(mcp.get("connectTimeout", ""))
     flag = mcp["when"]["gate"] if "when" in mcp else manifest["builtin"]["flag"]
     return timeout, connect, flag
 

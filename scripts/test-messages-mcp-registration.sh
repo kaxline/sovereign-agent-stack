@@ -30,12 +30,12 @@ done
 MESSAGES_MCP_ENABLED=1
 run ""; got "$MSG"
 expect_calls "default registers the read tools plus the triage batch, and pins only the read tools" \
-  "register:default:messages:Messages (read-only):${URL}:60:30:${READ} messages_triage_batch" \
+  "register:default:messages:Messages (read-only):${URL}:60:${READ} messages_triage_batch" \
   "drop:default:messages:${URL}" \
   "pin:default:messages:${READ}"
 run browser; got "$MSG"
 expect_calls "browser registers the read tools only" \
-  "register:browser:messages:Messages (read-only):${URL}:60:30:${READ}" \
+  "register:browser:messages:Messages (read-only):${URL}:60:${READ}" \
   "drop:browser:messages:${URL}" \
   "pin:browser:messages:${READ}"
 run api-server; got "$MSG"
@@ -51,18 +51,18 @@ for on in true TRUE yes YES; do
   esac
 done
 
-# MESSAGES_MCP_URL, MESSAGES_MCP_TIMEOUT and MESSAGES_MCP_CONNECT_TIMEOUT still override the manifest.
+# MESSAGES_MCP_URL and MESSAGES_MCP_TIMEOUT still override the manifest.
 MESSAGES_MCP_ENABLED=1
-export MESSAGES_MCP_URL="http://elsewhere:9000/mcp" MESSAGES_MCP_TIMEOUT=90 MESSAGES_MCP_CONNECT_TIMEOUT=45
+export MESSAGES_MCP_URL="http://elsewhere:9000/mcp" MESSAGES_MCP_TIMEOUT=90
 run browser; got "$MSG"
 expect_calls "MESSAGES_MCP_* overrides the manifest" \
-  "register:browser:messages:Messages (read-only):http://elsewhere:9000/mcp:90:45:${READ}" \
+  "register:browser:messages:Messages (read-only):http://elsewhere:9000/mcp:90:${READ}" \
   "drop:browser:messages:http://elsewhere:9000/mcp" \
   "pin:browser:messages:${READ}"
 MESSAGES_MCP_ENABLED=0
 run browser; got "$MSG"
 expect_calls "MESSAGES_MCP_URL is the URL dropped" "drop:browser::http://elsewhere:9000/mcp"
-unset MESSAGES_MCP_URL MESSAGES_MCP_TIMEOUT MESSAGES_MCP_CONNECT_TIMEOUT
+unset MESSAGES_MCP_URL MESSAGES_MCP_TIMEOUT
 
 # reconcile_stack_eager_tools re-pins the read tools under both names, never
 # the triage batch.

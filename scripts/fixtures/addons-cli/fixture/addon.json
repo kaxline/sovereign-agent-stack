@@ -5,11 +5,6 @@
   "title": "Fixture",
   "tagline": "Test add-on for scripts/test-addon-cli.sh",
   "description": "Not a real add-on. scripts/test-addon-cli.sh configures, enables, runs and disables it against stub docker and make.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.12",
   "builtin": {
     "flag": "FIXTURE_ADDON_ENABLED",
     "profile": "fixture",

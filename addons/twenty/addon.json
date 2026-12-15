@@ -5,11 +5,6 @@
   "title": "Twenty CRM",
   "tagline": "Look up and edit CRM records from chat",
   "description": "Connects Hermes to Twenty workspaces over MCP, one crm-<workspace> server per connected workspace. A workspace is the bundled local instance (twenty-server, twenty-worker, twenty-db, twenty-redis, switched on by TWENTY_LOCAL_ENABLED, which the add-on's local setting owns) or a remote Twenty reached by URL. Each workspace holds a read-only and a read-write API key; the workspace's access setting picks which one the default and browser profiles get, and mcp.profiles maps api-server to the read-only key. permissions.cron is true: cron jobs keep crm-* and use the key of the profile they run on, so a job on the default profile gets the read-write key of a write workspace. writeTools is empty because Twenty's roles on the API key are the boundary. TWENTY_MCP_ENABLED switches the MCP registration and starts no service. See docs/crm.md.",
-  "publisher": {
-    "name": "sovereign-agent-stack",
-    "url": "https://github.com/kaxline/sovereign-agent-stack"
-  },
-  "minStackVersion": "0.3.13",
   "builtin": {
     "flag": "TWENTY_MCP_ENABLED",
     "profile": "crm-mcp",
@@ -140,10 +135,8 @@
     },
     "transport": "http",
     "timeout": 60,
-    "connectTimeout": 30,
     "env": {
-      "timeout": "TWENTY_MCP_TIMEOUT",
-      "connectTimeout": "TWENTY_MCP_CONNECT_TIMEOUT"
+      "timeout": "TWENTY_MCP_TIMEOUT"
     },
     "tools": [
       "get_tool_catalog",

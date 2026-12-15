@@ -175,7 +175,7 @@ cmd_prepare() {
   # name from the same env_file, so mirror the password under that name.
   if ! grep -q '^VIKUNJA_DATABASE_PASSWORD=' "$SERVICE_FILE"; then
     local password
-    password="$(grep -E '^DB_SERVICE_PASSWORD=' "$SERVICE_FILE" | head -1 | cut -d= -f2-)"
+    password="$(env_get_file "$SERVICE_FILE" DB_SERVICE_PASSWORD)"
     [[ -n "$password" ]] || jl_die "${SERVICE_FILE#"${ROOT}"/} has no DB_SERVICE_PASSWORD" missing_settings
     printf 'VIKUNJA_DATABASE_PASSWORD=%s\n' "$password" >> "$SERVICE_FILE"
     note "Added VIKUNJA_DATABASE_PASSWORD to ${SERVICE_FILE#"${ROOT}"/}"

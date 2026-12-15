@@ -63,6 +63,13 @@ The bootstrap writes the `web-browser` endpoint only on the profiles it manages 
 `.web-browser-cdp-url` beside `config.yaml`, so a value Boundary or a person set is left as it is.
 The token goes into each of those profiles' `.env`.
 
+The `web-browser` service also runs a noVNC viewer on the same display, published on
+`127.0.0.1:${WEB_BROWSER_VIEWER_PORT:-6080}` and started only when a password file exists. Its
+password is the `viewer` token in `data/web-browser/secrets/`, and whoever holds it drives the
+browser with no CDP method filter, so it belongs to the person and goes into no Hermes profile.
+Chromium's profile is the `web_browser_profile` volume, which keeps the sites a person signed in
+to through the viewer across restarts.
+
 The browser tools, the dialog supervisor and the vault actions are described in
 [hermes.md](../hermes.md#browser-tools). With the service off, `./scripts/doctor.sh` checks that
 the `hermes` user can run the image's Chromium.

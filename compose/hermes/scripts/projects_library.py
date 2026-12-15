@@ -14,12 +14,10 @@ from typing import Any, Iterable, Optional
 
 DEFAULT_LIBRARY_ROOT = "/opt/projects"
 FS_ID_PREFIX = "fs:"
-ENV_LIBRARY_ROOT = "HERMES_PROJECTS_LIBRARY_ROOT"
 
 
 def library_root() -> str:
-    raw = (os.environ.get(ENV_LIBRARY_ROOT) or DEFAULT_LIBRARY_ROOT).strip()
-    return _norm(raw or DEFAULT_LIBRARY_ROOT)
+    return _norm(DEFAULT_LIBRARY_ROOT)
 
 
 def _norm(path: str) -> str:
@@ -65,12 +63,6 @@ def list_library_entries(root: Optional[str] = None) -> list[dict[str, str]]:
     if not root_path.is_dir():
         return []
 
-    denylist = {
-        s.strip()
-        for s in (os.environ.get("HERMES_PROJECTS_LIBRARY_DENYLIST") or "").split(",")
-        if s.strip()
-    }
-
     entries: list[dict[str, str]] = []
     try:
         children = sorted(root_path.iterdir(), key=lambda p: p.name.lower())
@@ -80,8 +72,6 @@ def list_library_entries(root: Optional[str] = None) -> list[dict[str, str]]:
     for child in children:
         name = child.name
         if not name or name.startswith("."):
-            continue
-        if name in denylist:
             continue
         try:
             if not child.is_dir():
