@@ -15,6 +15,8 @@ include:
     project_directory: .
   - path: ./addons/email/compose.yml
     project_directory: .
+  - path: ./addons/email-alias/compose.yml
+    project_directory: .
   - path: ./addons/email-local/compose.yml
     project_directory: .
   - path: ./addons/gptr/compose.yml
@@ -478,6 +480,8 @@ services:
       # CalDAV calendars: one MCP entry per account in the add-on's instance store. docs/calendar.md
       - CALDAV_MCP_ENABLED=${CALDAV_MCP_ENABLED:-0}
       - CALDAV_MCP_TIMEOUT=${CALDAV_MCP_TIMEOUT:-60}
+      # Email aliases: one MCP entry per account in the add-on's instance store. docs/email-aliases.md
+      - EMAIL_ALIAS_ENABLED=${EMAIL_ALIAS_ENABLED:-0}
       # Twenty CRM: one MCP entry per workspace in the add-on's instance store. docs/crm.md
       - TWENTY_MCP_ENABLED=${TWENTY_MCP_ENABLED:-0}
       - TWENTY_MCP_TIMEOUT=${TWENTY_MCP_TIMEOUT:-60}
@@ -558,6 +562,8 @@ services:
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/instances:/bootstrap/addon-data/actual/instances:ro
       # CalDAV accounts: instances/<slug>.json and secrets/<slug>.password.
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/caldav:/bootstrap/addon-data/caldav:ro
+      # Email alias accounts: instances/<slug>.json and secrets/<slug>.api_key.
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/email-alias:/bootstrap/addon-data/email-alias:ro
       # Vikunja list stores: instances/<slug>.json and secrets/<slug>.token_ro|token_rw.
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/vikunja:/bootstrap/addon-data/vikunja:ro
       # Built-in add-on manifests and the reader for them: addon_manifest.py and

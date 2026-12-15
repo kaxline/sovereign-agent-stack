@@ -1100,6 +1100,8 @@ with tempfile.TemporaryDirectory() as tmp:
               "monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||",
               "caldav-*|CalDAV calendars|0||PASSWORD||60||" + " ".join(CD_TOOLS)
               + "|CALDAV_MCP_ENABLED|||||",
+              "alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable"
+              "|EMAIL_ALIAS_ENABLED|||||",
               "crm-*|Twenty CRM|1||||60||" + TW_PINS + "|TWENTY_MCP_ENABLED|||||",
               "todos-*|Todo lists|0||||60||tasks_list tasks_read tasks_create tasks_update "
               "projects_list projects_create|VIKUNJA_MCP_ENABLED|||||"])
@@ -2023,7 +2025,7 @@ refused("mcp.instances.headers with a bad header name", hdr_manifest({"X Dav": "
 refused("mcp.instances.headers naming a header twice",
         hdr_manifest({"X-Dav": "{setting:url}", "x-dav": "{setting:username}"}), "HTTP header name")
 refused("mcp.instances.headers naming a bool setting", hdr_manifest({"X-Dav": "{setting:local}"}),
-        "not a url or string")
+        "not a url, string or choice")
 refused("mcp.instances.headers {secret:} naming a string", hdr_manifest({"X-Dav": "{secret:username}"}),
         "stored secret")
 refused("mcp.instances.headers {secret:} naming a transient secret",
@@ -2035,6 +2037,42 @@ refused("mcp.instances.headers with two secrets",
         "one {secret:<name>}")
 refused("mcp.instances.headers with an unknown placeholder", hdr_manifest({"X-Dav": "{slug}"}),
         "the only placeholders")
+# Header templates may name choice settings, and a bare {setting:<name>} for an
+# optional setting that has no value leaves its header out instead of turning
+# the instance off.
+CH_SETTINGS = {"service": {"type": "choice", "options": ["simplelogin", "addy"]},
+               "domain": {"type": "string", "optional": True},
+               "token": {"type": "secret"}}
+CH_HDR = {"X-Svc": "{setting:service}", "X-Domain": "{setting:domain}", "X-Key": "{secret:token}"}
+check("mcp.instances.headers may name a choice setting",
+      not any("X-Svc" in e for e in am.validate(hdr_manifest(CH_HDR, CH_SETTINGS))),
+      str(am.validate(hdr_manifest(CH_HDR, CH_SETTINGS))))
+
+
+def ch_row(headers, values):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "addons" / "gptr").mkdir(parents=True)
+        (root / "addons" / "gptr" / "addon.json").write_text(am.canonical(hdr_manifest(headers, CH_SETTINGS)))
+        store = root / "data" / "gptr"
+        (store / "instances").mkdir(parents=True)
+        (store / "secrets").mkdir()
+        (store / "instances" / "home.json").write_text(json.dumps(values))
+        (store / "secrets" / "home.token").write_text("fake-token")
+        lines = am.instances_plan(root / "addons", root / "data", "default", {"GPTR_MCP_ENABLED": "1"})
+        return next((l.split("|") for l in lines if l.split("|")[0] == "crm-home"), None)
+
+
+r = ch_row(CH_HDR, {"service": "simplelogin"})
+check("an empty optional bare header is left out and the instance stays on",
+      r is not None and r[2] == "1"
+      and json.loads(r[13]) == {"X-Svc": "simplelogin", "X-Key": "${CRM_HOME_TOKEN}"}, str(r))
+r = ch_row(CH_HDR, {"service": "simplelogin", "domain": "d.example.com"})
+check("a set optional header is filled",
+      r is not None and r[2] == "1" and json.loads(r[13]).get("X-Domain") == "d.example.com", str(r))
+r = ch_row({**CH_HDR, "X-Domain": "prefix-{setting:domain}"}, {"service": "simplelogin"})
+check("only a bare optional ref is left out; one inside other text fills empty",
+      r is not None and r[2] == "1" and json.loads(r[13]).get("X-Domain") == "prefix-", str(r))
 check("instance_key_env takes a suffix",
       am.instance_key_env("caldav-work-cal", "password") == "CALDAV_WORK_CAL_PASSWORD"
       and am.instance_key_env("crm-sales-eu") == "CRM_SALES_EU_KEY")
@@ -2120,6 +2158,32 @@ with tempfile.TemporaryDirectory() as tmp:
     _names, _urls = am.cron_fence(ROOT / "addons", {})
     check("caldav: caldav-mcp is fenced with no store and no accounts",
           "http://caldav-mcp:8080/mcp" in _urls, str(_urls))
+
+# --- Email aliases -------------------------------------------------------------
+ea_path = ROOT / "addons" / "email-alias" / "addon.json"
+ea = json.loads(ea_path.read_text())
+check("email-alias manifest is canonical JSON", ea_path.read_text() == am.canonical(ea))
+check("email-alias manifest is valid as built-in", am.validate(ea) == [], str(am.validate(ea)))
+check("email-alias: flag EMAIL_ALIAS_ENABLED on profile email-alias, not seeded",
+      ea["builtin"] == {"flag": "EMAIL_ALIAS_ENABLED", "profile": "email-alias", "seed": False}, str(ea["builtin"]))
+check("email-alias: three tools, no delete, two of them writes, default and browser only",
+      ea["mcp"]["tools"] == ["alias_create", "alias_list", "alias_disable"]
+      and ea["mcp"]["writeTools"] == ["alias_create", "alias_disable"]
+      and ea["mcp"]["profiles"] == {"default": "rw", "browser": "rw"}, str(ea["mcp"]))
+check("email-alias: reads nothing, writes the alias service, no cron",
+      ea["permissions"]["reads"] == [] and ea["permissions"]["writes"] == ["external:email-alias"]
+      and ea["permissions"]["cron"] is False and ea["permissions"]["egress"] == ["internet"],
+      str(ea["permissions"]))
+check("email-alias: instances.errors names the hook's own errors",
+      ea["instances"]["errors"] == ["bad_input", "no_mailbox", "service_error"], str(ea["instances"]))
+check("email-alias: connect and disconnect run scripts/alias.sh",
+      am.hook(ea, "connect") == {"script": ["scripts/alias.sh", "connect"]}
+      and am.hook(ea, "disconnect") == {"script": ["scripts/alias.sh", "disconnect"]})
+check("email-alias: optional settings are url, domain and extra_mailbox; the key is a stored secret",
+      sorted(k for k, v in ea["instances"]["settings"].items() if v.get("optional"))
+      == ["domain", "extra_mailbox", "url"]
+      and ea["instances"]["settings"]["api_key"] == {"type": "secret", "label": "API key"},
+      str(ea["instances"]["settings"]))
 
 # --- Actual Budget -----------------------------------------------------------
 ac_path = ROOT / "addons" / "actual" / "addon.json"

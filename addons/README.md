@@ -14,8 +14,9 @@ containers that hold the account passwords, registered as `email` and
 [docs/email.md](../docs/email.md). The AI text detector (`detector/`) is
 described in [docs/detector.md](../docs/detector.md). The SQL MCP (`sql/`)
 is described in [docs/database.md](../docs/database.md), CalDAV calendars
-(`caldav/`) in [docs/calendar.md](../docs/calendar.md) and OpenCode
-(`opencode/`) in [docs/opencode.md](../docs/opencode.md). Messages
+(`caldav/`) in [docs/calendar.md](../docs/calendar.md), Email aliases
+(`email-alias/`) in [docs/email-aliases.md](../docs/email-aliases.md) and
+OpenCode (`opencode/`) in [docs/opencode.md](../docs/opencode.md). Messages
 (`messages/`) is described in [docs/messages.md](../docs/messages.md); its
 new-message webhook route is still set by the bootstrap's
 `configure_messages_webhook`, keyed on `MESSAGES_MCP_ENABLED`, because no
@@ -116,8 +117,10 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
     Without `auth` the entry takes no key, and the bootstrap writes
     `tools.include`: `tools` less `writeTools` at `ro`.
   - `headers` (optional, not with `auth`): a map from header name to a
-    template. `{setting:<name>}` names a `url` or `string` instance setting
-    and is filled verbatim; `{secret:<name>}`, at most once across all
+    template. `{setting:<name>}` names a `url`, `string` or `choice` instance
+    setting and is filled verbatim. A header whose whole template is
+    `{setting:<name>}` for an `optional` setting is left out when that
+    setting is empty, and the instance still registers; `{secret:<name>}`, at most once across all
     headers, names a stored `secret` instance setting (not `transient`). The
     bootstrap writes that secret into the profile's `.env` as
     `<NAME>_<SETTING>` (`caldav-work-cal` and `password` give

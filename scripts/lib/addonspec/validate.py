@@ -23,8 +23,9 @@ ADDON_<SHORT>_<NAME> key (differing only by case, - or _) are refused. Two
 gets) and {slug}, access?: "{setting:<choice setting offering only read and
 write>}" that caps the level, auth?: {header, scheme, secret: {ro, rw}} naming
 secret instance settings, headers?: {<header>: a template with
-{setting:<url or string setting>} and at most one {secret:<secret setting>}
-across all headers}, in place of auth, gate?: {setting: a bool instance
+{setting:<url, string or choice setting>} and at most one {secret:<secret
+setting>} across all headers; a header that is exactly {setting:<optional
+setting>} is left out when that setting is empty}, in place of auth, gate?: {setting: a bool instance
 setting, flag: builtin.flag or a gate}}. Without auth or a secret header the
 entry takes no key. With headers the url may be the same for every instance. An instance file
 may hold `bind`, the stack's per-instance binding: a map from profile to ro or
@@ -1047,8 +1048,9 @@ def _validate_mcp_instances(inst, instances, gate_flags: set[str],
                     "{setting:<name>} and {secret:<name>}")
                 continue
             for ref in srefs:
-                if setting_type(ref) not in ("url", "string"):
-                    err(f"mcp.instances.headers.{hname}: {ref!r} is not a url or string instance setting")
+                if setting_type(ref) not in ("url", "string", "choice"):
+                    err(f"mcp.instances.headers.{hname}: {ref!r} is not a url, string or choice "
+                        "instance setting")
             for ref in xrefs:
                 spec = settings.get(ref)
                 if setting_type(ref) != "secret" or (isinstance(spec, dict) and spec.get("transient")):
