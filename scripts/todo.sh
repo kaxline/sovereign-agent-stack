@@ -19,6 +19,8 @@ source "${ROOT}/scripts/lib/mcp-probe.sh"
 source "${ROOT}/scripts/lib/json-lines.sh"
 # shellcheck source=lib/member-key.sh
 source "${ROOT}/scripts/lib/member-key.sh"
+# shellcheck source=lib/addon-hook.sh
+source "${ROOT}/scripts/lib/addon-hook.sh"
 # shellcheck disable=SC2034  # read by lib/json-lines.sh
 JL_PREFIX=todo
 JL_JSON=0
@@ -461,92 +463,41 @@ EOF
   jl_done "\"account\":$(jl_value "$username"),\"mcp\":[\"todos-main\"]"
 }
 
+# connect_probe's extra arm: a Vikunja without an MCP server answers 404 or 405.
+probe_no_mcp() {
+  case "$1" in
+    404|405) jl_fail no_mcp "$JL_STEP" "${url}${MCP_PATH} answered HTTP $1; Vikunja's MCP server needs 2.7.0 or later" ;;
+  esac
+}
+
 # addon.sh's connect hook. Checks the values on stdin and each token against
 # <url>/api/v2/mcp; stores nothing (addon.sh writes the instance after this
 # passes).
 cmd_connect() {
-  local slug="" json=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      # addon.sh connect --force: the hook checks the new values as for a
-      # new instance, and addon.sh replaces the stored one.
-      --replace) shift ;;
-      *) jl_die "unknown option for connect: $1" bad_input ;;
-    esac
-  done
-  [[ -n "$json" ]] || jl_die "connect is addon.sh's hook: todo.sh connect --slug S --json, values on stdin" bad_input
-  jl_need_slug "$slug"
+  hook_parse todo.sh connect "" "$@"
+  local slug="$HOOK_SLUG"
 
   new_tmpd connect
   local parsed
   parsed="$(store_py --mount "$TMPD" connect-values "$TMPD")" \
     || jl_fail bad_input "" "couldn't read the values on stdin"
-  local name value url="" access="" local_="" has_ro="" has_rw="" write_tools=""
-  while IFS="$(printf '\t')" read -r name value; do
-    case "$name" in
-      error) jl_fail bad_input "" "$value" ;;
-      url) url="$value" ;;
-      access) access="$value" ;;
-      local) local_="$value" ;;
-      has_ro) has_ro="$value" ;;
-      has_rw) has_rw="$value" ;;
-      write_tools) write_tools="$value" ;;
-    esac
-  done <<EOF
-$parsed
-EOF
-  [[ "$url" != - && -n "$url" ]] || jl_fail bad_input "" "url must be an http(s) URL"
-  [[ "$access" != - && -n "$access" ]] || jl_fail bad_input "" "access must be read or write"
-  [[ "$local_" != bad ]] || jl_fail bad_input "" "local must be true or false"
-  [[ "$local_" == 1 ]] || local_=0
-  if [[ "$slug" == main && "$local_" != 1 ]]; then
+  connect_values "$parsed"
+  if [[ "$slug" == main && "$CV_LOCAL" != 1 ]]; then
     jl_fail bad_input "" "main is the bundled server's instance; pick another name for a remote Vikunja"
   fi
-
-  url="$(jl_norm_url "$url" "$MCP_PATH")"
-  local is_local_url=0
-  if [[ "$url" == "$LOCAL_URL" ]]; then is_local_url=1; fi
-  if [[ "$local_" == 1 && "$is_local_url" == 0 ]]; then
-    jl_fail local_mismatch "" "local is true, but the URL isn't ${LOCAL_URL}"
-  fi
-  if [[ "$local_" == 0 && "$is_local_url" == 1 ]]; then
-    jl_fail local_mismatch "" "${LOCAL_URL} is the bundled server; send local: true"
-  fi
-  if [[ "$local_" == 1 ]] && ! env_true VIKUNJA_LOCAL_ENABLED; then
-    jl_fail local_off "" "the bundled server is off (VIKUNJA_LOCAL_ENABLED=0)"
-  fi
-  if [[ "$access" == write && "$has_rw" != 1 ]]; then
-    jl_fail missing_token "" "write access needs token_rw"
-  fi
-  if [[ "$access" == read && "$has_ro" != 1 ]]; then
-    jl_fail missing_token "" "read access needs token_ro"
-  fi
+  local url
+  url="$(jl_norm_url "$CV_URL" "$MCP_PATH")"
+  connect_local_checks "$url" "$LOCAL_URL" "the bundled server" VIKUNJA_LOCAL_ENABLED token
 
   # The host reaches the bundled server on vikunja-proxy's published port.
   local check="$url"
-  if [[ "$local_" == 1 ]]; then check="http://127.0.0.1:$(env_get VIKUNJA_PORT 3456)"; fi
-  local kind code
-  for kind in token_rw token_ro; do
-    [[ -f "${TMPD}/${kind}" ]] || continue
-    JL_STEP="check-${kind//_/-}"
-    jl_setup "$JL_STEP" running ",\"message\":$(jl_str "${kind}: checking")"
-    code="$(mcp_status "$check" "${TMPD}/${kind}" "$MCP_PATH")"
-    case "$code" in
-      200) jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "${kind}: Vikunja accepts it")" ;;
-      401) jl_fail login_refused "$JL_STEP" "Vikunja rejects ${kind} (HTTP 401)" ;;
-      404|405) jl_fail no_mcp "$JL_STEP" "${url}${MCP_PATH} answered HTTP ${code}; Vikunja's MCP server needs 2.7.0 or later" ;;
-      timeout) jl_fail timeout "$JL_STEP" "no answer from ${url}${MCP_PATH} within ${MCP_PROBE_TIMEOUT} seconds" ;;
-      000) jl_fail server_unreachable "$JL_STEP" "no answer from ${url}${MCP_PATH}; check the URL" ;;
-      *) jl_fail server_unreachable "$JL_STEP" "${url}${MCP_PATH} answered HTTP ${code} for ${kind}" ;;
-    esac
-  done
+  if [[ "$CV_LOCAL" == 1 ]]; then check="http://127.0.0.1:$(env_get VIKUNJA_PORT 3456)"; fi
+  connect_probe Vikunja "$url" "$check" "$TMPD" token "$MCP_PATH" "$MCP_PATH" probe_no_mcp
 
   # A read-only token must not list write tools, and a read-write one must
   # list them: swapped tokens would otherwise give the agent the wrong access.
   # shellcheck disable=SC2086  # one argument per tool name
-  set -- $write_tools
+  set -- $CV_WRITE_TOOLS
   local listed rest
   if [[ -f "${TMPD}/token_ro" && $# -gt 0 ]]; then
     JL_STEP="check-tools-ro"
@@ -583,23 +534,8 @@ EOF
 # addon.sh's disconnect hook. addon.sh removes the instance files afterwards;
 # for the bundled server the note says the account stays in Vikunja.
 cmd_disconnect() {
-  local slug="" json=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      *) jl_die "unknown option for disconnect: $1" bad_input ;;
-    esac
-  done
-  [[ -n "$json" ]] || jl_die "disconnect is addon.sh's hook: todo.sh disconnect --slug S --json" bad_input
-  jl_need_slug "$slug"
-  # Read straight from the file (addon_store writes json.dumps(indent=2)), so
-  # an unreadable store can't fail the hook.
-  if grep -Eq '"local": *true' "${STORE}/instances/${slug}.json" 2>/dev/null; then
-    jl_done "\"account\":$(jl_value "$slug"),\"message\":$(jl_str "The account and its lists stay on the bundled Vikunja; delete them there if you're done with them")"
-  else
-    jl_done "\"account\":$(jl_value "$slug")"
-  fi
+  disconnect_hook todo.sh "" \
+    "The account and its lists stay on the bundled Vikunja; delete them there if you're done with them" "$@"
 }
 
 # One person's API token on a Vikunja, run by Boundary. The result goes to fd

@@ -21,6 +21,8 @@ source "${ROOT}/scripts/lib/addon-human.sh"
 source "${ROOT}/scripts/lib/json-lines.sh"
 # shellcheck source=lib/member-key.sh
 source "${ROOT}/scripts/lib/member-key.sh"
+# shellcheck source=lib/addon-hook.sh
+source "${ROOT}/scripts/lib/addon-hook.sh"
 # shellcheck disable=SC2034  # read by lib/json-lines.sh
 JL_PREFIX=crm
 JL_JSON=0
@@ -197,7 +199,7 @@ SQL
 # (bash's dynamic scope); the values reach the container as environment, not
 # argv.
 crm_admin() {
-  local base="http://twenty-server:3000" data pf="$password_file" name
+  local base="$LOCAL_URL" data pf="$password_file" name
   data="$(data_dir)"
   local opts=(--network-of twenty-server --mount "$data")
   if [[ -n "$pf" ]]; then
@@ -434,23 +436,17 @@ for name in ("key_ro", "key_rw"):
     print("has_" + name[4:] + "\t" + ("1" if ok else "0"))
 '
 
+# connect_probe's extra arm: Twenty answers 403 to a key without access.
+probe_refused() {
+  [[ "$1" != 403 ]] || jl_fail no_access "$JL_STEP" "Twenty refuses $2 (HTTP 403)"
+}
+
 # addon.sh's connect hook. Checks the values on stdin and each key against
 # <url>/mcp; stores nothing (addon.sh writes the instance after this passes).
 cmd_connect() {
-  local slug="" json=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      # addon.sh connect --force: the hook checks the new values as for a
-      # new workspace, and addon.sh replaces the stored one.
-      --replace) shift ;;
-      *) jl_die "unknown option for connect: $1" bad_input ;;
-    esac
-  done
-  [[ -n "$json" ]] || jl_die "connect is addon.sh's hook: crm.sh connect --slug S --json, values on stdin" bad_input
+  hook_parse crm.sh connect "" "$@"
   json_mode
-  jl_need_slug "$slug"
+  local slug="$HOOK_SLUG"
 
   local tmpd
   tmpd="$(umask 077 && mktemp -d)"
@@ -458,61 +454,16 @@ cmd_connect() {
   local parsed
   parsed="$(stack_python --mount "$tmpd" -I -c "$CONNECT_PY" "$tmpd")" \
     || jl_fail bad_input "" "couldn't read the values on stdin"
-  local name value url="" access="" local_="" has_ro="" has_rw=""
-  while IFS="$(printf '\t')" read -r name value; do
-    case "$name" in
-      error) jl_fail bad_input "" "$value" ;;
-      url) url="$value" ;;
-      access) access="$value" ;;
-      local) local_="$value" ;;
-      has_ro) has_ro="$value" ;;
-      has_rw) has_rw="$value" ;;
-    esac
-  done <<EOF
-$parsed
-EOF
-  [[ "$url" != - && -n "$url" ]] || jl_fail bad_input "" "url must be an http(s) URL"
-  [[ "$access" != - && -n "$access" ]] || jl_fail bad_input "" "access must be read or write"
-  [[ "$local_" != bad ]] || jl_fail bad_input "" "local must be true or false"
-  [[ "$local_" == 1 ]] || local_=0
-
-  url="$(jl_norm_url "$url")"
-  local is_local_url=0
-  [[ "$url" == "$LOCAL_URL" ]] && is_local_url=1
-  if [[ "$local_" == 1 && "$is_local_url" == 0 ]]; then
-    jl_fail local_mismatch "$JL_STEP" "local is true, but the URL isn't ${LOCAL_URL}"
-  fi
-  if [[ "$local_" == 0 && "$is_local_url" == 1 ]]; then
-    jl_fail local_mismatch "$JL_STEP" "${LOCAL_URL} is the local instance; send local: true"
-  fi
-  if [[ "$local_" == 1 ]] && ! env_true TWENTY_LOCAL_ENABLED; then
-    jl_fail local_off "$JL_STEP" "the local instance is off (TWENTY_LOCAL_ENABLED=0)"
-  fi
-  if [[ "$access" == write && "$has_rw" != 1 ]]; then
-    jl_fail missing_key "$JL_STEP" "write access needs key_rw"
-  fi
-  if [[ "$access" == read && "$has_ro" != 1 ]]; then
-    jl_fail missing_key "$JL_STEP" "read access needs key_ro"
-  fi
+  connect_values "$parsed"
+  local url
+  url="$(jl_norm_url "$CV_URL")"
+  connect_local_checks "$url" "$LOCAL_URL" "the local instance" TWENTY_LOCAL_ENABLED key
 
   # The host reaches the local instance on its published port.
   local check="$url"
-  [[ "$local_" == 1 ]] && check="http://127.0.0.1:$(env_get TWENTY_PORT 3000)"
-  local kind code
-  for kind in key_rw key_ro; do
-    [[ -f "${tmpd}/${kind}" ]] || continue
-    JL_STEP="check-${kind//_/-}"
-    jl_setup "$JL_STEP" running ",\"message\":$(jl_str "${kind}: checking")"
-    code="$(mcp_status "$check" "${tmpd}/${kind}")"
-    case "$code" in
-      200) jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "${kind}: Twenty accepts it")" ;;
-      401) jl_fail login_refused "$JL_STEP" "Twenty rejects ${kind} (HTTP 401)" ;;
-      403) jl_fail no_access "$JL_STEP" "Twenty refuses ${kind} (HTTP 403)" ;;
-      timeout) jl_fail timeout "$JL_STEP" "no answer from ${url}/mcp within ${MCP_PROBE_TIMEOUT} seconds" ;;
-      000) jl_fail server_unreachable "$JL_STEP" "no answer from ${url}/mcp; check the URL" ;;
-      *) jl_fail server_unreachable "$JL_STEP" "${url}/mcp answered HTTP ${code} for ${kind}" ;;
-    esac
-  done
+  [[ "$CV_LOCAL" == 1 ]] && check="http://127.0.0.1:$(env_get TWENTY_PORT 3000)"
+  connect_probe Twenty "$url" "$check" "$tmpd" key "" /mcp probe_refused
+  local kind
   for kind in key_rw key_ro; do
     [[ -f "${tmpd}/${kind}" ]] || continue
     JL_STEP="check-tools"
@@ -535,24 +486,8 @@ EOF
 # addon.sh's disconnect hook. addon.sh removes the instance files afterwards;
 # for a local workspace the note says the workspace stays in Twenty.
 cmd_disconnect() {
-  local slug="" json=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --slug) jl_need_value "$@"; slug="$2"; shift 2 ;;
-      --json) json=1; shift ;;
-      *) jl_die "unknown option for disconnect: $1" bad_input ;;
-    esac
-  done
-  [[ -n "$json" ]] || jl_die "disconnect is addon.sh's hook: crm.sh disconnect --slug S --json (crm.sh remove forgets a workspace)" bad_input
-  json_mode
-  jl_need_slug "$slug"
-  # Read straight from the file (addon_store writes json.dumps(indent=2)), so
-  # an unreadable store can't fail the hook.
-  if grep -Eq '"local": *true' "${STORE}/instances/${slug}.json" 2>/dev/null; then
-    jl_done "\"account\":$(jl_value "$slug"),\"message\":$(jl_str "The workspace and its keys still exist in Twenty; delete them there if you're done with them")"
-  else
-    jl_done "\"account\":$(jl_value "$slug")"
-  fi
+  disconnect_hook crm.sh " (crm.sh remove forgets a workspace)" \
+    "The workspace and its keys still exist in Twenty; delete them there if you're done with them" "$@"
 }
 
 # add (make crm-add): asks for the keys in a terminal and pipes the
