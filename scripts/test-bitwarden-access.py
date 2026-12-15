@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks for the broker's access requests, release and their persistence.
 
-Stdlib only. Reuses the helpers in scripts/test-bitwarden-broker.py: the
+Stdlib only. Uses the harnesses in scripts/lib/bw_testkit.py: the
 synthetic vault, the fake bw and ``Broker``, which runs ``python3 -m
 broker.server`` as a subprocess. Every test searches the responses, the
 broker's output and the files it writes for the synthetic secrets.
@@ -9,7 +9,6 @@ broker's output and the files it writes for the synthetic secrets.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import stat
 import sys
@@ -19,13 +18,13 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-_spec = importlib.util.spec_from_file_location("bitwarden_broker_tests", ROOT / "scripts" / "test-bitwarden-broker.py")
-bt = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(bt)
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+import bw_testkit as bt  # noqa: E402
+from testkit import expect, fail  # noqa: E402
 
 from broker import origins, requests_store  # noqa: E402
 
-expect, fail, handle, item_id = bt.expect, bt.fail, bt.handle, bt.item_id
+handle, item_id = bt.handle, bt.item_id
 DAY = 86400
 
 
