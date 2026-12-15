@@ -58,8 +58,6 @@ override_files() {
   return 0
 }
 
-die() { printf 'error: %s\n' "$1" >&2; exit 1; }
-
 # pin KEY OLD NEW: a .env line still holding the previous release's value OLD
 # moves to NEW. A value of the user's own stays, with a notice.
 pin() {

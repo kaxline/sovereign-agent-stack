@@ -31,7 +31,6 @@ jget() {
 }
 inst() { printf '%s/instances/%s.json' "$store" "$1"; }
 secret() { cat "$store/secrets/$1" 2>/dev/null || true; }
-mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # seed DATA_ROOT SLUG URL ACCESS KEY_RO KEY_RW: a stored workspace, written as
 # addon_store writes one; an empty key is left out.
 seed() {

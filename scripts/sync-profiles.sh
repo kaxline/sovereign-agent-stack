@@ -23,10 +23,6 @@ cd "$ROOT"
 # shellcheck source=lib/env.sh
 source "${ROOT}/scripts/lib/env.sh"
 
-log() { printf '==> %s\n' "$*"; }
-warn() { printf 'warning: %s\n' "$*" >&2; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-
 # One mode per run. Anything else stops here, before the sync rewrites .env.
 mode=sync
 case "$#:${1:-}" in

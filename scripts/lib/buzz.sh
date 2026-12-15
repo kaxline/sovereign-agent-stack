@@ -1,5 +1,5 @@
-# Buzz checkout helpers. Source from repo-root scripts after ROOT is set and
-# die is defined:  source "${ROOT}/scripts/lib/buzz.sh"
+# Buzz checkout helpers. Source from repo-root scripts after ROOT is set:
+#   source "${ROOT}/scripts/lib/buzz.sh"
 # shellcheck shell=bash
 
 # shellcheck source=lib/data-root.sh

@@ -77,10 +77,7 @@ def test_no_note() -> None:
 IMAGE_DRIVER = r'''
 import json, os, subprocess, sys
 from types import SimpleNamespace
-for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-blocked-fetch-hint.py"], capture_output=True, text=True)
-    assert out.returncode == 0, out.stdout + out.stderr
-assert "already applied" in out.stdout, out.stdout
+assert_applies_once("patch-blocked-fetch-hint.py")
 src = open("/opt/hermes/agent/tool_executor.py").read()
 assert src.count("# assistant-stack: blocked fetch hint") == 1
 assert src.index("# assistant-stack: blocked fetch hint") < src.index("plugin_live_notes.attach_to_tool_message(agent, tool_message)")
@@ -120,7 +117,7 @@ def main() -> None:
     test_empty_and_challenge()
     test_no_note()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

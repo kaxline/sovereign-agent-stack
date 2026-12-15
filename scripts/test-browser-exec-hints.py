@@ -173,17 +173,11 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
-def run(script):
-    out = subprocess.run([sys.executable, script], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL {script}: {out.stdout}{out.stderr}")
-    return out.stdout
-
-first = run("/bootstrap/patch-browser-exec-hint.py")
+first = run_patch("patch-browser-exec-hint.py")
 assert "patched result hints" in first, first
 assert "patched expression echo" in first, first
 assert "patched vault save next step" in first, first
-again = run("/bootstrap/patch-browser-exec-hint.py")
+again = run_patch("patch-browser-exec-hint.py")
 assert "already applied (result hints)" in again, again
 assert "patched" not in again, again
 
@@ -261,7 +255,7 @@ def main() -> None:
     print("ok")
 
     payload = json.dumps({"import_code": SESSION_IMPORT_CODE, "import_stderr": SESSION_IMPORT_STDERR})
-    hermes_image.maybe_run(IMAGE_DRIVER, stdin=payload)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER, stdin=payload)
 
 if __name__ == "__main__":
     main()

@@ -79,7 +79,7 @@ work="$tmp"
 trap 'rm -rf "$work"' EXIT
 bootstrap="${ROOT}/compose/hermes/bootstrap-api-profile.sh"
 load_fns "$bootstrap" addon_instances_plan addon_instance_key_env addon_instances_warn_none \
-  register_addon_instance_servers upsert_env replace_file
+  register_addon_instance_servers install_instance_key upsert_env replace_file
 ADDONS_DIR="${ROOT}/addons"
 ADDON_MANIFEST_PY="${ROOT}/scripts/lib/addon_manifest.py"
 ADDON_DATA_DIR="$work/addon-data"

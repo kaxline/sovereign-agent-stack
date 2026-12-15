@@ -16,9 +16,6 @@ source "${ROOT}/scripts/lib/data-root.sh"
 # shellcheck source=lib/hermes-yaml.sh
 source "${ROOT}/scripts/lib/hermes-yaml.sh"
 
-log() { printf '==> %s\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-
 [[ -f .env ]] || die ".env missing — run ./scripts/setup.sh first"
 
 enabled=0

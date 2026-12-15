@@ -285,10 +285,7 @@ def test_overlay_order_and_env() -> None:
 
 IMAGE_DRIVER = r'''
 import json, os, shutil, subprocess, sys, tempfile
-for _ in range(2):
-    out = subprocess.run([sys.executable, "/bootstrap/patch-web-search-mode.py"], capture_output=True, text=True)
-    assert out.returncode == 0, out.stdout + out.stderr
-assert "already applied" in out.stdout, out.stdout
+assert_applies_once("patch-web-search-mode.py")
 HANDLERS_PATH = "/opt/hermes/tools/mcp/handlers.py"  # v0.23.6; tools/mcp_tool_handlers.py before
 if not os.path.exists(HANDLERS_PATH):
     HANDLERS_PATH = "/opt/hermes/tools/mcp_tool_handlers.py"
@@ -324,9 +321,8 @@ os.makedirs(f"{tmp}/agent"); os.makedirs(f"{tmp}/tools")
 os.makedirs(os.path.dirname(f"{tmp}{HANDLERS_PATH[len('/opt/hermes'):]}"), exist_ok=True)
 open(f"{tmp}{HANDLERS_PATH[len('/opt/hermes'):]}", "w").write(src.replace("# assistant-stack: web search mode", "").replace(
     "    return _wrap_web_search_mode(server_name, tool_name, _handler)\n", "    return _handlerX\n"))
-out = subprocess.run([sys.executable, "/bootstrap/patch-web-search-mode.py"], capture_output=True, text=True,
-                     env={**os.environ, "HERMES_ROOT": tmp})
-assert out.returncode != 0 and "anchor missing" in out.stderr and "_mcp_result_with_native_images" in out.stderr, out.stdout + out.stderr
+refused = run_patch("patch-web-search-mode.py", env={**os.environ, "HERMES_ROOT": tmp}, ok=False)
+assert "anchor missing" in refused and "_mcp_result_with_native_images" in refused, refused
 os.write(1, b"image ok\n")
 '''
 
@@ -351,7 +347,7 @@ def main() -> None:
     test_private_first_keeps_argument_errors_local()
     test_overlay_order_and_env()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

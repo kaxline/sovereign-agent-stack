@@ -21,10 +21,8 @@ IMAGE_DRIVER = r'''
 import subprocess
 import sys
 
-out = subprocess.run([sys.executable, "/bootstrap/patch-tool-loop-notes.py"], capture_output=True, text=True)
-assert "patched /opt/hermes/run_agent.py" in out.stdout, out.stdout + out.stderr
-again = subprocess.run([sys.executable, "/bootstrap/patch-tool-loop-notes.py"], capture_output=True, text=True)
-assert "already applied" in again.stdout, again.stdout + again.stderr
+first = assert_applies_once("patch-tool-loop-notes.py")
+assert "patched /opt/hermes/run_agent.py" in first, first
 
 sys.path.insert(0, "/opt/hermes")
 from run_agent import AIAgent
@@ -86,7 +84,7 @@ def test_bootstrap_covers_every_profile() -> None:
 def main() -> None:
     test_bootstrap_covers_every_profile()
     print("ok")
-    hermes_image.maybe_run(IMAGE_DRIVER)
+    hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)
 
 
 if __name__ == "__main__":

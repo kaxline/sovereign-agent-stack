@@ -15,8 +15,10 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from overlay_patch import BOOTSTRAP
+
 TARGET = Path("/opt/hermes/tui_gateway/methods_projects.py")
-LIBRARY_SRC = Path("/bootstrap/projects_library.py")
+LIBRARY_SRC = BOOTSTRAP / "projects_library.py"
 LIBRARY_DST = Path("/opt/hermes/projects_library.py")
 IMPORT_DIR = "/opt/hermes"
 MARKER = "# assistant-stack: fs projects library merge"

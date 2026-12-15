@@ -133,8 +133,7 @@ project_name() {
     printf '%s\n' "$COMPOSE_PROJECT_NAME"
     return
   fi
-  docker compose config --format json 2> /dev/null \
-    | sed -n 's/^  "name": "\(.*\)",$/\1/p' | head -1
+  jl_line_get "$(docker compose config --format json 2> /dev/null || true)" name
 }
 
 # volume_for NAME: the project's volume for compose volume NAME, if it exists.

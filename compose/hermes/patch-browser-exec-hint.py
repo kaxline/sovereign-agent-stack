@@ -13,13 +13,11 @@ The logic lives in browser_exec_hints.py, copied into /opt/hermes/tools/.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-from overlay_patch import ROOT, FileEdit, edit_files, install, one_of
+from overlay_patch import BOOTSTRAP, ROOT, FileEdit, edit_files, install, one_of
 
 TAG = "[patch-browser-exec-hint]"
 TARGET = ROOT / "tools" / "browser_use_cli.py"
-HELPER_SRC = Path("/bootstrap/browser_exec_hints.py")
+HELPER_SRC = BOOTSTRAP / "browser_exec_hints.py"
 HELPER_DST = ROOT / "tools" / "browser_exec_hints.py"
 MARKER_RESULT = "# assistant-stack: browser_exec result hints"
 MARKER_ECHO = "# assistant-stack: print a trailing browser_exec expression"

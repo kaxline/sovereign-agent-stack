@@ -9,6 +9,7 @@ applied", and optional=True prints a skip and exits 0.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -136,6 +137,20 @@ out, _ = case("""
     install(T / "nope.py", T / "dst.py", TAG)
 """, {})
 check("missing install source exits non-zero", out.returncode == 1 and "source missing" in out.stderr, out.stderr)
+
+# Helper sources come from overlay_patch.BOOTSTRAP, not a spelled-out /bootstrap path or a
+# local BOOTSTRAP that shadows it (AS-0313). compose/hermes/scripts/ runs in other images.
+grep = subprocess.run(
+    ["git", "grep", "-nE", r'Path\("/bootstrap|^BOOTSTRAP *= *Path', "--", "compose/hermes/patch-*.py"],
+    cwd=ROOT, capture_output=True, text=True)
+spelled = []
+for hit in grep.stdout.splitlines():
+    where = ":".join(hit.split(":", 2)[:2])
+    name = re.search(r'Path\("/bootstrap/([^"]+)"', hit)
+    spelled.append(f"{where}: use overlay_patch.BOOTSTRAP / '{name[1] if name else '<name>'}' "
+                   "instead of Path('/bootstrap/...')")
+check("patch scripts take helper sources from overlay_patch.BOOTSTRAP",
+      grep.returncode in (0, 1) and not spelled, "\n".join(spelled) or grep.stderr)
 
 compose = (ROOT / "docker-compose.yml").read_text()
 check("docker-compose.yml mounts overlay_patch.py",

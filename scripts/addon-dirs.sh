@@ -15,6 +15,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 # shellcheck source=lib/data-root.sh
 source "${ROOT}/scripts/lib/data-root.sh"
+# shellcheck source=lib/json-lines.sh
+source "${ROOT}/scripts/lib/json-lines.sh"
 
 ADDONS="${ADDONS_DIR:-${ROOT}/addons}"
 # addon_manifest.SHORT_ID_RE; scripts/test-slug-rules.sh holds the two equal.
@@ -33,7 +35,7 @@ for manifest in "$ADDONS"/*/addon.json; do
   [[ -f "$manifest" ]] || continue
   # The short id is the manifest id's last dot-separated part, as
   # addon_manifest.short_id derives it, checked by SHORT_ID_RE's rule.
-  id="$(sed -n 's/^  "id": *"\([^"]*\)".*/\1/p' "$manifest" | head -1)"
+  id="$(jl_get "$manifest" id)"
   sid="${id##*.}"
   if ! [[ "$sid" =~ $SHORT_ID_RE ]]; then
     printf '[addon-dirs] warning: %s has no usable id; skipped\n' "$manifest" >&2

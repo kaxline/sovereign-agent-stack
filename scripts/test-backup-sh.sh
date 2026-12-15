@@ -142,7 +142,7 @@ bdir="$(printf '%s' "$out" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')"
 [ -f "${bdir}/manifest.json" ] || fail "no manifest in ${bdir}"
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert [p["name"] for p in m["parts"]]==["stack","data","data-root","dir-SIGNAL_CLI_DATA_DIR","dir-VIKUNJA_FILES_DIR","volume-n8n_storage","volume-neo4j_data"], m' \
   "${bdir}/manifest.json" || fail "manifest parts"
-mode="$(stat -c %a "$bdir" 2> /dev/null || stat -f %Lp "$bdir")"
+mode="$(mode_of "$bdir")"
 [ "$mode" = 700 ] || fail "backup dir mode $mode"
 
 data_list="$(listing "${bdir}/data.tar.gz")"

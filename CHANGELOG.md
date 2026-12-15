@@ -230,6 +230,17 @@ the stack under another app.
   `scripts/lib/hermes_profiles.sh` and `hermes_profiles.py`, which the
   `hermes` and bootstrap services mount at `/bootstrap/`; a compose override
   that replaces those services' volumes needs the new mounts.
+- An untrusted MCP entry can list its read tools (Boundary CR 0059 R1):
+  `mcp_servers.<name>.read_tools: [tool, ...]` on an entry with
+  `trust: untrusted`. A call to a listed tool runs without the trust prompt,
+  in chats and in cron runs; every other tool on the entry still asks, and is
+  declined in cron as before. Names that match no tool the server registered
+  are ignored, and the key does nothing on an entry that isn't untrusted. An
+  entry without the key behaves as on Hermes v1.0.0, where every tool on an
+  untrusted entry asks. `hermes config set` already accepts the key. Overlay
+  `patch-mcp-read-tools.py`; re-test with `scripts/test-mcp-read-tools.py
+  --image` on Hermes bumps. See "MCP approvals for untrusted servers" in
+  `docs/extending.md`.
 - New built-in add-on `email-alias` (`io.github.kaxline.stack.email-alias`,
   flag `EMAIL_ALIAS_ENABLED`, profile `email-alias`, off by default): connect
   SimpleLogin or addy.io accounts with `addon.sh connect email-alias`, and the

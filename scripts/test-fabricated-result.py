@@ -145,14 +145,8 @@ def test_fabricated_claim_takes_precedence() -> None:
     expect(set(fr.NUDGES) == {fr.FABRICATED_RESULT_NUDGE, fr.SECRET_REQUEST_NUDGE}, "NUDGES")
 
 
-IMAGE_PATCHES = r'''
-import subprocess
-import sys
-
-for script in ("/bootstrap/patch-fabricated-result.py",):
-    out = subprocess.run([sys.executable, script], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise SystemExit(f"FAIL {script}: {out.stdout}{out.stderr}")
+IMAGE_PATCHES = hermes_image.PATCH_PRELUDE + r'''
+run_patch("patch-fabricated-result.py")
 '''
 
 IMAGE_CHECKS = r'''

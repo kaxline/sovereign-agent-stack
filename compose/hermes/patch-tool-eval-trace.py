@@ -10,13 +10,11 @@ rewrite path (model_tools.py, tools/calls.py from v0.23.6) to log rewrites.
 """
 from __future__ import annotations
 
-from pathlib import Path
+from overlay_patch import BOOTSTRAP, ROOT, edit, install
 
-from overlay_patch import ROOT, edit, install
-
-HELPER_SRC = Path("/bootstrap/tool_eval_trace.py")
+HELPER_SRC = BOOTSTRAP / "tool_eval_trace.py"
 HELPER_DST = ROOT / "agent" / "tool_eval_trace.py"
-ALIASES_SRC = Path("/bootstrap/stack_tool_aliases.py")
+ALIASES_SRC = BOOTSTRAP / "stack_tool_aliases.py"
 ALIASES_DST = ROOT / "tools" / "stack_tool_aliases.py"
 LOOP_TARGET = ROOT / "agent" / "conversation_loop.py"
 # v0.23.6 moved handle_function_call from model_tools.py (now a shim) to tools/calls.py.

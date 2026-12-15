@@ -28,8 +28,6 @@ mkdir -p "${tmp}/stack/scripts"
 cp -R "${ROOT}/scripts/lib" "${tmp}/stack/scripts/lib"
 (
   cd "${tmp}/stack"
-  # shellcheck disable=SC2329  # lib/buzz.sh calls die
-  die() { printf 'error: %s\n' "$*" >&2; exit 1; }
   # shellcheck source=lib/env.sh
   source scripts/lib/env.sh
   # shellcheck source=lib/buzz.sh

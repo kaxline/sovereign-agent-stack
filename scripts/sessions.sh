@@ -108,7 +108,12 @@ abs_path() {
 }
 
 # num KEY LINE: the integer value of KEY in the JSON object LINE.
-num() { printf '%s' "$2" | sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p"; }
+num() {
+  local v
+  v="$(jl_line_get "$2" "$1")"
+  [[ "$v" =~ ^[0-9]+$ ]] || v=""
+  printf '%s' "$v"
+}
 
 selected() {
   [[ ${#PROFILES[@]} -eq 0 ]] && return 0

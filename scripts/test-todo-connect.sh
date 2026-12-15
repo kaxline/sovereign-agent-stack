@@ -172,7 +172,6 @@ no_leak() {
   [ -z "$(ls -A "$TMPDIR")" ] || fail "$1: temp files left behind ($(ls "$TMPDIR"))"
 }
 jq_py() { "$REAL_PYTHON" -I -c 'import json,sys; v=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$1" "$2"; }
-mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # hook EXPECTED JSON ARGS...: pipes JSON to todo.sh ARGS; EXPECTED is "done" or
 # the error name the last stdout line must carry. Stdout is only protocol lines

@@ -117,7 +117,7 @@ ids = {p["name"]: p["session_ids"] for p in json.load(open(sys.argv[1]))["profil
 assert sorted(ids["default"]) == ["s-arch", "s-child", "s-deleted", "s-parent"], ids
 assert sorted(ids["coder"]) == ["c-1", "c-2"] and ids["writer"] == ["w-1"], ids
 PY
-[ "$(stat -c %a "${out}/default.jsonl" 2> /dev/null || stat -f %Lp "${out}/default.jsonl")" = 600 ] \
+[ "$(mode_of "${out}/default.jsonl")" = 600 ] \
   || fail "export file is not mode 600"
 SESSIONS_PY="$(py_in "$src")" "${ROOT}/scripts/sessions.sh" export --dest "$out" --json > /dev/null 2>&1 \
   && fail "export into a non-empty directory succeeded"

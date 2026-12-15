@@ -141,12 +141,15 @@ text_get() {
 }
 
 # json_get KEY TEXT: the raw contents of KEY's string value in TEXT, a JSON
-# object as json.dumps(indent=2) writes it (one key per line), escapes kept, so
-# it can go back between quotes as JSON. Empty when the key is missing, not a
-# string or not in that layout.
+# object, escapes kept, so it can go back between quotes as JSON. Empty when
+# the key is missing or not a string.
 json_get() {
   local v
-  v="$(printf '%s\n' "$2" | sed -n -E 's/^[[:space:]]*"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"[[:space:]]*,?[[:space:]]*$/\1/p' | head -1)"
+  v="$(jl_line_get --json "$2" "$1")"
+  case "$v" in
+    \"*\") v="${v:1:${#v}-2}" ;;
+    *) v="" ;;
+  esac
   [[ "$v" =~ $JSON_STR_RE ]] || v=""
   printf '%s' "$v"
 }

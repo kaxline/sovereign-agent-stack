@@ -15,8 +15,6 @@ cd "$ROOT"
 # shellcheck source=lib/env.sh
 source "${ROOT}/scripts/lib/env.sh"
 
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-
 [[ -f .env ]] || die ".env missing — run ./scripts/setup.sh first"
 
 has_compose_profile automation || exit 0
