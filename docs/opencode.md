@@ -147,6 +147,8 @@ Hermes and OpenCode share the same absolute host paths:
 | Primary | `OPENCODE_WORKSPACE_HOST` (compose bind on both services) |
 | Extras | `CODING_EXTRA_ROOTS` + matching volumes in `docker-compose.override.yml` |
 
+`coding_start_task` resolves `.`, `..` and doubled slashes in a directory before matching it against the roots, and gives OpenCode the resolved path, so `/root/../sibling` needs access like `/sibling` does. The match is on the path text: `opencode-mcp` has no roots mounted, so it can't follow symlinks. A symlink inside a root is followed in the `opencode` container, which has only the roots bind-mounted.
+
 ```bash
 make coding-root-list
 make coding-root-add DIR=/absolute/path/to/repo

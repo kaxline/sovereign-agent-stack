@@ -607,6 +607,39 @@ def main() -> int:
     out = aliased.coding_start_task("/opt/projects/foobar", "run the tests")
     checks.expect(out.get("needs_access") is True, f"unaliased /opt path should need access: {out}")
 
+    # `.`, `..` and doubled slashes are resolved before the root check, and the
+    # resolved path is what OpenCode gets. Roots: /Users/you/code, /srv/bar,
+    # /Users/other/foo.
+    refused = {
+        "/Users/you/code/../../../etc": "/etc",
+        "/Users/you/code/..": "/Users/you",
+        "/Users/you/code/../elsewhere": "/Users/you/elsewhere",
+        "/Users/you/code/a/../../code-other": "/Users/you/code-other",
+        # Through an alias: the alias must not carry `..` past its host root.
+        "/opt/projects/foo/../../../etc": "/etc",
+        "/opt/projects/foo/../../etc": "/opt/etc",
+    }
+    for given, path in refused.items():
+        out = aliased.coding_start_task(given, "run the tests")
+        checks.expect(out.get("needs_access") is True and out.get("path") == path,
+                      f"{given!r} should need access as {path!r}: {out}")
+    allowed = {
+        "/Users/you/code/./a//b/": "/Users/you/code/a/b",
+        "//Users/you/code/a": "/Users/you/code/a",
+        "/Users/you/code/a/../b": "/Users/you/code/b",
+        # A sibling root reached through `..` is still a root.
+        "/srv/bar/../../Users/other/foo/x": "/Users/other/foo/x",
+        "/opt/projects/foo/src/..": "/Users/other/foo",
+    }
+    for given, directory in allowed.items():
+        out = aliased.coding_start_task(given, "run the tests")
+        checks.expect(out.get("ok") is True and out.get("directory") == directory,
+                      f"{given!r} should start in {directory!r}: {out}")
+    with aliased._tasks_lock:
+        sent = {t["directory"] for t in aliased._tasks.values()}
+    checks.expect(not any(".." in d or "//" in d or "/./" in d for d in sent),
+                  f"tasks hold only resolved directories: {sorted(sent)}")
+
     check_tasks(load(base))
     check_tasks_route(load(base))
     check_completion(load(base))
