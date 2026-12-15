@@ -1,0 +1,117 @@
+{
+  "manifestVersion": 1,
+  "id": "io.github.kaxline.stack.email-alias",
+  "version": "1.0.0",
+  "title": "Email aliases",
+  "tagline": "A separate SimpleLogin or addy.io alias for each site the agent signs up to",
+  "description": "Connects SimpleLogin or addy.io accounts (hosted or self-hosted on a public host) so the agent can make one random alias per site it signs up to, through alias-mcp, one alias-<account> server per connected account. alias-mcp holds no credentials: each entry sends the account's service, URL, options and API key in X-Alias-* headers, with the key as a reference to the profile's .env. The agent can make, list and turn off the aliases it made; clients also enable and delete them with scripts/alias.sh. See docs/email-aliases.md.",
+  "builtin": {
+    "flag": "EMAIL_ALIAS_ENABLED",
+    "profile": "email-alias",
+    "seed": false
+  },
+  "services": {
+    "mcp": {
+      "compose": "alias-mcp",
+      "port": 8080
+    }
+  },
+  "instances": {
+    "name": "account",
+    "optional": true,
+    "settings": {
+      "service": {
+        "type": "choice",
+        "options": [
+          "simplelogin",
+          "addy"
+        ],
+        "label": "Alias service"
+      },
+      "url": {
+        "type": "url",
+        "optional": true,
+        "label": "Service URL (required for SimpleLogin; addy.io defaults to https://app.addy.io)"
+      },
+      "api_key": {
+        "type": "secret",
+        "label": "API key"
+      },
+      "domain": {
+        "type": "string",
+        "optional": true,
+        "label": "Domain for new aliases (optional)"
+      },
+      "extra_mailbox": {
+        "type": "string",
+        "optional": true,
+        "label": "A second verified mailbox each alias also forwards to (optional)"
+      }
+    },
+    "connect": {
+      "script": [
+        "scripts/alias.sh",
+        "connect"
+      ]
+    },
+    "disconnect": {
+      "script": [
+        "scripts/alias.sh",
+        "disconnect"
+      ]
+    },
+    "errors": [
+      "bad_input",
+      "no_mailbox",
+      "service_error"
+    ]
+  },
+  "mcp": {
+    "instances": {
+      "name": "alias-{slug}",
+      "url": "http://alias-mcp:8080/mcp",
+      "headers": {
+        "X-Alias-Service": "{setting:service}",
+        "X-Alias-Url": "{setting:url}",
+        "X-Alias-Domain": "{setting:domain}",
+        "X-Alias-Extra-Mailbox": "{setting:extra_mailbox}",
+        "X-Alias-Key": "{secret:api_key}"
+      }
+    },
+    "transport": "http",
+    "timeout": 60,
+    "tools": [
+      "alias_create",
+      "alias_list",
+      "alias_disable"
+    ],
+    "pin": [
+      "alias_create",
+      "alias_list",
+      "alias_disable"
+    ],
+    "writeTools": [
+      "alias_create",
+      "alias_disable"
+    ],
+    "profiles": {
+      "default": "rw",
+      "browser": "rw"
+    }
+  },
+  "permissions": {
+    "reads": [],
+    "writes": [
+      "external:email-alias"
+    ],
+    "sends": false,
+    "egress": [
+      "internet"
+    ],
+    "exposesToAgent": false,
+    "cron": false
+  },
+  "store": {
+    "dataLeaves": "Each alias's note, naming the site and the date it was made, is stored on the alias service the account connects to."
+  }
+}

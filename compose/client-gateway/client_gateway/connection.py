@@ -61,7 +61,7 @@ GATEWAY_VERSION = "1.0.0"
 ACP_SCHEMA_VERSION = "1.31.0"
 AGENT_VERSION = f"{GATEWAY_VERSION}+acp.{ACP_SCHEMA_VERSION}"
 # Frames a connection may have waiting for its socket before it is closed.
-OUTBOX_LIMIT = 256
+OUTBOX_LIMIT = 1024
 # WebSocket close code and reason for a client that stopped reading (1008:
 # policy violation).
 CLOSE_TOO_SLOW = 1008

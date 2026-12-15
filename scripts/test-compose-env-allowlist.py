@@ -260,6 +260,8 @@ EMAIL_NETS = {
     "email-drafts-mcp": {"email"},
 }
 EMAIL_BOOTSTRAP_KEYS = {"EMAIL_ENABLED", "EMAIL_DRAFTS_ENABLED"}
+# The email-alias add-on's flag (addons/email-alias) shares the EMAIL_ prefix.
+EMAIL_ALIAS_KEYS = {"EMAIL_ALIAS_ENABLED"}
 EMAIL_BOOTSTRAPS = {"hermes-api-bootstrap", "hermes-browser-bootstrap"}
 # The only services that may mount data/addons/email/secrets.
 EMAIL_SECRET_MOUNTERS = {"email-indexer", "email-outbox"}
@@ -304,7 +306,7 @@ def check_email(services: dict, networks: dict) -> list[str]:
         if name in EMAIL_ENV:
             continue
         keys = {k for k in env_map(service) if k.startswith("EMAIL_")}
-        allowed = EMAIL_BOOTSTRAP_KEYS if name in EMAIL_BOOTSTRAPS else set()
+        allowed = EMAIL_BOOTSTRAP_KEYS | EMAIL_ALIAS_KEYS if name in EMAIL_BOOTSTRAPS else set()
         for key in sorted(keys - allowed):
             errors.append(f"{name} environment includes {key}")
         if name in EMAIL_BOOTSTRAPS:

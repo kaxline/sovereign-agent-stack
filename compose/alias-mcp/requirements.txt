@@ -1,0 +1,2 @@
+# Email alias MCP. The service client (alias_api.py) is standard library only.
+mcp==1.30.0

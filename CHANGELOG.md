@@ -216,6 +216,19 @@ the stack under another app.
   `bitwarden`, so it skipped a case that `score` then scored.
 ### Changed
 
+- New built-in add-on `email-alias` (`io.github.kaxline.stack.email-alias`,
+  flag `EMAIL_ALIAS_ENABLED`, profile `email-alias`, off by default): connect
+  SimpleLogin or addy.io accounts with `addon.sh connect email-alias`, and the
+  agent gets `alias_create`, `alias_list` and `alias_disable` on
+  `alias-<slug>`, one random alias per site it signs up to. Clients list,
+  disable, enable and delete the stack's aliases with `scripts/alias.sh`.
+  Only alias services on the internet are accepted. New error name
+  `no_mailbox` for an `extra_mailbox` that is not verified on the account.
+  See docs/email-aliases.md.
+- `mcp.instances.headers` templates may name `choice` instance settings, and
+  a header whose template is exactly `{setting:<name>}` for an `optional`
+  setting is left out when that setting is empty, instead of turning the
+  instance off.
 - These services now run with a read-only root filesystem, all capabilities
   dropped, `no-new-privileges` and a `/tmp` tmpfs (the `hardened` block in
   `compose/base.yml`): `llm-proxy`, `search-gate`, `mcp-searxng`,
@@ -237,7 +250,7 @@ the stack under another app.
 - Client gateway: a client that stops reading its socket no longer holds up
   the other clients watching the same session, or the turn, until the
   websocket ping closes it (about 40 s). Each connection now has its own
-  queue of outgoing frames. When a session's update or request finds 256
+  queue of outgoing frames. When a session's update or request finds 1024
   frames waiting in it, the gateway closes that socket with code 1008 and
   reason `client too slow` and handles it as a dropped connection. Replies
   to the client's own requests, including a `session/load` replay, wait for
