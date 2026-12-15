@@ -50,6 +50,8 @@ class FakeService:
             for m, uid in zip(self.mailboxes, ("a1", "a2", "a3")):
                 m["id"] = f"{uid}000000-0000-4000-8000-000000000000"
         self.default_domain: str | None = "anonaddy.me"
+        # SimpleLogin ids that belong to another account (answered with 403).
+        self.foreign_ids: set[str] = set()
         self.requests: list[tuple[str, str, dict, object]] = []
         self._fail: list[int] = []
         self._delay: list[float] = []
@@ -87,7 +89,9 @@ class FakeService:
         return next(m for m in self.mailboxes if m["default"])
 
     def writes(self) -> list[tuple[str, str]]:
-        return [(m, p) for m, p, _h, _b in self.requests if m != "GET"]
+        # SimpleLogin's list is a POST (it carries the search), but reads.
+        return [(m, p) for m, p, _h, _b in self.requests
+                if m != "GET" and not p.startswith("/api/v2/aliases")]
 
     # --- internals ---------------------------------------------------------
     def _new_alias(self, email: str, note: str, enabled: bool, mailbox_ids: list[str]) -> dict:
@@ -186,16 +190,24 @@ class FakeService:
                 return 400, {"error": "bad custom alias request"}
             a = self._new_alias(prefix + signed[: -len(".signed")], body.get("note") or "", True, ids)
             return 201, self._sl_alias(a)
-        if method == "GET" and path == "/api/v2/aliases":
+        if method in ("GET", "POST") and path == "/api/v2/aliases":
+            # POST carries {"query"}, matched against email, note and name.
             if "page_id" not in q:
                 return 400, {"error": "page_id must be provided in request query"}
             page = int(q["page_id"])
-            return 200, {"aliases": [self._sl_alias(a) for a in live[page * SL_PAGE:(page + 1) * SL_PAGE]]}
+            rows = live
+            query = (body.get("query") or "").lower() if method == "POST" else ""
+            if query:
+                rows = [a for a in rows if query in a["email"].lower() or query in (a["note"] or "").lower()]
+            return 200, {"aliases": [self._sl_alias(a) for a in rows[page * SL_PAGE:(page + 1) * SL_PAGE]]}
         m = re.fullmatch(r"/api/aliases/(\d+)(/toggle)?", path)
         if m:
+            if m.group(1) in self.foreign_ids:
+                return 403, {"error": "Forbidden"}
             a = next((x for x in live if x["id"] == m.group(1)), None)
             if a is None:
-                return 404, {"error": "Unknown error"}
+                # SimpleLogin answers an unknown (or deleted) id with 400.
+                return 400, {"error": "Unknown error"}
             if m.group(2) and method == "POST":
                 a["enabled"] = not a["enabled"]
                 return 200, {"enabled": a["enabled"]}

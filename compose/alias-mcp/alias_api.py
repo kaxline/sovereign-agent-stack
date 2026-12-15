@@ -15,11 +15,13 @@ followed.
 from __future__ import annotations
 
 import datetime as _dt
+import http.client
 import ipaddress
 import json
 import re
 import secrets
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -122,6 +124,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class Client:
     """One account. Subclasses implement the service calls."""
 
+    # HTTP statuses that mean the key was refused, and those that mean an
+    # alias lookup found no such alias (of this account).
+    LOGIN_STATUSES: tuple[int, ...] = (401, 403)
+    MISSING_STATUSES: tuple[int, ...] = (404,)
+
     def __init__(self, base: str, key: str, domain: str = "", extra_mailbox: str = "",
                  timeout: float = 20.0, allow_loopback: bool = False) -> None:
         self.base = base
@@ -159,9 +166,22 @@ class Client:
             url += "?" + urllib.parse.urlencode(query)
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers=self._headers())
+        # The socket timeout restarts on every read, so a service that
+        # trickles its answer is held to one deadline for the whole request.
+        deadline = time.monotonic() + self.timeout
         try:
             with self._opener.open(req, timeout=self.timeout) as resp:
-                raw = resp.read()
+                chunks = []
+                while True:
+                    chunk = resp.read1(65536)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    if time.monotonic() > deadline:
+                        raise TimeoutError
+                if resp.length:  # the body ended before its Content-Length
+                    raise http.client.IncompleteRead(b"".join(chunks), resp.length)
+                raw = b"".join(chunks)
         except urllib.error.HTTPError as e:
             status = e.code
             detail = ""
@@ -173,7 +193,7 @@ class Client:
                 pass
             finally:
                 e.close()
-            if status in (401, 403):
+            if status in self.LOGIN_STATUSES:
                 raise AliasError("login_refused", f"the alias service refused the API key (HTTP {status})",
                                  status) from None
             msg = f"the alias service answered HTTP {status}"
@@ -187,14 +207,17 @@ class Client:
                 raise AliasError("timeout",
                                  f"the alias service did not answer within {self.timeout:g} seconds") from None
             raise AliasError("server_unreachable", "the alias service could not be reached") from None
-        except (ConnectionError, OSError):
+        except (ConnectionError, OSError, http.client.HTTPException):
             raise AliasError("server_unreachable", "the alias service could not be reached") from None
         if not raw:
             return None
         try:
-            return json.loads(raw)
+            payload = json.loads(raw)
         except ValueError:
             raise AliasError("service_error", "the alias service sent an answer that is not JSON") from None
+        if not isinstance(payload, dict):
+            raise AliasError("service_error", "the alias service sent an answer that is not a JSON object")
+        return payload
 
     @staticmethod
     def _shape(alias_id: str, address: str, note: str, enabled: bool) -> dict | None:
@@ -216,7 +239,7 @@ class Client:
         try:
             a = self._get(alias_id)
         except AliasError as e:
-            if e.status == 404:
+            if e.status in self.MISSING_STATUSES:
                 a = None
             else:
                 raise
@@ -272,6 +295,10 @@ class Client:
 
 class SimpleLogin(Client):
     PAGE = 20
+    # SimpleLogin answers a bad key with 401, an unknown or deleted alias id
+    # with 400, and another account's alias with 403.
+    LOGIN_STATUSES = (401,)
+    MISSING_STATUSES = (400, 403, 404)
 
     def _headers(self) -> dict:
         return {"Authentication": self._key, "Accept": "application/json",
@@ -287,7 +314,8 @@ class SimpleLogin(Client):
 
     def _mailbox_ids(self) -> list[str]:
         out = self._request("GET", "/api/v2/mailboxes") or {}
-        boxes = [m for m in out.get("mailboxes", []) if isinstance(m, dict)]
+        boxes = out.get("mailboxes")
+        boxes = [m for m in boxes if isinstance(m, dict)] if isinstance(boxes, list) else []
         default = next((m for m in boxes if m.get("default")), None)
         if default is None:
             raise AliasError("service_error", "the account has no default mailbox")
@@ -304,7 +332,11 @@ class SimpleLogin(Client):
     def _list_all(self) -> list[dict | None]:
         out = []
         for page in range(_MAX_PAGES):
-            batch = (self._request("GET", "/api/v2/aliases", {"page_id": page}) or {}).get("aliases") or []
+            # query matches email, note and name, so only the stack's aliases
+            # (and the odd lookalike, which NOTE_RE drops) come back.
+            batch = (self._request("POST", "/api/v2/aliases", {"page_id": page},
+                                   {"query": MARKER.strip()}) or {}).get("aliases")
+            batch = batch if isinstance(batch, list) else []
             out.extend(self._alias(a) for a in batch)
             if len(batch) < self.PAGE:
                 break
@@ -365,7 +397,8 @@ class Addy(Client):
             raise AliasError("service_error", "the account has no default recipient")
         ids = [str(default)]
         if self.extra_mailbox:
-            rows = (self._request("GET", "/api/v1/recipients") or {}).get("data") or []
+            rows = (self._request("GET", "/api/v1/recipients") or {}).get("data")
+            rows = rows if isinstance(rows, list) else []
             extra = next((r for r in rows if isinstance(r, dict)
                           and str(r.get("email", "")).lower() == self.extra_mailbox
                           and r.get("email_verified_at")), None)
@@ -380,7 +413,8 @@ class Addy(Client):
         for page in range(1, _MAX_PAGES + 1):
             res = self._request("GET", "/api/v1/aliases", {"filter[search]": MARKER.strip().lower(),
                                                            "page[size]": self.PAGE, "page[number]": page}) or {}
-            out.extend(self._alias(a) for a in res.get("data") or [])
+            rows = res.get("data")
+            out.extend(self._alias(a) for a in (rows if isinstance(rows, list) else []))
             meta = res.get("meta") if isinstance(res.get("meta"), dict) else {}
             if page >= int(meta.get("last_page") or 1):
                 break

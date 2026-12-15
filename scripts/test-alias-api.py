@@ -168,9 +168,22 @@ for service in ("simplelogin", "addy"):
             e = err_of(cl.create, f"https://err{status}.example.org", today=TODAY)
             c.expect(e is not None and e.name == "service_error" and str(status) in str(e),
                      f"{tag}: HTTP {status} gives service_error naming it: {e!r}")
-        fake.fail_next(403)
+        fake.fail_next(401)
         e = err_of(cl.check)
-        c.expect(e is not None and e.name == "login_refused", f"{tag}: 403 gives login_refused: {e!r}")
+        c.expect(e is not None and e.name == "login_refused", f"{tag}: 401 gives login_refused: {e!r}")
+        if service == "simplelogin":
+            # SimpleLogin answers 403 for another account's alias and 400 for
+            # an unknown id; neither means the key is bad.
+            fake.foreign_ids.add("424242")
+            e = err_of(cl.disable, "424242")
+            c.expect(e is not None and e.name == "not_found", f"{tag}: another account's alias (403) gives not_found: {e!r}")
+            fake.fail_next(403)
+            e = err_of(cl.check)
+            c.expect(e is not None and e.name == "service_error", f"{tag}: a 403 elsewhere is a service_error: {e!r}")
+        else:
+            fake.fail_next(403)
+            e = err_of(cl.check)
+            c.expect(e is not None and e.name == "login_refused", f"{tag}: 403 gives login_refused: {e!r}")
 
         e = err_of(cl.create, "ftp://example.com/")
         c.expect(e is not None and e.name == "bad_input", f"{tag}: a non-http origin gives bad_input: {e!r}")
@@ -186,8 +199,11 @@ try:
         fake.add_alias(note=note(f"site{i}.example.com") if i % 3 else f"personal alias {i}")
     listed = ok(mk(fake).list) or []
     c.expect(len(listed) == 30, f"list reads every page: {len(listed)} aliases")
-    pages = {p for m, p, h, b in fake.requests if p.startswith("/api/v2/aliases")}
-    c.expect(len(pages) >= 3, f"list asked for pages 0..2: {sorted(pages)}")
+    lists = [(m, p, b) for m, p, h, b in fake.requests if p.startswith("/api/v2/aliases")]
+    c.expect(lists and all(m == "POST" and isinstance(b, dict) and b.get("query") == "Created by the assistant stack for"
+                           for m, p, b in lists),
+             f"list asks SimpleLogin for the marker with query: {lists[:2]}")
+    c.expect(len({p for m, p, b in lists}) == 2, f"list reads the 30 matches in pages 0 and 1: {[p for m, p, b in lists]}")
     first = next(a for a in reversed(fake.aliases) if a["note"].startswith("Created"))
     writes = len(fake.writes())
     host = first["note"].split(" for ")[1].split(" ")[0]
@@ -198,6 +214,66 @@ try:
              "list is newest first")
 finally:
     fake.stop()
+
+# Broken transports: a body cut short, a garbled status line, JSON that is
+# not an object, and a service that trickles its answer past the timeout.
+import socket  # noqa: E402
+import threading  # noqa: E402
+
+
+def raw_server(behaviour):
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+
+    def loop():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            try:
+                conn.recv(65536)
+                behaviour(conn)
+            except OSError:
+                pass
+            finally:
+                conn.close()
+    threading.Thread(target=loop, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.getsockname()[1]}"
+
+
+def cut(conn):
+    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{\"a\":")
+
+
+def garbled(conn):
+    conn.sendall(b"not http at all\r\n\r\n")
+
+
+def array(conn):
+    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n[]")
+
+
+def trickle(conn):
+    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 400\r\n\r\n")
+    for _ in range(400):
+        conn.sendall(b" ")
+        time.sleep(0.25)
+
+
+for name, fn, want in (("cut", cut, "server_unreachable"), ("garbled", garbled, "server_unreachable"),
+                       ("array", array, "service_error"), ("trickle", trickle, "timeout")):
+    srv, url = raw_server(fn)
+    try:
+        for service in ("simplelogin", "addy"):
+            t0 = time.monotonic()
+            e = err_of(alias_api.client(service, url, KEY, timeout=2, _allow_loopback_for_tests=True).list)
+            took = time.monotonic() - t0
+            c.expect(e is not None and e.name == want and took < 6,
+                     f"{service}: a {name} answer gives {want} within the timeout: {e!r} after {took:.1f}s")
+    finally:
+        srv.close()
 
 # URL checks
 for bad in ("http://localhost:7777", "http://127.0.0.1", "http://10.0.0.5", "http://192.168.1.2",

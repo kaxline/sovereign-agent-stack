@@ -2,6 +2,7 @@
 # shellcheck disable=SC2034  # read by the eval'd bootstrap functions
 # shellcheck disable=SC2154  # calls is set by got (lib/testkit.sh)
 # shellcheck disable=SC2015  # "A && B || fail" is the check: fail runs when either test is false
+# shellcheck disable=SC2016  # the expected headers hold a literal ${ALIAS_<SLUG>_API_KEY}
 # Connected email-alias accounts (<data root>/addons/email-alias/instances) as
 # Hermes MCP entries: addon_manifest.py instances-plan on a synthetic store
 # with the real manifest, the cron fence, and the bootstrap's
