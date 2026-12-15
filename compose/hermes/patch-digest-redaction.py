@@ -18,10 +18,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from overlay_patch import ROOT, FileEdit, edit_files, install, one_of
+from overlay_patch import BOOTSTRAP, ROOT, FileEdit, edit_files, install, one_of
 
 AGENT = ROOT / "agent"
-BOOTSTRAP = Path(os.environ.get("DIGEST_REDACTION_BOOTSTRAP", "/bootstrap"))
+# The image tests mount only compose/hermes at /bootstrap, so they point this at
+# the broker's copy of digest_redaction.py instead.
+HELPER_DIR = Path(os.environ.get("DIGEST_REDACTION_BOOTSTRAP", BOOTSTRAP))
 TAG = "[patch-digest-redaction]"
 MARKER = "# assistant-stack: digest redaction"
 REDACTION_MARKER = "«redacted-vault-secret»"
@@ -142,7 +144,7 @@ def _scoped(text: str, scope: str) -> str:
 
 
 def main() -> None:
-    install(BOOTSTRAP / "digest_redaction.py", AGENT / "digest_redaction.py", TAG)
+    install(HELPER_DIR / "digest_redaction.py", AGENT / "digest_redaction.py", TAG)
     redact = AGENT / "redact.py"
     split = (AGENT / VAULT_MODULE).is_file()
     target = AGENT / VAULT_MODULE if split else redact

@@ -89,6 +89,7 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, "/bootstrap")  # the overlay imports overlay_patch from beside it
 spec = importlib.util.spec_from_file_location("patch_pl", "/bootstrap/patch-projects-library.py")
 patch_pl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(patch_pl)

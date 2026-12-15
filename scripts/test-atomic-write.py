@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """scripts/lib/atomic_write.py: the mode rules, str and bytes data, and that a
-failed write leaves the old file and no temp file behind.
+failed write leaves the old file and no temp file behind; and that no other
+script in scripts/ hand-writes temp-file-then-rename.
 
     python3 scripts/test-atomic-write.py
 """
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -24,7 +26,31 @@ def mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
+# The copies atomic_write.py's docstring names: these files cannot import a sibling.
+ALLOWED_REPLACE = {"scripts/lib/coding_roots.py": 2, "scripts/lib/project_sources.py": 1}
+
+
+def hand_written_renames() -> list[str]:
+    """os.replace calls in host scripts outside the allowed copies (AS-0315)."""
+    out = subprocess.run(
+        ["git", "grep", "-nE", r"os\.replace\(", "--", "scripts/*.py", "scripts/lib/*.py",
+         ":!scripts/test-*", ":!scripts/lib/atomic_write.py", ":!scripts/fixtures"],
+        cwd=ROOT, capture_output=True, text=True)
+    expect(out.returncode in (0, 1), f"git grep failed: {out.stderr.strip()}")
+    seen: dict[str, int] = {}
+    bad = []
+    for hit in out.stdout.splitlines():
+        path, line = hit.split(":", 2)[:2]
+        seen[path] = seen.get(path, 0) + 1
+        if seen[path] > ALLOWED_REPLACE.get(path, 0):
+            bad.append(f"{path}:{line}: use scripts/lib/atomic_write.write_atomic")
+    return bad
+
+
 def main() -> int:
+    bad = hand_written_renames()
+    expect(not bad, "\n".join(bad))
+
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
 

@@ -635,6 +635,40 @@ and `deny`.
 This is an overlay on the pinned Hermes image (`patch-mcp-trust-details.py`).
 The `mcp` fields stay stable across pin moves. Changes are additive.
 
+### Read tools that don't ask
+
+An untrusted entry can name the tools that only read, so they run without the
+prompt:
+
+```yaml
+mcp_servers:
+  calendar-work:
+    url: http://caldav-mcp:8080/mcp
+    trust: untrusted
+    read_tools: [caldav_list_calendars, caldav_get_events, caldav_get_freebusy]
+```
+
+A call to a listed tool runs without asking, in a chat and in a cron run. Every
+other tool on the entry asks as before, and in a cron run (where
+`approvals.cron_mode` defaults to `deny`) it is declined. The list comes from
+the config your app writes, not from the server, so the reason Hermes ignores
+`readOnlyHint` still holds: list only tools you know change nothing.
+
+- `read_tools` counts only with `trust: untrusted`. On a `full` entry nothing
+  asks anyway.
+- A name the server did not register is ignored. A value that isn't a list of
+  strings counts as no list.
+- Where a managed (admin) config sets the entry's `trust`, only the managed
+  entry's `read_tools` counts.
+- Hermes reads the list on each call, so an edit to `config.yaml` applies to
+  the next call without `reload.mcp`.
+- A spend limit (`spend_limit`, `tool_costs`) still applies to listed tools.
+- `hermes config set mcp_servers.<name>.read_tools '[...]'` accepts the key.
+
+An entry without `read_tools` behaves as Hermes v1.0.0 does. This is an overlay
+on the pinned Hermes image (`patch-mcp-read-tools.py`); an upstream issue is
+drafted in [docs/upstream/mcp-read-tools.md](upstream/mcp-read-tools.md).
+
 ## MCP servers your app hosts
 
 If your app serves tools to Hermes from its own MCP server, Hermes loses that
