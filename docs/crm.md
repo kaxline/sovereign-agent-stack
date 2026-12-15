@@ -89,8 +89,9 @@ An instance file holds:
 
 `url` is the instance without `/mcp` (a hosted one reads
 `https://crm.example.com`). `access` is `read` or `write`. `workspace_url` is
-where `make crm-open` goes, and `workspace_id` is set for local workspaces
-only. The keys are separate files in `secrets/`; both are optional.
+where `make crm-open` goes. `crm init` sets `workspace_id` for a local
+workspace; a hosted one gets both at its first owner sign-in (see
+[Keys for one person](#keys-for-one-person) below). The keys are separate files in `secrets/`; both are optional.
 
 The API key alone selects its workspace, so every entry points at the
 instance's `/mcp`, whatever the workspace's own hostname.
@@ -202,9 +203,10 @@ A failure is the `error` line from the shared rules, or without `--json` a
 `login_refused`, `no_access`, `timeout`, `server_unreachable`,
 `missing_settings` and `command_failed`, plus these:
 
-- `ambiguous_workspace`: the instance has no stored `workspace_id` and the
-  owner can enter more than one workspace. Store the workspace ID on the
-  instance. With exactly one workspace the command uses it.
+- `ambiguous_workspace`: the instance has no stored `workspace_id`, Twenty
+  answered for neither of its keys, and the owner can enter more than one
+  workspace, none or several of them at the instance's address. The message
+  says how many matched. Store the workspace ID on the instance.
 - `no_role`: Twenty refused to create a missing Hermes role.
 - `local_off`: the local Twenty isn't running, or `connect` got `local: true`
   while `TWENTY_LOCAL_ENABLED=0`.
@@ -244,6 +246,17 @@ command line. `crm.sh` passes the login to `twenty_admin.py` through a pipe,
 never in argv or a process or container environment. `--owner-stdin` for a
 local workspace, an empty stdin, or anything other than an object with a
 non-empty `email` and `password` and no other fields is `bad_input` (exit 2).
+
+Before an owner sign-in on another Twenty, the command asks Twenty which
+workspace the instance's key belongs to (`currentWorkspace` on `/metadata`,
+the read-write key first) and stores that `workspace_id` and the workspace's
+own address as `workspace_url` (its custom domain when set, else its subdomain
+address), replacing stored values that differ: the key decides which workspace
+the agent reaches. When neither key gets an answer and no `workspace_id` is
+stored, it signs in to the only workspace the owner can enter, or to the one
+whose own address has the scheme and host of the stored `workspace_url` or
+`url`, and stores that. The login token is exchanged with the workspace's own
+address as the origin, which Twenty requires with multi-workspace on.
 
 ### Workspace files from before 0.3.13
 

@@ -73,8 +73,18 @@ class Stub:
         self.login_tokens: list[str] = []
         self.accounts: set[str] = set()
         self.token_override: str | None = None
+        # Workspace addresses by id, as signIn's workspaceUrls and currentWorkspace
+        # answer them; the API key tokens currentWorkspace accepts, by workspace id.
+        self.urls: dict[str, dict] = {}
+        self.key_workspace: dict[str, str] = {}
+        self.current_error: str | None = None
+        # With strict_origin, getAuthTokensFromLoginToken refuses an origin
+        # that isn't the login token's workspace's own address, as Twenty does
+        # with multi-workspace on (validateWorkspaceAccess).
+        self.strict_origin = False
+        self.origins: list[str] = []
 
-    def answer(self, query: str, variables: dict) -> dict:
+    def answer(self, query: str, variables: dict, token: str | None = None) -> dict:
         m = OP.match(query)
         op = m.group(1) if m else "?"
         self.ops.append(op)
@@ -97,7 +107,9 @@ class Stub:
             return {"data": {"signUp": tokens}}
         if op == "signIn":
             avail = {"availableWorkspacesForSignIn": [
-                {"id": f"ws{i + 1}", "loginToken": f"login-SECRET-{i + 1}"} for i in range(max(self.workspaces, 1))
+                {"id": f"ws{i + 1}", "loginToken": f"login-SECRET-{i + 1}",
+                 **({"workspaceUrls": self.urls[f"ws{i + 1}"]} if f"ws{i + 1}" in self.urls else {})}
+                for i in range(max(self.workspaces, 1))
             ]}
             return {"data": {"signIn": {**tokens, "availableWorkspaces": avail}}}
         if op == "signUpInNewWorkspace":
@@ -110,10 +122,23 @@ class Stub:
             }}}
         if op == "getAuthTokensFromLoginToken":
             self.login_tokens.append(variables.get("t"))
+            self.origins.append(variables.get("o"))
+            ws = "ws" + str(variables.get("t", "")).rsplit("-", 1)[-1]
+            if self.strict_origin and ws in self.urls:
+                own = {(u or "").rstrip("/") for u in self.urls[ws].values() if u}
+                if variables.get("o") not in own:
+                    return {"errors": [{"message": "Token is not valid for this workspace"}]}
             return {"data": {"getAuthTokensFromLoginToken": {"tokens": {
                 "accessOrWorkspaceAgnosticToken": {"token": "access-SECRET"}}}}}
         if op == "activateWorkspace":
             return {"data": {"activateWorkspace": {"id": "ws", "activationStatus": "ACTIVE"}}}
+        if op == "currentWorkspace":
+            if self.current_error:
+                return {"errors": [{"message": self.current_error}]}
+            ws = self.key_workspace.get(token or "")
+            if ws is None:
+                return {"errors": [{"message": "Unauthorized"}]}
+            return {"data": {"currentWorkspace": {"id": ws, "workspaceUrls": self.urls.get(ws)}}}
         if op == "getRoles":
             return {"data": {"getRoles": self.roles}}
         if op == "createOneRole":
@@ -162,7 +187,9 @@ def serve(stub: Stub) -> HTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            out = json.dumps(stub.answer(body["query"], body.get("variables") or {})).encode()
+            auth = self.headers.get("authorization") or ""
+            token = auth[len("Bearer "):] if auth.startswith("Bearer ") else None
+            out = json.dumps(stub.answer(body["query"], body.get("variables") or {}, token)).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")
             self.end_headers()
@@ -661,6 +688,19 @@ class CrmKey(unittest.TestCase):
         self.assertEqual(proc.returncode, 4)
         self.assertEqual(self.lines(proc)[0]["error"], "server_unreachable")
 
+    def test_an_unreachable_hosted_server_is_tried_once(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        addon_store.apply_instance(MANIFEST, self.droot, "hosted",
+                                   {"url": f"http://127.0.0.1:{port}", "local": False, "access": "write",
+                                    "key_rw": "x", "key_ro": "y"})
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted",
+                        TWENTY_OWNER_EMAIL="boss@example.com", TWENTY_OWNER_PASSWORD=PASSWORD)
+        self.assertEqual(proc.returncode, 4)
+        self.assertEqual(self.lines(proc), [{"error": "server_unreachable", "message": self.lines(proc)[0]["message"]}])
+        self.assertNotIn("signing in", proc.stderr)
+
     def test_other_slug_uses_the_stored_url_and_the_owner_variables(self):
         addon_store.apply_instance(MANIFEST, self.droot, "hosted",
                                    {"url": self.base, "local": False, "access": "write", "key_rw": "x"})
@@ -726,6 +766,106 @@ class CrmKey(unittest.TestCase):
         self.assertIn("workspace ID", out[0]["message"])
         self.assertNotIn("createApiKey", self.stub.ops)
         self.assertNotIn("getAuthTokensFromLoginToken", self.stub.ops)
+
+    # CR 0060: a hosted workspace's id and own address, from its key or its address.
+
+    def three_workspaces(self, custom: str | None = None) -> None:
+        self.stub.workspaces = 3
+        self.stub.urls = {f"ws{i}": {"subdomainUrl": f"http://team{i}.crm.example.test/", "customUrl": None}
+                          for i in (1, 2, 3)}
+        if custom:
+            self.stub.urls["ws2"]["customUrl"] = custom
+        self.stub.strict_origin = True
+        self.stub.login_tokens.clear()
+
+    def stored(self, slug: str = "hosted") -> dict:
+        return addon_store.instance_values(addon_store.addon_dir(self.droot, MANIFEST), slug)
+
+    def test_key_lookup_stores_the_workspace_id_and_its_own_address(self):
+        self.hosted(key_rw="rw-key")
+        self.three_workspaces()
+        self.stub.key_workspace = {"rw-key": "ws2"}
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stub.login_tokens, ["login-SECRET-2"])
+        self.assertEqual(self.stub.origins[-1], "http://team2.crm.example.test")
+        self.assertEqual(self.stored()["workspace_id"], "ws2")
+        self.assertEqual(self.stored()["workspace_url"], "http://team2.crm.example.test/")
+        self.assertNotIn("rw-key", proc.stdout + proc.stderr)
+
+    def test_key_lookup_prefers_the_custom_domain(self):
+        self.hosted(key_rw="rw-key")
+        self.three_workspaces(custom="https://crm.acme.example/")
+        self.stub.key_workspace = {"rw-key": "ws2"}
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stored()["workspace_url"], "https://crm.acme.example/")
+        self.assertEqual(self.stub.origins[-1], "https://crm.acme.example")
+
+    def test_key_lookup_replaces_a_stored_id_that_disagrees(self):
+        self.hosted(key_rw="rw-key", workspace_id="ws1")
+        self.three_workspaces()
+        self.stub.key_workspace = {"rw-key": "ws3"}
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stub.login_tokens, ["login-SECRET-3"])
+        self.assertEqual(self.stored()["workspace_id"], "ws3")
+
+    def test_key_lookup_falls_back_to_the_read_only_key(self):
+        self.hosted(key_rw="stale-key", key_ro="ro-key")
+        self.three_workspaces()
+        self.stub.key_workspace = {"ro-key": "ws1"}
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stored()["workspace_id"], "ws1")
+
+    def test_a_failed_key_lookup_leaves_the_stored_values_and_matches_by_address(self):
+        self.hosted(key_rw="rw-key", workspace_url="http://team3.crm.example.test/")
+        self.three_workspaces()
+        self.stub.current_error = "Internal server error"
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("currentWorkspace", self.stub.ops)
+        self.assertEqual(self.stub.login_tokens, ["login-SECRET-3"])
+
+    def test_without_a_key_answer_the_address_picks_the_workspace(self):
+        self.hosted(workspace_url="http://team3.crm.example.test/")
+        self.three_workspaces()
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stub.login_tokens, ["login-SECRET-3"])
+        self.assertEqual(self.stub.origins[-1], "http://team3.crm.example.test")
+        self.assertEqual(self.stored()["workspace_id"], "ws3")
+
+    def test_a_base_address_that_matches_no_workspace_is_ambiguous(self):
+        self.hosted()
+        self.three_workspaces()
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 4)
+        out = self.lines(proc)[0]
+        self.assertEqual(out["error"], "ambiguous_workspace")
+        self.assertIn("3 workspaces", out["message"])
+        self.assertIn("none has the address", out["message"])
+        self.assertNotIn("getAuthTokensFromLoginToken", self.stub.ops)
+        self.assertNotIn("workspace_id", self.stored())
+
+    def test_an_address_two_workspaces_share_is_ambiguous(self):
+        self.hosted(workspace_url="https://crm.acme.example/")
+        self.three_workspaces(custom="https://crm.acme.example/")
+        self.stub.urls["ws3"]["customUrl"] = "https://crm.acme.example"
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 4)
+        out = self.lines(proc)[0]
+        self.assertEqual(out["error"], "ambiguous_workspace")
+        self.assertIn("2 of them have the address", out["message"])
+
+    def test_a_stored_id_signs_in_with_the_workspaces_own_address(self):
+        # workspace_url left at the base address, as crm.sh add stores it.
+        self.hosted(workspace_id="ws2", workspace_url=self.base + "/")
+        self.three_workspaces()
+        proc = self.key("list", "--name", "Ada", "--slug", "hosted", **self.HOSTED_ENV)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.stub.origins[-1], "http://team2.crm.example.test")
 
     def test_stored_workspace_id_picks_that_workspace(self):
         self.hosted(workspace_id="ws2")
