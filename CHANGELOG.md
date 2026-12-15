@@ -8,6 +8,8 @@ the stack under another app.
 
 ## Unreleased
 
+## v0.3.24 — 2026-12-15
+
 ### Breaking
 
 - The add-on manifest no longer has `publisher`, `minStackVersion` or
