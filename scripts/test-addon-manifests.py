@@ -1089,6 +1089,8 @@ with tempfile.TemporaryDirectory() as tmp:
               "monthly-summary get-budget-month get-payees|ACTUAL_MCP_ENABLED|||||",
               "caldav-*|CalDAV calendars|0||PASSWORD||60|30|" + " ".join(CD_TOOLS)
               + "|CALDAV_MCP_ENABLED|||||",
+              "alias-*|Email aliases|0||API_KEY||60|30|alias_create alias_list alias_disable"
+              "|EMAIL_ALIAS_ENABLED|||||",
               "crm-*|Twenty CRM|1||||60|30|" + TW_PINS + "|TWENTY_MCP_ENABLED|||||",
               "todos-*|Todo lists|0||||60|30|tasks_list tasks_read tasks_create tasks_update "
               "projects_list projects_create|VIKUNJA_MCP_ENABLED|||||"])
@@ -2145,6 +2147,30 @@ with tempfile.TemporaryDirectory() as tmp:
     _names, _urls = am.cron_fence(ROOT / "addons", {})
     check("caldav: caldav-mcp is fenced with no store and no accounts",
           "http://caldav-mcp:8080/mcp" in _urls, str(_urls))
+
+# --- Email aliases -------------------------------------------------------------
+ea_path = ROOT / "addons" / "email-alias" / "addon.json"
+ea = json.loads(ea_path.read_text())
+check("email-alias manifest is canonical JSON", ea_path.read_text() == am.canonical(ea))
+check("email-alias manifest is valid as built-in", am.validate(ea) == [], str(am.validate(ea)))
+check("email-alias: flag EMAIL_ALIAS_ENABLED on profile email-alias, not seeded",
+      ea["builtin"] == {"flag": "EMAIL_ALIAS_ENABLED", "profile": "email-alias", "seed": False}, str(ea["builtin"]))
+check("email-alias: three tools, no delete, two of them writes, default and browser only",
+      ea["mcp"]["tools"] == ["alias_create", "alias_list", "alias_disable"]
+      and ea["mcp"]["writeTools"] == ["alias_create", "alias_disable"]
+      and ea["mcp"]["profiles"] == {"default": "rw", "browser": "rw"}, str(ea["mcp"]))
+check("email-alias: reads nothing, writes the alias service, no cron",
+      ea["permissions"]["reads"] == [] and ea["permissions"]["writes"] == ["external:email-alias"]
+      and ea["permissions"]["cron"] is False and ea["permissions"]["egress"] == ["internet"],
+      str(ea["permissions"]))
+check("email-alias: connect and disconnect run scripts/alias.sh",
+      am.hook(ea, "connect") == {"script": ["scripts/alias.sh", "connect"]}
+      and am.hook(ea, "disconnect") == {"script": ["scripts/alias.sh", "disconnect"]})
+check("email-alias: optional settings are url, domain and extra_mailbox; the key is a stored secret",
+      sorted(k for k, v in ea["instances"]["settings"].items() if v.get("optional"))
+      == ["domain", "extra_mailbox", "url"]
+      and ea["instances"]["settings"]["api_key"] == {"type": "secret", "label": "API key"},
+      str(ea["instances"]["settings"]))
 
 # --- Actual Budget -----------------------------------------------------------
 ac_path = ROOT / "addons" / "actual" / "addon.json"

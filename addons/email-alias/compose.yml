@@ -1,0 +1,31 @@
+# The email-alias add-on's services. docker-compose.yml includes this file with
+# project_directory: ., so relative paths resolve against the repo root.
+
+services:
+  # ----------------------------------------------------------------------
+  # alias-mcp — SimpleLogin and addy.io aliases for Hermes (multi-account via
+  # X-Alias-* headers). Profile: email-alias (EMAIL_ALIAS_ENABLED)
+  # MCP:      http://alias-mcp:8080/mcp   (compose-internal only)
+  # Accounts: data/addons/email-alias (addons/email-alias/addon.json; docs/email-aliases.md)
+  # Holds no credentials: the key comes per request from Hermes' mcp_servers
+  # headers, which reference the profile's .env. It reaches the alias service
+  # over the internet and refuses private and loopback hosts itself.
+  # ----------------------------------------------------------------------
+  alias-mcp:
+    extends:
+      file: ./compose/base.yml
+      service: mcp-sidecar
+    profiles: ["email-alias"]
+    container_name: ${CONTAINER_PREFIX:-}alias-mcp
+    build:
+      context: ./compose/alias-mcp
+    image: ${IMAGE_PREFIX:-assistant}-alias-mcp:local
+    restart: unless-stopped
+    user: "${HERMES_UID:-1000}:${HERMES_GID:-1000}"
+    environment:
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8080
+    # mcp-sidecar checks :8000; this server listens on 8080.
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)\""]
+    # No host ports and no data mounts.

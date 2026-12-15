@@ -20,6 +20,7 @@ caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_ev
 caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<data>/caldav/secrets/home.password|60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee||||caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|{"X-Caldav-Url":"https://dav.example.com/","X-Caldav-Username":"pat","X-Caldav-Password":"${CALDAV_HOME_PASSWORD}"}|
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|30||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|30||header X-Caldav-Username is empty or holds a control character|||||
+alias-*|Email aliases|1||API_KEY||60|30|alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
 crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
@@ -59,6 +60,7 @@ caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_ev
 caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||profile not in the manifest's mcp.profiles|||||
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||profile not in the manifest's mcp.profiles|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||profile not in the manifest's mcp.profiles|||||
+alias-*|Email aliases|1||API_KEY||60|30|alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
 crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
@@ -98,6 +100,7 @@ caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_ev
 caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<data>/caldav/secrets/home.password|60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee||||caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|{"X-Caldav-Url":"https://dav.example.com/","X-Caldav-Username":"pat","X-Caldav-Password":"${CALDAV_HOME_PASSWORD}"}|
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|30||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|30||header X-Caldav-Username is empty or holds a control character|||||
+alias-*|Email aliases|1||API_KEY||60|30|alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
 crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
@@ -120,6 +123,7 @@ http://caldav-mcp:8080/mcp
 http://detector-mcp:8000/mcp
 http://email-mcp:8000/mcp
 http://email-drafts-mcp:8000/mcp
+http://alias-mcp:8080/mcp
 http://mail-mcp:8000/mcp
 http://mail-drafts-mcp:8000/mcp
 http://gptr-mcp:8000/sse
@@ -130,7 +134,7 @@ http://sql-mcp-ro:8000/sse
 http://sql-mcp-rw:8000/sse
 ## addons cron_fence env=on
 ['budget-peer', 'caldav-home', 'caldav-nopass', 'caldav-work', 'crm-shared', 'detector', 'drafts', 'email', 'email-drafts', 'mail', 'messages']
-['http://actual-mcp-rw:3000/home/mcp', 'http://actual-mcp-rw:3000/peer/mcp', 'http://actual-mcp-rw:3000/rwbound/mcp', 'http://actual-mcp-rw:3000/served/mcp', 'http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp', 'http://peer.example.com:5007/budget', 'https://peer.example.com/crm?mode=meta']
+['http://actual-mcp-rw:3000/home/mcp', 'http://actual-mcp-rw:3000/peer/mcp', 'http://actual-mcp-rw:3000/rwbound/mcp', 'http://actual-mcp-rw:3000/served/mcp', 'http://alias-mcp:8080/mcp', 'http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp', 'http://peer.example.com:5007/budget', 'https://peer.example.com/crm?mode=meta']
 ## addons cron_client_allow env=on
 http://caldav-mcp:8080/mcp
 ## addons mcp-plan default env=off
@@ -155,6 +159,7 @@ caldav-*|CalDAV calendars|0||PASSWORD||60|30|caldav_list_calendars caldav_get_ev
 caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+alias-*|Email aliases|0||API_KEY||60|30|alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
 crm-*|Twenty CRM|0||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
@@ -194,6 +199,7 @@ caldav-*|CalDAV calendars|0||PASSWORD||60|30|caldav_list_calendars caldav_get_ev
 caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+alias-*|Email aliases|0||API_KEY||60|30|alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
 crm-*|Twenty CRM|0||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
@@ -233,6 +239,7 @@ caldav-*|CalDAV calendars|0||PASSWORD||60|30|caldav_list_calendars caldav_get_ev
 caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|30||flag CALDAV_MCP_ENABLED is off|||||
+alias-*|Email aliases|0||API_KEY||60|30|alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
 crm-*|Twenty CRM|0||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
@@ -255,6 +262,7 @@ http://caldav-mcp:8080/mcp
 http://detector-mcp:8000/mcp
 http://email-mcp:8000/mcp
 http://email-drafts-mcp:8000/mcp
+http://alias-mcp:8080/mcp
 http://mail-mcp:8000/mcp
 http://mail-drafts-mcp:8000/mcp
 http://gptr-mcp:8000/sse
@@ -265,12 +273,12 @@ http://sql-mcp-ro:8000/sse
 http://sql-mcp-rw:8000/sse
 ## addons cron_fence env=off
 ['budget-peer', 'caldav-home', 'caldav-nopass', 'caldav-work', 'crm-shared', 'detector', 'drafts', 'email', 'email-drafts', 'mail', 'messages']
-['http://actual-mcp-rw:3000/home/mcp', 'http://actual-mcp-rw:3000/peer/mcp', 'http://actual-mcp-rw:3000/rwbound/mcp', 'http://actual-mcp-rw:3000/served/mcp', 'http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp', 'http://peer.example.com:5007/budget', 'https://peer.example.com/crm?mode=meta']
+['http://actual-mcp-rw:3000/home/mcp', 'http://actual-mcp-rw:3000/peer/mcp', 'http://actual-mcp-rw:3000/rwbound/mcp', 'http://actual-mcp-rw:3000/served/mcp', 'http://alias-mcp:8080/mcp', 'http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp', 'http://peer.example.com:5007/budget', 'https://peer.example.com/crm?mode=meta']
 ## addons cron_client_allow env=off
 http://caldav-mcp:8080/mcp
 ## addons cron_fence no store
 ['detector', 'drafts', 'email', 'email-drafts', 'mail', 'messages']
-['http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp']
+['http://alias-mcp:8080/mcp', 'http://caldav-mcp:8080/mcp', 'http://detector-mcp:8000/mcp', 'http://email-drafts-mcp:8000/mcp', 'http://email-mcp:8000/mcp', 'http://mail-drafts-mcp:8000/mcp', 'http://mail-mcp:8000/mcp', 'http://messages-mcp:8000/mcp']
 ## addons cron_fence_toolsets
 ['bwbroker', 'bitwarden']
 ## addons services actual
@@ -290,6 +298,9 @@ http://caldav-mcp:8080/mcp
 
 ## addons services email
 ['email-indexer', 'email-mcp', 'email-drafts-mcp', 'email-outbox']
+
+## addons services email-alias
+['alias-mcp']
 
 ## addons services email-local
 ['mail-mcp', 'mail-drafts-mcp']
@@ -461,7 +472,7 @@ null
 {'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'bound', 'on': True, 'access': 'write', 'trust': 'untrusted', 'url': 'https://crm4.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm4.example.com/mcp?mode=meta', 'rw': 'https://crm4.example.com/mcp?mode=meta'}}
 {'slug': 'broken', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
-{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20024/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20024/mcp?mode=meta', 'rw': 'http://127.0.0.1:20024/mcp?mode=meta'}}
+{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/mcp?mode=meta', 'rw': 'http://127.0.0.1:20025/mcp?mode=meta'}}
 {'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'https://crm.example.com/mcp?mode=meta', 'rw': 'https://crm.example.com/mcp?mode=meta'}}
 {'slug': 'nokey', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm3.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm3.example.com/mcp?mode=meta', 'rw': 'https://crm3.example.com/mcp?mode=meta'}}
 {'slug': 'readonly', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://crm2.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm2.example.com/mcp?mode=meta', 'rw': 'https://crm2.example.com/mcp?mode=meta'}}
@@ -485,7 +496,7 @@ stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowerca
 {'slug': 'badbind', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
 {'slug': 'bound', 'on': False, 'access': 'write', 'trust': 'untrusted', 'url': 'https://crm4.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm4.example.com/mcp?mode=meta', 'rw': 'https://crm4.example.com/mcp?mode=meta'}}
 {'slug': 'broken', 'on': False, 'access': '', 'trust': 'trusted', 'url': None, 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': None, 'rw': None}}
-{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20024/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20024/mcp?mode=meta', 'rw': 'http://127.0.0.1:20024/mcp?mode=meta'}}
+{'slug': 'local', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/mcp?mode=meta', 'rw': 'http://127.0.0.1:20025/mcp?mode=meta'}}
 {'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'https://crm.example.com/mcp?mode=meta', 'rw': 'https://crm.example.com/mcp?mode=meta'}}
 {'slug': 'nokey', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'https://crm3.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm3.example.com/mcp?mode=meta', 'rw': 'https://crm3.example.com/mcp?mode=meta'}}
 {'slug': 'readonly', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://crm2.example.com/mcp?mode=meta', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://crm2.example.com/mcp?mode=meta', 'rw': 'https://crm2.example.com/mcp?mode=meta'}}
@@ -521,13 +532,13 @@ stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowerca
 {'slug': 'nopass', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
 {'slug': 'work', 'on': False, 'access': '', 'trust': 'trusted', 'url': 'http://caldav-mcp:8080/mcp', 'header': '', 'scheme': '', 'levels': {'ro': False, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'http://caldav-mcp:8080/mcp', 'rw': 'http://caldav-mcp:8080/mcp'}}
 ## instances_view vikunja env=on published
-{'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/api/v2/mcp', 'rw': 'http://127.0.0.1:20025/api/v2/mcp'}}
+{'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20026/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20026/api/v2/mcp', 'rw': 'http://127.0.0.1:20026/api/v2/mcp'}}
 {'slug': 'remote', 'on': True, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
 ## instances_view vikunja env=on none
 {'slug': 'main', 'on': True, 'access': 'write', 'trust': 'trusted', 'url': 'http://vikunja:3456/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://vikunja:3456/api/v2/mcp', 'rw': 'http://vikunja:3456/api/v2/mcp'}}
 {'slug': 'remote', 'on': True, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
 ## instances_view vikunja env=off published
-{'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20025/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20025/api/v2/mcp', 'rw': 'http://127.0.0.1:20025/api/v2/mcp'}}
+{'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://127.0.0.1:20026/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://127.0.0.1:20026/api/v2/mcp', 'rw': 'http://127.0.0.1:20026/api/v2/mcp'}}
 {'slug': 'remote', 'on': False, 'access': 'read', 'trust': 'trusted', 'url': 'https://todo.example.com/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': False}, 'endpoint': False, 'urls': {'ro': 'https://todo.example.com/api/v2/mcp', 'rw': 'https://todo.example.com/api/v2/mcp'}}
 ## instances_view vikunja env=off none
 {'slug': 'main', 'on': False, 'access': 'write', 'trust': 'trusted', 'url': 'http://vikunja:3456/api/v2/mcp', 'header': 'Authorization', 'scheme': 'Bearer', 'levels': {'ro': True, 'rw': True}, 'endpoint': False, 'urls': {'ro': 'http://vikunja:3456/api/v2/mcp', 'rw': 'http://vikunja:3456/api/v2/mcp'}}
@@ -569,6 +580,7 @@ http://caldav-mcp:8080/mcp
 http://detector-mcp:8000/mcp
 http://email-mcp:8000/mcp
 http://email-drafts-mcp:8000/mcp
+http://alias-mcp:8080/mcp
 http://mail-mcp:8000/mcp
 http://mail-drafts-mcp:8000/mcp
 http://gptr-mcp:8000/sse
@@ -605,6 +617,7 @@ caldav-*|CalDAV calendars|1||PASSWORD||60|30|caldav_list_calendars caldav_get_ev
 caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<data>/caldav/secrets/home.password|60|30|caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee||||caldav_list_calendars caldav_get_events caldav_get_today_events caldav_get_week_events caldav_get_event_by_uid caldav_search_events caldav_get_freebusy caldav_list_attendees caldav_create_event caldav_update_event caldav_delete_event caldav_move_event caldav_add_attendee caldav_remove_attendee|{"X-Caldav-Url":"https://dav.example.com/","X-Caldav-Username":"pat","X-Caldav-Password":"${CALDAV_HOME_PASSWORD}"}|
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|30||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|30||header X-Caldav-Username is empty or holds a control character|||||
+alias-*|Email aliases|1||API_KEY||60|30|alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
 crm-*|Twenty CRM|1||||60|30|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|30||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|30||bind api-server may only be ro|Authorization|Bearer|||
