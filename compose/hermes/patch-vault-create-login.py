@@ -15,18 +15,16 @@ Idempotent: a file that holds its marker is reported as already applied.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-from overlay_patch import ROOT as HERMES, FileEdit, edit_files, install
+from overlay_patch import BOOTSTRAP, ROOT as HERMES, FileEdit, edit_files, install
 from vault_prompt_slot import PROMPT_SCOPE_EDITS, PROMPT_SCOPE_MARKER, SIDECAR_MARKER, sidecar_edits
 
 TAG = "[patch-vault-create-login]"
-HELPER_SRC = Path("/bootstrap/vault_create_login.py")
+HELPER_SRC = BOOTSTRAP / "vault_create_login.py"
 HELPER_DST = HERMES / "tools" / "vault_create_login.py"
 VAULT_TOOL = HERMES / "tools" / "browser_vault_tool.py"
 PROMPT_SCOPE = HERMES / "gateway" / "session_vault_prompt.py"
 AGENT_CALLBACKS = HERMES / "tui_gateway" / "agent_callbacks.py"
-SLOT_SRC = Path("/bootstrap/vault_prompt_slot.py")
+SLOT_SRC = BOOTSTRAP / "vault_prompt_slot.py"
 SLOT_DST = HERMES / "tools" / "vault_prompt_slot.py"
 CONTRACTS = HERMES / "tui_gateway" / "contracts" / "server_requests.py"
 MARKER = "# assistant-stack: vault create_login"

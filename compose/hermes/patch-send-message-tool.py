@@ -12,11 +12,9 @@ Formerly patch-signal-send-disabled-adapter.py + patch-reregister-send-message.p
 """
 from __future__ import annotations
 
-from pathlib import Path
+from overlay_patch import BOOTSTRAP, ROOT, FileEdit, edit_files, fail, install, one_of
 
-from overlay_patch import ROOT, FileEdit, edit_files, fail, install, one_of
-
-SIGNAL_ENV_SRC = Path("/bootstrap/signal_env.py")
+SIGNAL_ENV_SRC = BOOTSTRAP / "signal_env.py"
 SIGNAL_ENV_DST = ROOT / "agent" / "signal_env.py"
 TAG = "[patch-send-message-tool]"
 
