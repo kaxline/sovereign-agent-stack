@@ -40,10 +40,16 @@ INSTANCE_KEYS = ("host", "port", "security", "user", "address", "addresses", "ma
 
 
 def _setting_env(config_dir: Path) -> dict[str, str]:
-    """settings.env as {KEY: value}; a missing file is empty."""
+    return _read_env(Path(config_dir) / "settings.env")
+
+
+def _read_env(path: Path) -> dict[str, str]:
+    """settings.env as {KEY: value}. A missing file is empty; any other read
+    error raises. Kept the same as addon_store._read_env and the copy in the
+    other image: scripts/test-settings-env-readers.py checks they agree."""
     out: dict[str, str] = {}
     try:
-        lines = (Path(config_dir) / "settings.env").read_text(encoding="utf-8").split("\n")
+        lines = path.read_text(encoding="utf-8").split("\n")
     except FileNotFoundError:
         return out
     for line in lines:
