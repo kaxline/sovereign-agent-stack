@@ -8,6 +8,17 @@ the stack under another app.
 
 ## Unreleased
 
+### Fixed
+
+- A fresh install could come up without `terminal.ssh_key` in a profile's
+  `config.yaml`. Each `hermes` CLI call in the bootstrap started Hermes'
+  detached default-plugin installer, which rewrote every profile's config
+  while the bootstrap was still setting keys one at a time. Both bootstrap
+  services now set `HERMES_DISABLE_LAZY_INSTALLS=1`; the `hermes` service
+  still installs the default plugins when it starts. The new variable changes
+  the bootstrap's inputs hash, so the first start after the upgrade runs the
+  full bootstrap once, which writes a missing key back.
+
 ## v0.3.24 — 2026-12-15
 
 ### Breaking
@@ -161,14 +172,6 @@ rebuild it.
 
 ### Fixed
 
-- A fresh install could come up without `terminal.ssh_key` in a profile's
-  `config.yaml`. Each `hermes` CLI call in the bootstrap started Hermes'
-  detached default-plugin installer, which rewrote every profile's config
-  while the bootstrap was still setting keys one at a time. Both bootstrap
-  services now set `HERMES_DISABLE_LAZY_INSTALLS=1`; the `hermes` service
-  still installs the default plugins when it starts. The new variable changes
-  the bootstrap's inputs hash, so the first start after the upgrade runs the
-  full bootstrap once, which writes a missing key back.
 - The `web-browser` gateway refuses `Target.sendMessageToTarget` to the agent
   client, and lets `Target.attachToTarget`, and `Target.setAutoAttach` with
   `autoAttach: true`, through only with `flatten: true`. A non-flat session
