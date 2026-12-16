@@ -463,6 +463,12 @@ services:
       - HERMES_AGENT_IMAGE_TAG=${HERMES_AGENT_IMAGE_TAG:-v1.0.0}
       # 1 runs the full bootstrap even when nothing changed.
       - HERMES_BOOTSTRAP_FORCE=${HERMES_BOOTSTRAP_FORCE:-0}
+      # Each `hermes` CLI call would otherwise spawn Hermes' detached
+      # default-plugin installer, which rewrites every profile's config.yaml
+      # while the bootstrap sets keys one at a time and can drop one
+      # (terminal.ssh_key on fresh installs). The hermes service installs the
+      # default plugins when it starts. hermes-browser-bootstrap inherits this.
+      - HERMES_DISABLE_LAZY_INSTALLS=1
       # With the browser service on, the bootstrap points this profile's
       # browser.cdp_url at it (compose/hermes/bootstrap-api-profile.sh).
       - WEB_BROWSER_ENABLED=${WEB_BROWSER_ENABLED:-0}
