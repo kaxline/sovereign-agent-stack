@@ -45,7 +45,7 @@ def test_prompt_refusal() -> None:
 
 
 IMAGE_DRIVER = r'''
-import json, logging, os, sys, time
+import json, logging, os, re, sys, time
 
 home = "/tmp/hermes-home"
 PORT = 18768
@@ -145,12 +145,32 @@ def run_turn(index):
     raise AssertionError(f"turn {index} did not finish")
 
 
+# The events the dashboard socket sends the client. _wire_callbacks runs with server.py's globals
+# (method_ctx.bind_module), so its notify looks up server._emit at call time and sees this wrapper.
+emitted = []
+_real_emit = server._emit
+
+
+def recording_emit(event, session_id, payload=None, *a, **k):
+    emitted.append((event, session_id, payload))
+    return _real_emit(event, session_id, payload, *a, **k)
+
+
+server._emit = recording_emit
+
 created = run_turn(0)
 assert [a[0] for a in asked] == ["vault.create_login"], asked
 assert asked[0][1] == sid and asked[0][2]["identifier"] == "new@example.com", asked
 assert asked[0][2]["origin"] == ORIGIN, asked
 assert '"success": true' in created and "prompt_unavailable" not in created, created
 say("create_login reached the client")
+made = [e for e in emitted if e[0] == "vault.login_created"]
+handle = re.search(r'"handle": "(vault_[0-9a-f]+)"', created)
+assert handle and len(made) == 1, (made, created)
+assert made[0][1] == sid and made[0][2] == {"session_id": sid, "profile": "default", "handle": handle.group(1),
+                                             "origin": ORIGIN, "identifier": "new@example.com",
+                                             "regenerated": False}, made
+say("vault.login_created reached the client")
 
 captured = run_turn(1)
 assert [a[0] for a in asked] == ["vault.create_login", "vault.capture_secret"], asked

@@ -6,7 +6,8 @@ answer either approves a generated password (``{"generate": true}``) or carries 
 ``minlength``, ``maxlength`` and ``passwordrules``, writes it into every new-password field of the form
 over the supervisor socket (so a confirm field gets it too), checks the fields' ``pattern`` inside the
 page before writing, and only then stores a ``login`` item for the page's origin. The result carries
-the handle, origin and identifier, never the password.
+the handle, origin and identifier, never the password. On the dashboard socket the client also gets a
+``vault.login_created`` event with the handle (vault_prompt_slot.notify).
 
 Called with the handle it returned, it replaces that item's password and refills the form, for a site
 that rejected the first one after submit.
@@ -25,9 +26,11 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 try:
-    from tools.vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, no_viewer_answered, prompt_refusal
+    from tools.vault_prompt_slot import (PromptSlot, action_error as _err, log_refusal, no_viewer_answered, notify,
+                                         profile_name, prompt_refusal)
 except ImportError:  # host tests import this module from compose/hermes
-    from vault_prompt_slot import PromptSlot, action_error as _err, log_refusal, no_viewer_answered, prompt_refusal
+    from vault_prompt_slot import (PromptSlot, action_error as _err, log_refusal, no_viewer_answered, notify,
+                                   profile_name, prompt_refusal)
 
 logger = logging.getLogger(__name__)
 
@@ -535,6 +538,9 @@ def browser_vault_create_login(identifier: str = "", label: str = "", handle: st
     finally:
         password = ""
 
+    # The client's copy of the handle, for scripts/vault.sh save-login. No password.
+    notify("vault.login_created", {"profile": profile_name(), "handle": item_id, "origin": origin,
+                                   "identifier": identifier, "regenerated": meta is not None})
     return json.dumps({
         "success": True, "handle": item_id, "origin": origin, "identifier": identifier,
         "identifier_type": id_type, "regenerated": meta is not None,

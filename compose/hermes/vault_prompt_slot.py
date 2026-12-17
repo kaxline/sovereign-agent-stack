@@ -12,6 +12,11 @@ ContextVar, so tool workers started with ``propagate_context_to_thread`` inherit
 
 A new action adds its module to ``ACTION_MODULES``. ``action_error``,
 ``prompt_refusal`` and ``log_refusal`` are the helpers every action shares.
+
+``NOTIFY_SLOT`` holds a ``notify(method, params)`` that sends the client an event
+with no answer expected; ``notify()`` calls it. Only the dashboard socket's
+sidecar install sets one (with the session id added), so the session-authority
+path sends no events.
 """
 from __future__ import annotations
 
@@ -104,9 +109,38 @@ def log_refusal(action: str, check: str) -> None:
                 action, check, session or "-", platform or "-")
 
 
-def install(ask: Callable[[str, dict, float], Any]) -> list:
-    """Set every installed action's prompt for this turn; returns the tokens for ``reset``."""
+NOTIFY_SLOT = PromptSlot("notify")
+
+
+def notify(method: str, params: dict) -> None:
+    """Send the client ``method`` with ``params`` when this turn has a notify callback. A failure is
+    logged and dropped: the action has already done its work."""
+    cb = NOTIFY_SLOT.get()
+    if cb is None:
+        return
+    try:
+        cb(method, params)
+    except Exception:  # health: allow BLE001 -- a dropped event must not fail the tool
+        logger.debug("vault event %s not sent", method, exc_info=True)
+
+
+def profile_name() -> str:
+    """This turn's Hermes profile: ``default`` for the root home, else the folder under profiles/."""
+    try:
+        from hermes_constants import get_hermes_home
+        home = str(get_hermes_home()).rstrip("/")
+    except Exception:  # health: allow BLE001 -- the event still names a profile
+        return "default"
+    parent, _, name = home.rpartition("/")
+    return name if parent.endswith("/profiles") and name else "default"
+
+
+def install(ask: Callable[[str, dict, float], Any], notify: Optional[Callable[[str, dict], Any]] = None) -> list:
+    """Set every installed action's prompt for this turn, and the notify callback when one is given;
+    returns the tokens for ``reset``."""
     tokens = []
+    if notify is not None:
+        tokens.append((NOTIFY_SLOT, NOTIFY_SLOT.set(notify)))
     for name in ACTION_MODULES:
         try:
             module = importlib.import_module(name)
@@ -154,7 +188,8 @@ _SIDECAR_INSTALL = (
     f"    {SIDECAR_MARKER}\n"
     "    try:\n"
     "        from tools.vault_prompt_slot import install as _stack_install_slots\n"
-    "        _stack_install_slots(lambda method, params, timeout: _ask(method, sid, params, timeout=timeout))\n"
+    "        _stack_install_slots(lambda method, params, timeout: _ask(method, sid, params, timeout=timeout),\n"
+    "                             lambda method, params: _emit(method, sid, {\"session_id\": sid, **params}))\n"
     "    except Exception:  # health: allow BLE001 -- stack vault actions then report prompt_unavailable\n"
     "        import logging as _stack_logging\n"
     "        _stack_logging.getLogger(__name__).warning(\"vault prompt slots unavailable\", exc_info=True)\n"

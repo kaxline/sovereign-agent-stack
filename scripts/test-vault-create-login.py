@@ -206,9 +206,21 @@ authority = SimpleNamespace(sessions={"s1": SimpleNamespace(event_stream=object(
 turn = SimpleNamespace(_approval_owner=(authority, "s1", 1))
 agent = SimpleNamespace(_interrupt_requested=False)
 
+from tools.vault_prompt_slot import NOTIFY_SLOT
+notified = []
+notify_fails = {"on": False}
+def record_notify(method, params):
+    if notify_fails["on"]:
+        raise RuntimeError("client went away")
+    notified.append((method, dict(params)))
+
 def in_turn(args):
     with vault_prompt_scope(turn, agent):
-        return vault(args)
+        token = NOTIFY_SLOT.set(record_notify)
+        try:
+            return vault(args)
+        finally:
+            NOTIFY_SLOT.reset(token)
 
 store = get_vault_store()
 try:
@@ -224,6 +236,7 @@ try:
     out = json.loads(in_turn({"action": "create_login", "identifier": "new@example.com"}))
     assert out["error_type"] == "save_declined", out
     assert not store.list_items() and dom("document.querySelector('[name=pw]').value") == ""
+    assert notified == [], f"a declined card announced a login: {notified}"
     assert frames[-1] == ("vault.create_login", {"origin": origin, "site": origin.split("://")[1],
                                                  "identifier": "new@example.com", "regenerate": False}), frames
 
@@ -247,6 +260,10 @@ try:
     items = store.list_items()
     assert len(items) == 1 and items[0].origin == origin and items[0].identifier == "new@example.com", items
     assert store.resolve_secret(out["handle"])["password"] == pw
+    assert notified == [("vault.login_created", {"profile": "default", "handle": out["handle"],
+                                                  "origin": origin, "identifier": "new@example.com",
+                                                  "regenerated": False})], notified
+    assert pw not in json.dumps(notified)
     assert dom("document.querySelector('[name=email]').value") == "", "identifier is typed by the agent, not the tool"
     assert dom("document.querySelectorAll('[data-hermes-signup-slot]').length") == 0, "stamps removed"
 
@@ -263,11 +280,15 @@ try:
     assert len(store.list_items()) == 1 and store.resolve_secret(out["handle"])["password"] == new_pw
     assert frames[-1][1]["regenerate"] is True
     assert new_pw not in raw
+    assert notified[-1][1]["regenerated"] is True and notified[-1][1]["handle"] == out["handle"], notified
+    assert new_pw not in json.dumps(notified)
 
-    # A password the user typed in the card.
+    # A password the user typed in the card; a notify that fails does not fail the tool.
     store.remove_item(out["handle"])
     answer["value"] = json.dumps({"password": "Typed-Pass-0423"})
+    notify_fails["on"] = True
     raw = in_turn({"action": "create_login", "identifier": "typed@example.com"})
+    notify_fails["on"] = False
     out = json.loads(raw)
     assert out["success"] and dom("document.querySelector('[name=pw2]').value") == "Typed-Pass-0423", out
     assert "Typed-Pass-0423" not in raw
@@ -288,6 +309,7 @@ try:
     out = json.loads(in_turn({"action": "create_login", "identifier": "p@example.com"}))
     assert out["error_type"] == "password_rules_unmet", out
     assert not store.list_items() and dom("document.querySelector('[name=pw]').value") == ""
+    assert notified[-1][1]["identifier"] == "p@example.com" and len(notified) == 3, "a refused password announced a login"
 
     # A sign-in form: refused before the user is asked.
     exec_(f"goto_url({origin + '/login'!r}); wait_for_load()")
