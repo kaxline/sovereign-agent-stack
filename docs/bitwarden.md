@@ -413,6 +413,7 @@ unlock reads `{master_password}`.
 | `requests --json` | `done` with `pending` and `recent` (below) |
 | `prepare --json` | `{"phase":"done"}` once the folders and the API token exist |
 | `add --json`, `remove --json` | `setup` lines, then `done` with `account` and `message` |
+| `save-login --account S --handle H [--profile P] [--replace] --json` | `done` with `account`, `handle` (`bwbroker:S/<id>`) and `created`; see below |
 
 `add --json` refuses an existing slug with `exists`. `add --replace --json`, which `addon.sh
 connect --force` runs, replaces the account: the old instance file and secrets stay as backups
@@ -458,6 +459,37 @@ restarts the broker, and disconnect restarts it when it is running; a restart lo
 `command_failed` and the instance file goes back, so the store still lists the account. A retried
 disconnect finds the secrets gone, restarts the broker and ends with `done`, which drops the store
 entry. `vault.sh` never calls `addon.sh`.
+
+
+### Save a new login from a client
+
+When `browser_vault` `create_login` stores a login, Hermes keeps it in the profile's local vault
+and the dashboard socket sends the client `vault.login_created` with its `handle` and `profile`
+([docs/hermes.md](hermes.md)). After the person chooses to keep it in Bitwarden too, the client runs:
+
+```bash
+scripts/vault.sh save-login --account personal --handle vault_0123456789ab --profile default --json
+```
+
+The command reads the login out of that profile's local vault in `hermes` and pipes it into
+`python3 -m broker.save_login` in the broker, which stores it in the account's scope over the
+broker's Unix socket ([credentials contract](contracts/credentials.md)). The password is never in
+an argument, the command's output or a log. Hermes has no way to start a save: the broker serves
+`/save-login` only on its Unix socket, which the agent can't reach.
+
+The item is a login with the identifier as its username and the sign-up page's origin as its URI,
+named after the login's label. It goes into the scope's folder (created if missing), the scope's
+collection, or no folder for `all`. Error codes besides those in [JSON lines](extending.md#json-lines):
+
+| Code | Meaning |
+|---|---|
+| `unknown_handle` | the profile's local vault has no login with that handle |
+| `account_locked` | the account is locked: `make vault-unlock SLUG=<slug>` for a manual one |
+| `already_saved` | the account already has a login for that username and origin; the error line carries its `handle`. `--replace` sets that login's password instead, for a site that rejected the first one |
+| `not_found` | no such account in the add-on store or the broker |
+| `broker_down` | the broker isn't running; nothing was read from the local vault |
+| `command_failed` | `hermes` isn't running, or the local vault couldn't be read |
+| `unavailable` | `bw` failed for another reason |
 
 ## What the agent can and cannot see
 

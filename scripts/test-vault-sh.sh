@@ -46,6 +46,12 @@ case " $* " in
     exit 0 ;;
   *" ps --status running --services "*) [ -f "$STUB/hermes-running" ] && echo hermes; exit 0 ;;
   *" ps "*" hermes "*) [ -f "$STUB/hermes-running" ] && echo cid-hermes; exit 0 ;;
+  *" exec -T -u hermes -e HERMES_HOME="*)
+    # vault_export_login.py arrives on stdin; the canned login goes to stdout.
+    cat > /dev/null
+    echo "stub: export ran" >> "$STUB/log"
+    cat "$STUB/export-out" 2>/dev/null
+    exit "$(rc_of export)" ;;
   *" exec -T hermes "*) cat > /dev/null; cat "$STUB/reload-out" 2>/dev/null; exit "$(rc_of reload)" ;;
   *" ps "*) exit 0 ;;
   *" up "*)
@@ -73,6 +79,12 @@ case " $* " in
   *" broker.cli requests "*) echo "No pending access requests."; exit 0 ;;
   *" broker.cli sync --json "*) cat "$STUB/sync.json"; exit "$(rc_of sync)" ;;
   *" broker.cli sync "*) echo "Synced: personal"; exit "$(rc_of sync)" ;;
+  *" broker.save_login "*)
+    got="$(cat)"
+    [ -n "$got" ] && echo "stub: save posted" >> "$STUB/log"
+    case "$got" in *"$(cat "$STUB/expect-password" 2>/dev/null)"*) [ -n "$got" ] && echo "stub: save password on stdin" >> "$STUB/log" ;; esac
+    cat "$STUB/save-out" 2>/dev/null
+    exit "$(rc_of save)" ;;
   *" broker.unlock "*)
     got="$(cat)"
     ps -ax -o args= >> "$STUB/ps" 2>/dev/null || true
@@ -1097,6 +1109,74 @@ for args in "status --json bogus" "prepare --json bogus" "nosuch --json" "api-to
   assert_json_lines "$out" error
   [ "$(dfield error)" = bad_input ] || fail "vault.sh $args is bad_input"
 done
+
+# --- save-login ----------------------------------------------------------------
+reset_stub
+inst home '{"mode":"cloud","scope":"folder:Agent","unlock":"stored"}'
+SAVE_PW="stub-pw-123456"
+SAVED='bwbroker:home/aaaaaaaa-0000-4000-8000-000000000000'
+printf '%s' "$SAVE_PW" > "$STUB/expect-password"
+printf '{"origin":"https://new.example.com","identifier":"sam@example.com","label":"new.example.com","password":"%s"}\n' "$SAVE_PW" > "$STUB/export-out"
+printf '{"handle":"%s","created":true}\n' "$SAVED" > "$STUB/save-out"
+touch "$STUB/hermes-running"
+runj save-login --account home --handle vault_0123456789ab --json && fail "save-login with the broker down must fail"
+[ "$(dfield error)" = broker_down ] || fail "save-login broker down is broker_down"
+logged "stub: export ran" && fail "save-login exported with the broker down"
+touch "$STUB/broker-running"
+rm -f "$STUB/hermes-running"
+runj save-login --account home --handle vault_0123456789ab --json && fail "save-login with hermes down must fail"
+[ "$(dfield error)" = command_failed ] || fail "save-login hermes down is command_failed"
+logged "stub: export ran" && fail "save-login exported with hermes down"
+touch "$STUB/hermes-running"
+runj save-login --account home --handle vault_0123456789ab --json || fail "save-login"
+[ "$(dfield handle)" = "$SAVED" ] && [ "$(dfield created)" = True ] && [ "$(dfield account)" = home ] \
+  || fail "save-login done line"
+logged "HERMES_HOME=/opt/data hermes /opt/hermes/.venv/bin/python - vault_0123456789ab" || fail "save-login exports from the default profile"
+logged "exec -T bitwarden-broker python3 -m broker.save_login home" || fail "save-login runs broker.save_login"
+logged "stub: save password on stdin" || fail "save-login passes the login on stdin"
+grep -qF -- "$SAVE_PW" "$STUB/log" && fail "the password reached an argv"
+grep -qF -- "$SAVE_PW" "$out" "$tmp/jerr" && fail "the password reached save-login's output"
+runj save-login --account home --handle vault_0123456789ab --replace --json || fail "save-login --replace"
+logged "broker.save_login home --replace" || fail "save-login passes --replace"
+mkdir -p "$VAULT_HERMES_DATA_DIR/profiles/work" && touch "$VAULT_HERMES_DATA_DIR/profiles/work/config.yaml"
+runj save-login --account home --handle vault_0123456789ab --profile work --json || fail "save-login --profile"
+logged "HERMES_HOME=/opt/data/profiles/work hermes" || fail "save-login exports from the named profile"
+runj save-login --account home --handle vault_0123456789ab --profile nobody --json && fail "unknown profile must fail"
+[ "$(dfield error)" = bad_input ] || fail "unknown profile is bad_input"
+for bad in "--handle ../x" "--handle vault_ZZ"; do
+  # shellcheck disable=SC2086  # the case is two words
+  runj save-login --account home $bad --json && fail "save-login $bad must fail"
+  [ "$(dfield error)" = bad_input ] || fail "save-login $bad is bad_input"
+done
+runj save-login --account ../x --handle vault_0123456789ab --json && fail "save-login with a bad slug must fail"
+[ "$(dfield error)" = bad_slug ] || fail "save-login with a bad slug is bad_slug"
+runj save-login --account nobody --handle vault_0123456789ab --json && fail "unknown account must fail"
+[ "$(dfield error)" = not_found ] || fail "unknown account is not_found"
+
+: > "$STUB/log"
+echo 3 > "$STUB/rc.export"
+: > "$STUB/export-out"
+printf '{"error":"bad_request"}\n' > "$STUB/save-out"
+echo 5 > "$STUB/rc.save"
+runj save-login --account home --handle vault_0123456789ab --json && fail "unknown handle must fail"
+[ "$(dfield error)" = unknown_handle ] || fail "unknown handle is unknown_handle"
+logged "stub: save posted" && fail "an unknown handle posted a save"
+rm -f "$STUB/rc.export" "$STUB/rc.save"
+printf '{"origin":"https://new.example.com","identifier":"sam@example.com","label":"x","password":"%s"}\n' "$SAVE_PW" > "$STUB/export-out"
+for case_ in "2 account_locked {\"error\":\"account_locked\"}" "3 not_found {\"error\":\"unknown_account\"}" \
+             "4 already_saved {\"error\":\"already_saved\",\"handle\":\"$SAVED\"}" "1 unavailable {\"error\":\"unavailable\"}"; do
+  rc_="${case_%% *}"; rest="${case_#* }"; code_="${rest%% *}"; body="${rest#* }"
+  echo "$rc_" > "$STUB/rc.save"
+  printf '%s\n' "$body" > "$STUB/save-out"
+  runj save-login --account home --handle vault_0123456789ab --json && fail "save exit $rc_ must fail"
+  [ "$(dfield error)" = "$code_" ] || fail "save exit $rc_ is $code_, got $(dfield error)"
+done
+echo 4 > "$STUB/rc.save"
+printf '{"error":"already_saved","handle":"%s"}\n' "$SAVED" > "$STUB/save-out"
+runj save-login --account home --handle vault_0123456789ab --json || true
+[ "$(dfield handle)" = "$SAVED" ] || fail "already_saved carries the existing handle"
+rm -rf "$VAULT_HERMES_DATA_DIR/profiles/work"
+
 
 # --- Human mode: stdout holds only the result ---------------------------------------
 reset_stub
