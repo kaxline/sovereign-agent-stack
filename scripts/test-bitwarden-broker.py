@@ -39,7 +39,7 @@ from broker import accounts, atomic, browsers, bwcli, cdp, origins, signin, vaul
 from origin_cases import ORIGIN_CASES  # noqa: E402
 from bw_testkit import (  # noqa: E402
     API_TOKEN, BASE, BROKER_PKG, Broker, CLIENT_SECRET, COLLECTION,
-    FOLDER_AGENT, FakeCdp, FakeSigner, ITEM_PASSWORDS, LEAKY_ENV, MASTER,
+    FOLDER_AGENT, FOLDER_OTHER, FakeCdp, FakeSigner, ITEM_PASSWORDS, LEAKY_ENV, MASTER,
     Run, SESSION, SIGNIN_ORIGIN, STACK_VALUE, StubSigner, TARGET,
     TOTP_SEED, UNKNOWN_PAGE, WRONG_PASSWORD, ax_node, ax_page, broker_run,
     fake_cdp, fake_signer, fill_body, handle, item_id, login_item,
@@ -1714,6 +1714,190 @@ def test_unlock_over_socket() -> None:
         b.expect_clean()
 
 
+SAVE_PW = "new-site-pw-1234567890"
+SAVE_PW_2 = "replaced-pw-0987654321"
+
+
+def _save(bw, **kw):
+    args = {"name": "new.example.com", "origin": "https://new.example.com", "username": "sam@example.com",
+            "password": SAVE_PW}
+    args.update(kw)
+    return bw.save_login(**args)
+
+
+def _argv_calls(run, *prefix):
+    return [e for e in run.log_lines() if e["argv"][:len(prefix)] == list(prefix)]
+
+
+def _vault_item(run, ident):
+    return next(i for i in json.loads(run.vault_file.read_text(encoding="utf-8"))["items"] if i["id"] == ident)
+
+
+def _no_password_in_argv(run, *values):
+    for entry in run.log_lines():
+        for value in values:
+            expect(value not in json.dumps(entry), "a saved password reached bw's argv or environment names")
+
+
+def test_save_login_creates_once_with_stdin_payload() -> None:
+    with tempfile.TemporaryDirectory() as tmp, captured() as out:
+        run = Run(Path(tmp))
+        bw = run.bw(run.account("personal"))
+        bw.login()
+        bw.unlock()
+        new_id, created = _save(bw)
+        expect(created, "save_login reports a new item")
+        expect(len(_argv_calls(run, "create", "item")) == 1, "bw create item runs once")
+        _no_password_in_argv(run, SAVE_PW)
+        item = _vault_item(run, new_id)
+        expect(item["folderId"] == FOLDER_AGENT, f"folder {item['folderId']}")
+        expect(item["name"] == "new.example.com" and item["type"] == 1, "name and type")
+        expect(item["login"]["username"] == "sam@example.com" and item["login"]["password"] == SAVE_PW,
+               "username and password stored")
+        expect([u["uri"] for u in item["login"]["uris"]] == ["https://new.example.com"], "origin stored as the uri")
+        expect(any(i["id"] == new_id for i in bw.cached_items()), "the new item is listed after the save")
+        run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW,))
+
+
+def test_save_login_folder_scope_creates_missing_folder() -> None:
+    with tempfile.TemporaryDirectory() as tmp, captured() as out:
+        run = Run(Path(tmp), folders=[{"id": FOLDER_OTHER, "name": "Other"}])
+        bw = run.bw(run.account("personal"))
+        bw.login()
+        bw.unlock()
+        new_id, _ = _save(bw)
+        folders = json.loads(run.vault_file.read_text(encoding="utf-8"))["folders"]
+        agent = [f["id"] for f in folders if f["name"] == "Agent"]
+        expect(len(agent) == 1, f"one Agent folder created, got {agent}")
+        expect(agent and _vault_item(run, new_id)["folderId"] == agent[0], "item is in the new folder")
+        order = [e["argv"][:2] for e in run.log_lines() if e["argv"][:1] == ["create"]]
+        expect(order == [["create", "folder"], ["create", "item"]], f"create order {order}")
+        run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW,))
+
+
+def test_save_login_collection_scope_sets_org() -> None:
+    with tempfile.TemporaryDirectory() as tmp, captured() as out:
+        run = Run(Path(tmp))
+        bw = run.bw(run.account("org", scope=f"collection:{COLLECTION}"))
+        bw.login()
+        bw.unlock()
+        new_id, _ = _save(bw)
+        item = _vault_item(run, new_id)
+        org = json.loads(run.vault_file.read_text(encoding="utf-8"))["collections"][0]["organizationId"]
+        expect(item["organizationId"] == org and item["collectionIds"] == [COLLECTION],
+               f"org {item.get('organizationId')}, collections {item.get('collectionIds')}")
+        expect(any(i["id"] == new_id for i in bw.cached_items()), "listed in the collection scope")
+        run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW,))
+
+
+def test_save_login_locked_creates_nothing() -> None:
+    with tempfile.TemporaryDirectory() as tmp, captured() as out:
+        run = Run(Path(tmp))
+        bw = run.bw(run.account("manual", unlock="manual"))
+        try:
+            _save(bw)
+            fail("save_login on a locked account did not raise")
+        except bwcli.BwError as exc:
+            expect(exc.error_class == "locked", f"error class {exc.error_class}")
+        expect(not _argv_calls(run, "create"), "nothing created while locked")
+        run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW,))
+
+
+def test_save_login_already_saved_returns_existing() -> None:
+    with tempfile.TemporaryDirectory() as tmp, captured() as out:
+        run = Run(Path(tmp))
+        bw = run.bw(run.account("personal"))
+        bw.login()
+        bw.unlock()
+        first, _ = _save(bw)
+        try:
+            _save(bw, origin="https://new.example.com/", name="other label")
+            fail("a second save of the same login did not raise AlreadySaved")
+        except bwcli.AlreadySaved as exc:
+            expect(exc.item_id == first, f"already_saved names {exc.item_id}, not {first}")
+        expect(len(_argv_calls(run, "create", "item")) == 1, "no second item")
+        other, created = _save(bw, username="someone-else@example.com")
+        expect(created and other != first, "another username on the same origin is a new item")
+        run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW,))
+
+
+def test_save_login_replace_edits_password() -> None:
+    with tempfile.TemporaryDirectory() as tmp, captured() as out:
+        run = Run(Path(tmp))
+        bw = run.bw(run.account("personal"))
+        bw.login()
+        bw.unlock()
+        first, _ = _save(bw)
+        again, created = _save(bw, password=SAVE_PW_2, replace=True)
+        expect(again == first and not created, f"replace returned {again}, created={created}")
+        expect(len(_argv_calls(run, "create", "item")) == 1, "replace creates nothing")
+        expect(len(_argv_calls(run, "edit", "item")) == 1, "replace edits the item once")
+        expect(_vault_item(run, first)["login"]["password"] == SAVE_PW_2, "password replaced")
+        _no_password_in_argv(run, SAVE_PW, SAVE_PW_2)
+        fresh, created = _save(bw, origin="https://fresh.example.com", replace=True)
+        expect(created and fresh != first, "replace with no match creates the item")
+        run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW, SAVE_PW_2))
+
+
+def save_login_cli(b: Broker, *args, stdin: str = ""):
+    import subprocess
+    env = {"PATH": b.env["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "BITWARDEN_SYNC_SOCKET": str(b.socket)}
+    out = subprocess.run([sys.executable, "-m", "broker.save_login", *args], cwd=BROKER_PKG, env=env,
+                         input=stdin, capture_output=True, text=True, timeout=60)
+    b.bodies.append(out.stdout + out.stderr)
+    return out.returncode, out.stdout, out.stderr
+
+
+def test_save_login_over_socket() -> None:
+    login = {"origin": "https://new.example.com", "identifier": "sam@example.com", "label": "new.example.com",
+             "password": SAVE_PW}
+    with broker_run() as b:
+        b.add_account("personal")
+        b.add_account("manual", unlock="manual")
+        b.start(unlocked=["personal"])
+
+        status, got = b.sock_call("POST", "/save-login", {"slug": "personal", **login})
+        expect(status == 200 and got.get("created") is True, f"save {status} {got}")
+        saved = got.get("handle", "")
+        expect(saved.startswith("bwbroker:personal/"), f"handle {saved}")
+        expect(saved in b.handles(), "the saved login is listed")
+        status, got = b.sock_call("POST", "/save-login", {"slug": "personal", **login})
+        expect((status, got) == (409, {"error": "already_saved", "handle": saved}), f"second save {status} {got}")
+        status, got = b.sock_call("POST", "/save-login", {"slug": "nobody", **login})
+        expect((status, got) == (404, {"error": "unknown_account"}), f"unknown slug {status} {got}")
+        status, got = b.sock_call("POST", "/save-login", {"slug": "manual", **login})
+        expect((status, got) == (503, {"error": "account_locked"}), f"locked {status} {got}")
+        status, got = b.sock_call("POST", "/save-login", {"slug": "personal", "origin": "https://x.example.com",
+                                                          "identifier": "a@example.com", "label": "x"})
+        expect(status == 400, f"no password {status}")
+        status, got = b.sock_call("POST", "/save-login", {"slug": "personal", **login, "origin": "ftp://x"})
+        expect(status == 400, f"non-https origin {status}")
+        status, _ = b.call("POST", "/save-login", {"slug": "personal", **login})
+        expect(status == 404, f"TCP /save-login answered {status}")
+
+        code, stdout, _ = save_login_cli(b, "personal", stdin=json.dumps({**login, "origin": "https://cli.example.com"}) + "\n")
+        expect(code == 0 and json.loads(stdout).get("created") is True, f"cli save exit {code}: {stdout}")
+        code, stdout, _ = save_login_cli(b, "personal", stdin=json.dumps(login) + "\n")
+        expect(code == 4 and json.loads(stdout) == {"error": "already_saved", "handle": saved}, f"cli dup {code} {stdout}")
+        code, stdout, _ = save_login_cli(b, "personal", "--replace", stdin=json.dumps({**login, "password": SAVE_PW_2}) + "\n")
+        expect(code == 0 and json.loads(stdout) == {"handle": saved, "created": False}, f"cli replace {code} {stdout}")
+        code, _, _ = save_login_cli(b, "manual", stdin=json.dumps(login) + "\n")
+        expect(code == 2, f"cli locked exit {code}")
+        code, _, _ = save_login_cli(b, "nobody", stdin=json.dumps(login) + "\n")
+        expect(code == 3, f"cli unknown exit {code}")
+        creates = len(_argv_calls(b.run, "create", "item"))
+        code, stdout, _ = save_login_cli(b, "personal", stdin="")
+        expect(code == 5 and stdout == "", f"cli empty stdin exit {code}")
+        code, _, _ = save_login_cli(b, "personal", stdin="not json\n")
+        expect(code == 5, f"cli bad stdin exit {code}")
+        expect(len(_argv_calls(b.run, "create", "item")) == creates, "bad input created an item")
+        _no_password_in_argv(b.run, SAVE_PW, SAVE_PW_2)
+        b.stop()
+        code, _, _ = save_login_cli(b, "personal", stdin=json.dumps(login) + "\n")
+        expect(code == 1, f"cli broker down exit {code}")
+        b.expect_clean(extra_secrets=(SAVE_PW, SAVE_PW_2))
+
+
 def broker_cli(b: Broker, *args):
     import subprocess
     # The same two variables the broker container sets, which is where vault.sh runs this.
@@ -2459,6 +2643,13 @@ def main() -> None:
     test_health_signer_down()
     test_socket_serves_no_secrets()
     test_unlock_over_socket()
+    test_save_login_creates_once_with_stdin_payload()
+    test_save_login_folder_scope_creates_missing_folder()
+    test_save_login_collection_scope_sets_org()
+    test_save_login_locked_creates_nothing()
+    test_save_login_already_saved_returns_existing()
+    test_save_login_replace_edits_password()
+    test_save_login_over_socket()
     test_manual_login_at_start()
     test_manual_login_refused_at_start()
     test_accounts_retry_after()

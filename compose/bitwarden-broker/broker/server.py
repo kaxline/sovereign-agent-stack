@@ -4,9 +4,11 @@ The broker shares the ``hermes`` container's network namespace, so agent code
 can reach the TCP port. No TCP route returns a password, TOTP code, seed or
 session key: ``/fill`` writes the value into the page itself and returns only
 digests of it (``digest_redaction.build_entry``). The Unix socket at
-``BITWARDEN_SYNC_SOCKET`` (mode 600, never bound on TCP) carries the two
-calls that handle values: ``POST /unlock`` and ``POST /lock`` for ``manual``
-accounts (``python3 -m broker.unlock``).
+``BITWARDEN_SYNC_SOCKET`` (mode 600, never bound on TCP) carries the calls
+that handle values: ``POST /unlock`` and ``POST /lock`` for ``manual``
+accounts (``python3 -m broker.unlock``), and ``POST /save-login``, which
+stores a login a client's user approved (``python3 -m broker.save_login``,
+run by scripts/vault.sh save-login).
 
 The ``/signin/*`` routes drive the signer's own Chromium over the socket at
 ``BITWARDEN_SIGNIN_SOCKET`` (broker/signin.py): the password and the TOTP code
@@ -50,7 +52,8 @@ from urllib.parse import urlsplit
 
 from . import browsers, bwcli, cdp, digest_redaction, signin
 from .accounts import load_all
-from .bwcli import Bw, BwError
+from .bwcli import AlreadySaved, Bw, BwError
+from .origins import normalize_origin
 from .requests_store import RequestError, Store
 from .signin_client import SignerClient
 from .vault import HANDLE_PREFIX, Denylist, Vault, parse_handle
@@ -99,10 +102,11 @@ def _browsers(raw: str | None) -> dict:
 
 
 class HttpError(Exception):
-    def __init__(self, status: int, code: str):
+    def __init__(self, status: int, code: str, extra: dict | None = None):
         super().__init__(code)
         self.status = status
         self.code = code
+        self.extra = extra or {}  # fixed, value-free fields beside "error" (already_saved's handle)
 
 
 @dataclass(frozen=True)
@@ -465,6 +469,35 @@ class Broker:
 
     # --- Unix socket routes -------------------------------------------------
 
+    def post_save_login(self, body) -> dict:
+        """Store a login a client's user approved (scripts/vault.sh save-login). Socket only: agent
+        code holds the TCP token, and a save must follow the person's answer, not the agent's call."""
+        _fields(body, required=("slug", "origin", "identifier", "label", "password"), optional=("replace",))
+        password = body.pop("password")
+        try:
+            slug = body["slug"]
+            if not isinstance(slug, str) or slug not in self.accounts:
+                raise HttpError(404, "unknown_account")
+            origin, identifier, label = body["origin"], body["identifier"], body["label"]
+            replace = body.get("replace", False)
+            if not (isinstance(password, str) and password and isinstance(identifier, str) and identifier.strip()
+                    and isinstance(label, str) and isinstance(replace, bool) and isinstance(origin, str)
+                    and urlsplit(origin).scheme in ("https", "http") and normalize_origin(origin)):
+                raise HttpError(400, "bad_request")
+            name = label.strip() or (urlsplit(origin).hostname or "")
+            try:
+                item_id, created = self.bws[slug].save_login(name, origin, identifier.strip(), password, replace)
+            except AlreadySaved as exc:
+                raise HttpError(409, "already_saved", {"handle": f"bwbroker:{slug}/{exc.item_id}"}) from None
+            except BwError as exc:
+                code = "account_locked" if exc.error_class in ("locked", "auth") else "unavailable"
+                raise HttpError(503, code) from None
+        finally:
+            password = None
+        self._touch(slug)
+        self._mark_done()
+        return {"handle": f"bwbroker:{slug}/{item_id}", "created": created}
+
     def _manual(self, slug):
         account = self.accounts.get(slug) if isinstance(slug, str) else None
         if account is None or account.unlock != "manual":
@@ -735,7 +768,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._handle = body["handle"]
             status, payload = 200, getattr(self.server.broker, name)(body)
         except HttpError as exc:
-            status, payload = exc.status, {"error": exc.code}
+            status, payload = exc.status, {"error": exc.code, **exc.extra}
             if not self._body_read:
                 self._drain()
         except Exception as exc:  # noqa: BLE001 - the text could hold anything; only the type is logged
@@ -840,6 +873,7 @@ class _UnixHandler(_Handler):
     routes = {
         "/unlock": {"POST": "post_unlock"},
         "/lock": {"POST": "post_lock"},
+        "/save-login": {"POST": "post_save_login"},
         "/health": {"GET": "get_health"},
     }
 

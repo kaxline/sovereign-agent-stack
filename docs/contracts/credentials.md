@@ -125,10 +125,22 @@ A `/fill` that reached the page answers 200 with `filled` and an `error` that is
 `cdp_unavailable` (from `cdp.py`).
 
 Bodies are JSON objects of at most 64 KiB with no unknown or duplicate keys, and an error body is
-`{"error": "<code>"}` with a fixed code. The access log records method, route, status and handle,
+`{"error": "<code>"}` with a fixed code (`already_saved` adds the existing item's `handle`). The access log records method, route, status and handle,
 never bodies, item names or sites. `POST /unlock` and `POST /lock`, for accounts in `manual`
 unlock mode, are served only on the Unix socket at `BITWARDEN_SYNC_SOCKET`, which is mode 600 and
 not reachable from the `hermes` side (`python3 -m broker.unlock`).
+
+`POST /save-login` is also served only there. It takes `{slug, origin, identifier, label, password,
+replace?}` and stores a login item (username, password, the origin as its URI) in the account's
+scope: the scope's folder, created if no folder has its name; the scope's collection with that
+collection's organization; or no folder for `all`. The payload goes to `bw create item` on stdin.
+It answers `{handle, created}`, with the `bwbroker:<slug>/<id>` handle. A login already in scope
+with the same username and origin answers `already_saved` (409) with that item's `handle`, unless
+`replace` is true, which sets that item's password with `bw edit item` and answers `created: false`.
+A locked account is `account_locked` (503), an unknown slug `unknown_account` (404), any other `bw`
+failure `unavailable` (503). Hermes never calls it: `scripts/vault.sh save-login` runs
+`python3 -m broker.save_login`, for a client after its user approved a new login
+([docs/bitwarden.md](../bitwarden.md#save-a-new-login-from-a-client)).
 
 The Hermes side is the `bwbroker` plugin (`compose/hermes/plugins/bwbroker`), which registers the
 `bwbroker` login backend for `browser_vault` and the `bitwarden_request_access` and

@@ -539,8 +539,9 @@ Other limits, as built:
   chat starts is not a cron turn and gets the logins as the chat does. These limits cover the vault
   tools. Code the agent runs in `hermes` (`browser_exec`) can call the broker API on any profile
   and in cron, `api-server` included.
-- `browser_vault` `save_login` saves into Hermes' own local vault, never into Bitwarden. Add Bitwarden
-  logins in Bitwarden, or have the agent ask with `bitwarden_request_access`.
+- `browser_vault` `save_login` and `create_login` save into Hermes' own local vault, never into
+  Bitwarden. Add Bitwarden logins in Bitwarden, have the agent ask with `bitwarden_request_access`,
+  or have a client copy a new login over with `vault.sh save-login` (below).
 - On a cloud personal account `bw get totp` needs Premium. Without it, `browser_vault` `enter_code`
   answers that the login has no authenticator key, and the agent asks you for the code.
 - `make vault-init` and `vault-add` sign in to your own account with email and master

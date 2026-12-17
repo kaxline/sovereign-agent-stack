@@ -22,6 +22,7 @@ one replaces it or the account locks.
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 import os
@@ -258,6 +259,20 @@ def _sanitize(item: dict) -> dict | None:
     }
 
 
+
+class AlreadySaved(Exception):
+    """save_login found a login in the account's scope with the same username and origin."""
+
+    def __init__(self, item_id: str):
+        super().__init__("already_saved")
+        self.item_id = item_id
+
+
+def _encoded(obj) -> str:
+    """bw's create/edit payload: base64 of the JSON, passed on stdin, never in argv."""
+    return base64.b64encode(json.dumps(obj).encode("utf-8")).decode("ascii")
+
+
 sanitize_item = _sanitize  # bitwarden-setup lists the user's items through it
 
 
@@ -490,6 +505,88 @@ class Bw:
         if not isinstance(item_id, str) or not ID_RE.fullmatch(item_id):
             raise BwError("unknown")
         return self._run(["get", what, item_id], self._session_env())
+
+    def _scope_fields(self) -> dict:
+        """The new item's folderId, organizationId and collectionIds for the account's scope."""
+        kind, value = self.account.scope_kind, self.account.scope_value
+        if kind == "folder":
+            ids = [f.get("id") for f in self._list("folders")
+                   if isinstance(f, dict) and f.get("name") == value and isinstance(f.get("id"), str)]
+            if not ids:
+                out = self._run(["create", "folder"], self._session_env(), stdin=_encoded({"name": value}))
+                try:
+                    folder = json.loads(out)
+                except ValueError:
+                    folder = None
+                if not isinstance(folder, dict) or not isinstance(folder.get("id"), str):
+                    raise self._fail("unknown")
+                ids = [folder["id"]]
+            return {"folderId": ids[0], "organizationId": None, "collectionIds": []}
+        if kind == "collection":
+            org = next((c.get("organizationId") for c in self._list("collections")
+                        if isinstance(c, dict) and c.get("id") == value), None)
+            if not isinstance(org, str):
+                raise self._fail("unknown")
+            return {"folderId": None, "organizationId": org, "collectionIds": [value]}
+        return {"folderId": None, "organizationId": None, "collectionIds": []}
+
+    def _existing_login(self, origin: str, username: str) -> str | None:
+        for item in self._items or []:
+            if item.get("type") == 1 and item.get("username") == username and any(
+                    normalize_origin(u.get("uri", "")) == origin for u in item.get("uris") or []):
+                return item["id"]
+        return None
+
+    def save_login(self, name: str, origin: str, username: str, password: str,
+                   replace: bool = False) -> tuple[str, bool]:
+        """Store a login in the account's scope and return ``(item_id, created)``.
+
+        The payload goes to bw on stdin. A login in scope with the same username and origin raises
+        AlreadySaved, or with ``replace`` gets the new password in place (``created`` is False).
+        A locked account raises BwError("locked") and creates nothing."""
+        try:
+            with self._lock:
+                session = self._session_env()
+                origin = normalize_origin(origin) or ""
+                if not origin:
+                    raise BwError("unknown")
+                existing = self._existing_login(origin, username)
+                if existing is not None and not replace:
+                    raise AlreadySaved(existing)
+                if existing is not None:
+                    try:
+                        item = json.loads(self._run(["get", "item", existing], session))
+                    except ValueError:
+                        item = None
+                    if not isinstance(item, dict) or not isinstance(item.get("login"), dict):
+                        raise self._fail("unknown")
+                    item["login"]["password"] = password
+                    payload = _encoded(item)
+                    item = None
+                    self._run(["edit", "item", existing], self._session_env(), stdin=payload)
+                    item_id, created = existing, False
+                else:
+                    item = {"type": 1, "name": name, "notes": None, **self._scope_fields(),
+                            "login": {"username": username, "password": password,
+                                      "uris": [{"uri": origin, "match": None}]}}
+                    payload = _encoded(item)
+                    item = None
+                    out = self._run(["create", "item"], self._session_env(), stdin=payload)
+                    try:
+                        made = json.loads(out)
+                    except ValueError:
+                        made = None
+                    out = None
+                    if not isinstance(made, dict) or not isinstance(made.get("id"), str):
+                        raise self._fail("unknown")
+                    item_id, created = made["id"], True
+                    made = None
+                payload = None
+                self._refresh()
+                return item_id, created
+        finally:
+            password = payload = item = None  # noqa: F841 -- drop the values before the frame can be kept
+
 
     def get_password(self, item_id: str) -> str:
         with self._lock:
