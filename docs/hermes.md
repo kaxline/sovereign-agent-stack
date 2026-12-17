@@ -582,8 +582,11 @@ project folder, which a client may set to a host path outside `/opt/projects`
 with `session.cwd.set`. The agent checks that folder before searching coding
 roots by name, creates no stand-in folder when it can't find one, and reports
 paths as its tools give them. A folder outside `/opt/projects` is writable
-only when it is also on `HERMES_WRITE_SAFE_ROOT`, for example as a coding root
-in `CODING_EXTRA_ROOTS`.
+only when it is also on `HERMES_WRITE_SAFE_ROOT`: as a coding root in
+`CODING_EXTRA_ROOTS`, or in `HERMES_EXTRA_WRITE_ROOTS`, which adds write roots
+that opencode-mcp and the hint's coding-root line don't name. Both take
+colon-prefixed container paths (`:/Users/sam/Notes:/srv/site`); recreate `hermes`
+after changing either.
 
 `/personality` presets are session overlays on top of soul. Fine for a one-off
 mode switch; a poor loop for shaping the baseline, and this lean WebUI (gateway
@@ -777,7 +780,7 @@ so `write_file` and `patch` hard-block `/opt/projects` (and `/opt/voice`, `/opt/
 when the SSH worker has the directory read-write. The agent then treats that as "read-only"
 and writes under `/opt/data/projects`, which lands in `data/hermes/` mixed with Hermes state.
 Compose overrides the sandbox to `/opt/data:/opt/projects:/opt/voice:/opt/memory` plus coding
-roots. Keep `/opt/data` first so cron, memories, and profile state still write. Add any
+roots and `HERMES_EXTRA_WRITE_ROOTS`. Keep `/opt/data` first so cron, memories, and profile state still write. Add any
 new writable worker path to that list; do not add `/opt/skills` or `CONTEXT_EXTRA_ROOTS`
 (those notes mounts stay read-only). Recreate `hermes` after changing it — a restart
 does not pick up a new env value. Do not remount projects at `/opt/data/projects`, and do

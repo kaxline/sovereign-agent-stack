@@ -3,7 +3,9 @@
 
 Runs `docker compose config` with and without CONTEXT_ROOTS_APP_MANAGED,
 CODING_ROOTS_APP_MANAGED and CODING_PATH_ALIASES, and checks the rendered
-HERMES_ENVIRONMENT_HINT and opencode-mcp environment. Needs the same stub
+HERMES_ENVIRONMENT_HINT and opencode-mcp environment. Also checks that
+HERMES_EXTRA_WRITE_ROOTS reaches HERMES_WRITE_SAFE_ROOT on hermes and nothing
+else. Needs the same stub
 files as the other compose checks (see .github/workflows/ci.yml).
 """
 
@@ -16,7 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import compose_config  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-FLAGS = ("CONTEXT_ROOTS_APP_MANAGED", "CODING_ROOTS_APP_MANAGED", "CODING_PATH_ALIASES")
+FLAGS = ("CONTEXT_ROOTS_APP_MANAGED", "CODING_ROOTS_APP_MANAGED", "CODING_PATH_ALIASES",
+         "HERMES_EXTRA_WRITE_ROOTS")
+WRITE_ROOTS = ":/Users/sam/Notes:/srv/site"
 ALIASES = "/opt/projects/foo=/Users/you/code/foo;/opt/projects/bar=/srv/bar"
 
 failures = 0
@@ -75,6 +79,15 @@ def main() -> int:
     mcp = env_of(managed["opencode-mcp"])
     check(mcp.get("CODING_ROOTS_APP_MANAGED") == "1", "managed: opencode-mcp flag not passed")
     check(mcp.get("CODING_PATH_ALIASES") == ALIASES, "managed: opencode-mcp aliases not passed")
+
+    write_safe = env_of(dev["hermes"])["HERMES_WRITE_SAFE_ROOT"]
+    extra = services({"HERMES_EXTRA_WRITE_ROOTS": WRITE_ROOTS})
+    check(env_of(extra["hermes"])["HERMES_WRITE_SAFE_ROOT"] == write_safe + WRITE_ROOTS,
+          "write roots: not appended to HERMES_WRITE_SAFE_ROOT")
+    for name, service in extra.items():
+        for key, value in env_of(service).items():
+            if key != "HERMES_WRITE_SAFE_ROOT" and value and "/Users/sam/Notes" in value:
+                check(False, f"write roots: {name} {key} names a write root")
 
     if failures:
         return 1

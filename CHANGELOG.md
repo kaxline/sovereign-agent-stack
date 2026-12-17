@@ -8,6 +8,16 @@ the stack under another app.
 
 ## Unreleased
 
+### Added
+
+- `HERMES_EXTRA_WRITE_ROOTS` in `.env` adds paths to `HERMES_WRITE_SAFE_ROOT` on
+  `hermes`, in the same colon-prefixed form as `CODING_EXTRA_ROOTS`, so
+  `write_file` and `patch` can write a folder that isn't a coding root, such as
+  a client's folder project at its own host path. opencode-mcp,
+  `coding_list_roots` and the environment hint's coding-root line don't read
+  it. Clients can set it with `scripts/env.sh set`. Recreate `hermes` after
+  changing it. Optional; unset changes nothing.
+
 ### Fixed
 
 - A fresh install could come up without `terminal.ssh_key` in a profile's

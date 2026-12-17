@@ -723,7 +723,9 @@ services:
       # Do not add /opt/skills (read-only) or the SSH private key.
       # Coding roots: primary OPENCODE_WORKSPACE_HOST plus optional CODING_EXTRA_ROOTS
       # (colon-prefixed, e.g. :/Users/you/other-repo) from make coding-root-add.
-      - HERMES_WRITE_SAFE_ROOT=/opt/data:/opt/projects:/opt/voice:/opt/memory:${OPENCODE_WORKSPACE_HOST}${CODING_EXTRA_ROOTS:-}
+      # HERMES_EXTRA_WRITE_ROOTS (same form) adds write roots that aren't coding
+      # roots, such as a client's folder projects; nothing else reads it.
+      - HERMES_WRITE_SAFE_ROOT=/opt/data:/opt/projects:/opt/voice:/opt/memory:${OPENCODE_WORKSPACE_HOST}${CODING_EXTRA_ROOTS:-}${HERMES_EXTRA_WRITE_ROOTS:-}
       # The environment probe reports /opt/data as both home and cwd, and hands
       # the agent no other path. Left at that, it builds every path for the
       # user's own files under /opt/data (e.g. /opt/data/projects) and reports

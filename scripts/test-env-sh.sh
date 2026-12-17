@@ -338,6 +338,7 @@ out="$(run set HERMES_AGENT_IMAGE_TAG v2 --json)"
 
 run set LLM_MODEL qwen --json > /dev/null || fail "LLM_MODEL refused"
 run set CODING_EXTRA_ROOTS "/a,/b" --json > /dev/null || fail "CODING_ refused"
+run set HERMES_EXTRA_WRITE_ROOTS ":/a:/b" --json > /dev/null || fail "HERMES_EXTRA_WRITE_ROOTS refused"
 run set HERMES_TERMINAL_BACKEND local --json > /dev/null || fail "terminal backend refused"
 run set CALDAV_TZ America/Chicago --json > /dev/null || fail "CALDAV_TZ refused"
 out="$(run set LIGHTRAG_LLM_MODEL m --json)" || fail "LIGHTRAG_LLM_MODEL refused: $out"
