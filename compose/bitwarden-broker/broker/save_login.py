@@ -12,7 +12,12 @@ stdout is one JSON line with no value in it: the route's answer,
 ``{"handle", "created"}``, or ``{"error": code}`` (with ``handle`` for
 ``already_saved``). Exit codes: 0 saved, 1 the broker is unreachable or
 answered ``unavailable``, 2 ``account_locked``, 3 ``unknown_account``,
-4 ``already_saved``, 5 nothing usable on stdin (nothing is sent).
+4 ``already_saved``, 5 nothing usable on stdin (nothing is sent),
+6 ``login_changed`` (nothing is sent).
+
+``--expect-origin`` and ``--expect-identifier`` are what the user's card showed.
+The local vault can be rewritten by agent code between the card and the save, so
+a login whose origin or identifier differs is refused with ``login_changed``.
 """
 
 from __future__ import annotations
@@ -58,17 +63,40 @@ def _post(body: dict) -> tuple[int, dict] | None:
         conn.close()
 
 
+def _parse(argv: list[str]) -> tuple[str, dict, bool] | None:
+    args, expect, replace = [], {}, False
+    it = iter(argv)
+    for arg in it:
+        if arg == "--replace":
+            replace = True
+        elif arg in ("--expect-origin", "--expect-identifier"):
+            value = next(it, None)
+            if value is None:
+                return None
+            expect[arg[len("--expect-"):]] = value
+        elif arg.startswith("-"):
+            return None
+        else:
+            args.append(arg)
+    return (args[0], expect, replace) if len(args) == 1 else None
+
+
 def main(argv: list[str]) -> int:
-    replace = "--replace" in argv
-    args = [a for a in argv if a != "--replace"]
-    if len(args) != 1 or args[0].startswith("-"):
-        print("usage: python3 -m broker.save_login <slug> [--replace] < login.json", file=sys.stderr)
+    parsed = _parse(argv)
+    if parsed is None:
+        print("usage: python3 -m broker.save_login <slug> [--expect-origin O] [--expect-identifier I] [--replace]"
+              " < login.json", file=sys.stderr)
         return 5
+    slug, expect, replace = parsed
     login = _read_login()
     if login is None:
         print("No login on stdin.", file=sys.stderr)
         return 5
-    got = _post({"slug": args[0], **login, **({"replace": True} if replace else {})})
+    if any(login[key] != value for key, value in expect.items()):
+        login = None
+        print(json.dumps({"error": "login_changed"}))
+        return 6
+    got = _post({"slug": slug, **login, **({"replace": True} if replace else {})})
     login = None
     if got is None:
         print("The Bitwarden broker is not reachable.", file=sys.stderr)

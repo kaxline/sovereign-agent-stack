@@ -1839,6 +1839,30 @@ def test_save_login_replace_edits_password() -> None:
         run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW, SAVE_PW_2))
 
 
+def test_save_login_survives_a_failed_listing() -> None:
+    with tempfile.TemporaryDirectory() as tmp, captured() as out:
+        run = Run(Path(tmp))
+        bw = run.bw(run.account("personal"))
+        bw.login()
+        bw.unlock()
+        real_refresh = bw._refresh
+
+        def broken_refresh():
+            raise bwcli.BwError("network")
+
+        bw._refresh = broken_refresh
+        first, created = _save(bw)
+        expect(created, "a save whose listing failed still reports the new item")
+        bw._refresh = real_refresh
+        try:
+            _save(bw)
+            fail("a retry after a failed listing created a second item")
+        except bwcli.AlreadySaved as exc:
+            expect(exc.item_id == first, f"already_saved names {exc.item_id}")
+        expect(len(_argv_calls(run, "create", "item")) == 1, "one item")
+        run.expect_clean(out.getvalue(), extra_secrets=(SAVE_PW,))
+
+
 def save_login_cli(b: Broker, *args, stdin: str = ""):
     import subprocess
     env = {"PATH": b.env["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "BITWARDEN_SYNC_SOCKET": str(b.socket)}
@@ -1886,6 +1910,13 @@ def test_save_login_over_socket() -> None:
         code, _, _ = save_login_cli(b, "nobody", stdin=json.dumps(login) + "\n")
         expect(code == 3, f"cli unknown exit {code}")
         creates = len(_argv_calls(b.run, "create", "item"))
+        changed = {**login, "origin": "https://bank.example.com"}
+        code, stdout, _ = save_login_cli(b, "personal", "--expect-origin", login["origin"], "--expect-identifier",
+                                         login["identifier"], stdin=json.dumps(changed) + "\n")
+        expect(code == 6 and json.loads(stdout) == {"error": "login_changed"}, f"cli changed origin {code} {stdout}")
+        code, stdout, _ = save_login_cli(b, "personal", "--expect-origin", login["origin"], "--expect-identifier",
+                                         "other@example.com", stdin=json.dumps(login) + "\n")
+        expect(code == 6, f"cli changed identifier {code} {stdout}")
         code, stdout, _ = save_login_cli(b, "personal", stdin="")
         expect(code == 5 and stdout == "", f"cli empty stdin exit {code}")
         code, _, _ = save_login_cli(b, "personal", stdin="not json\n")
@@ -2649,6 +2680,7 @@ def main() -> None:
     test_save_login_locked_creates_nothing()
     test_save_login_already_saved_returns_existing()
     test_save_login_replace_edits_password()
+    test_save_login_survives_a_failed_listing()
     test_save_login_over_socket()
     test_manual_login_at_start()
     test_manual_login_refused_at_start()

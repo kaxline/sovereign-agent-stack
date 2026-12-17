@@ -17,14 +17,16 @@ the stack under another app.
   `coding_list_roots` and the environment hint's coding-root line don't read
   it. Clients can set it with `scripts/env.sh set`. Recreate `hermes` after
   changing it. Optional; unset changes nothing.
-- `scripts/vault.sh save-login --account SLUG --handle HANDLE [--profile NAME] [--replace] --json`
-  copies a login that `browser_vault` `create_login` stored in a profile's local vault into a
+- `scripts/vault.sh save-login --account SLUG --handle HANDLE --origin ORIGIN --identifier ID
+  [--profile NAME] [--replace] --json` copies a login that `browser_vault` `create_login` stored in a profile's local vault into a
   Bitwarden account, for a client after its user approved the new login. The login goes from
   `hermes` to the broker through a pipe and the broker's Unix socket (`POST /save-login`, with
   `python3 -m broker.save_login`); it never appears in an argument or the command's output. The
   item lands in the account's scope, and the folder is created if it doesn't exist yet. A login
   already saved for the same username and origin answers `already_saved` with its handle;
-  `--replace` sets its password instead. Hermes can't start a save: the broker has no TCP route for
+  `--replace` sets its password instead. `--origin` and `--identifier` are the values the user
+  approved; a local login that no longer matches them is refused with `login_changed`. Hermes can't
+  start a save: the broker has no TCP route for
   it. See `docs/bitwarden.md`.
 - After `create_login` stores a login, the dashboard socket sends the client
   `vault.login_created`, `{session_id, profile, handle, origin, identifier, regenerated}`, with no

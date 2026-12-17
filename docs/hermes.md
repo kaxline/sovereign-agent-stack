@@ -836,7 +836,7 @@ The targets are the password inputs marked `autocomplete="new-password"`, in the
 
 Calling `create_login` again with the returned `handle` sends the request with `regenerate: true`, then replaces that item's password and refills the form, for a site that rejected the first one after submit. Only items in the local vault can be regenerated; nothing is written to 1Password or Bitwarden. Items are bound to the sign-up page's origin, so a site that signs in on another host needs the login saved there with `save_login`.
 
-After storing the login, on the dashboard socket Hermes sends the client a `vault.login_created` event, `{session_id, profile, handle, origin, identifier, regenerated}`, with no password, also after a regenerate. A client that offers to keep the login in Bitwarden passes `handle` and `profile` to `scripts/vault.sh save-login` ([docs/bitwarden.md](bitwarden.md#save-a-new-login-from-a-client)). Turns run through the session authority (the client gateway) send no such event.
+After storing the login, on the dashboard socket Hermes sends the client a `vault.login_created` event, `{session_id, profile, handle, origin, identifier, regenerated}`, with no password, also after a regenerate. A client that offers to keep the login in Bitwarden passes `handle`, `profile`, `origin` and `identifier` to `scripts/vault.sh save-login` ([docs/bitwarden.md](bitwarden.md#save-a-new-login-from-a-client)). Turns run through the session authority (the client gateway) send no such event.
 
 `scripts/test-vault-create-login.py` checks the policy, the generator and the field selection on the host, and with the image present it runs the action in the image's Chromium against fixture pages through `browser_vault`'s dispatcher and the session prompt scope.
 

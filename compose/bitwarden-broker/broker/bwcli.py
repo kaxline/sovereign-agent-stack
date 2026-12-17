@@ -580,9 +580,16 @@ class Bw:
                     if not isinstance(made, dict) or not isinstance(made.get("id"), str):
                         raise self._fail("unknown")
                     item_id, created = made["id"], True
+                    listed = _sanitize(made)
                     made = None
+                    # Listed at once, so a retry finds it even if the listing below fails.
+                    if listed is not None and self._items is not None:
+                        self._items = [*self._items, listed]
                 payload = None
-                self._refresh()
+                try:
+                    self._refresh()
+                except BwError:
+                    pass  # the item is saved; the next sync lists it
                 return item_id, created
         finally:
             password = payload = item = None  # noqa: F841 -- drop the values before the frame can be kept

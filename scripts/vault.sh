@@ -65,12 +65,15 @@ Usage: scripts/vault.sh <command> [options]
         --replace (addon.sh connect --force) replaces an existing account: its
         instance file and secrets stay as backups until the check passes, and
         a failed check puts them back.
-  save-login --account SLUG --handle HANDLE [--profile NAME] [--replace] --json
+  save-login --account SLUG --handle HANDLE --origin ORIGIN --identifier ID
+      [--profile NAME] [--replace] --json
         Copy a login from a Hermes profile's local vault (the handle
         browser_vault create_login returned) into a Bitwarden account, for a
-        client after its user approved the new login. NAME defaults to
-        default. --replace sets the password of a login already saved for the
-        same username and origin. Hermes never runs this.
+        client after its user approved the new login. ORIGIN and ID are what
+        the user approved (vault.login_created); a login that no longer
+        matches them is refused with login_changed. NAME defaults to default.
+        --replace sets the password of a login already saved for the same
+        username and origin. Hermes never runs this.
   unlock --slug S [--json]
                     Unlock a manual account in the broker (hidden prompt; with
                     --json, {master_password} on stdin and no prompt)
@@ -976,10 +979,12 @@ require_broker_json() {
 # argv or output. Only the broker's value-free answer is read back.
 HANDLE_RE='^vault_[0-9a-f]{12}$'
 cmd_save_login() {
-  local slug="" handle="" profile=default replace=""
+  local slug="" handle="" profile=default replace="" origin="" identifier=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --account) jl_need_value "$@"; slug="$2"; shift 2 ;;
+      --origin) jl_need_value "$@"; origin="$2"; shift 2 ;;
+      --identifier) jl_need_value "$@"; identifier="$2"; shift 2 ;;
       --handle) jl_need_value "$@"; handle="$2"; shift 2 ;;
       --profile) jl_need_value "$@"; profile="$2"; shift 2 ;;
       --replace) replace=1; shift ;;
@@ -990,6 +995,8 @@ cmd_save_login() {
   [[ "$JL_JSON" == 1 ]] || jl_fail bad_input "" "save-login is for clients; pass --json"
   jl_need_slug "$slug"
   [[ "$handle" =~ $HANDLE_RE ]] || jl_fail bad_input "" "--handle must be a local vault handle (vault_ and 12 hex characters)"
+  [[ -n "$origin" && -n "$identifier" ]] \
+    || jl_fail bad_input "" "--origin and --identifier are required: the values the user approved (vault.login_created)"
   local home=/opt/data
   if [[ "$profile" != default ]]; then
     hermes_profile_is_live "${HERMES_DATA_DIR}/profiles/${profile}" \
@@ -1003,7 +1010,8 @@ cmd_save_login() {
   local answer rcs export_rc save_rc
   answer="$(docker compose exec -T -u hermes -e "HERMES_HOME=${home}" hermes /opt/hermes/.venv/bin/python - "$handle" \
       < "${ROOT}/compose/hermes/vault_export_login.py" 2>/dev/null \
-    | broker_exec python3 -m broker.save_login "$slug" ${replace:+--replace} 2>/dev/null; echo "rcs=${PIPESTATUS[*]}")" || true
+    | broker_exec python3 -m broker.save_login "$slug" --expect-origin "$origin" --expect-identifier "$identifier" \
+        ${replace:+--replace} 2>/dev/null; echo "rcs=${PIPESTATUS[*]}")" || true
   rcs="${answer##*rcs=}"
   answer="${answer%rcs=*}"
   export_rc="${rcs%% *}"
@@ -1018,7 +1026,7 @@ cmd_save_login() {
     0)
       saved="$(jl_line_get "$answer" handle)"
       [[ "$saved" == "bwbroker:${slug}/"* ]] || jl_fail command_failed "" "the broker's answer had no handle"
-      jl_done "\"account\":$(jl_str "$slug"),\"handle\":$(jl_str "$saved"),\"created\":$([[ "$(jl_line_get "$answer" created)" == true ]] && echo true || echo false)"
+      jl_done "\"account\":$(jl_str "$slug"),\"origin\":$(jl_value "$origin"),\"identifier\":$(jl_value "$identifier"),\"handle\":$(jl_str "$saved"),\"created\":$([[ "$(jl_line_get "$answer" created)" == true ]] && echo true || echo false)"
       ;;
     2) jl_fail account_locked "" "${slug} is locked — make vault-unlock SLUG=${slug}" ;;
     3) jl_fail not_found "" "the broker has no account ${slug}; it reads the instance store when it starts (make up)" ;;
@@ -1029,6 +1037,7 @@ cmd_save_login() {
         "${saved:+,\"handle\":$(jl_str "$saved")}"
       ;;
     5) jl_fail command_failed "" "the broker refused the login from ${handle}" ;;
+    6) jl_fail login_changed "" "${handle} no longer matches the origin and identifier the user approved; nothing was saved" ;;
     *) jl_fail unavailable "" "the broker could not save the login to ${slug}; make doctor" ;;
   esac
 }

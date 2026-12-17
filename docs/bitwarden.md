@@ -413,7 +413,7 @@ unlock reads `{master_password}`.
 | `requests --json` | `done` with `pending` and `recent` (below) |
 | `prepare --json` | `{"phase":"done"}` once the folders and the API token exist |
 | `add --json`, `remove --json` | `setup` lines, then `done` with `account` and `message` |
-| `save-login --account S --handle H [--profile P] [--replace] --json` | `done` with `account`, `handle` (`bwbroker:S/<id>`) and `created`; see below |
+| `save-login --account S --handle H --origin O --identifier I [--profile P] [--replace] --json` | `done` with `account`, `origin`, `identifier`, `handle` (`bwbroker:S/<id>`) and `created`; see below |
 
 `add --json` refuses an existing slug with `exists`. `add --replace --json`, which `addon.sh
 connect --force` runs, replaces the account: the old instance file and secrets stay as backups
@@ -468,12 +468,16 @@ and the dashboard socket sends the client `vault.login_created` with its `handle
 ([docs/hermes.md](hermes.md)). After the person chooses to keep it in Bitwarden too, the client runs:
 
 ```bash
-scripts/vault.sh save-login --account personal --handle vault_0123456789ab --profile default --json
+scripts/vault.sh save-login --account personal --handle vault_0123456789ab \
+  --origin https://new.example.com --identifier sam@example.com --profile default --json
 ```
 
 The command reads the login out of that profile's local vault in `hermes` and pipes it into
 `python3 -m broker.save_login` in the broker, which stores it in the account's scope over the
-broker's Unix socket ([credentials contract](contracts/credentials.md)). The password is never in
+broker's Unix socket ([credentials contract](contracts/credentials.md)). `--origin` and
+`--identifier` are the values from `vault.login_created`, which the card showed: agent code can
+rewrite the local vault between the card and the save, so a login that no longer matches them is
+refused with `login_changed` before anything is sent. The password is never in
 an argument, the command's output or a log. Hermes has no way to start a save: the broker serves
 `/save-login` only on its Unix socket, which the agent can't reach.
 
@@ -489,7 +493,8 @@ collection, or no folder for `all`. Error codes besides those in [JSON lines](ex
 | `not_found` | no such account in the add-on store or the broker |
 | `broker_down` | the broker isn't running; nothing was read from the local vault |
 | `command_failed` | `hermes` isn't running, or the local vault couldn't be read |
-| `unavailable` | `bw` failed for another reason |
+| `login_changed` | the local login's origin or identifier no longer matches `--origin` and `--identifier`; nothing was saved |
+| `unavailable` | `bw` failed for another reason, or the broker didn't answer. The login may have been saved: a retry answers `already_saved` if it was |
 
 ## What the agent can and cannot see
 
