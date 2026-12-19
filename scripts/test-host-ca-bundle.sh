@@ -39,26 +39,33 @@ for f in $candidates; do
 done
 
 # run [VAR=VALUE...]: stack_python's output with the stub first on PATH.
+# The single quotes are deliberate: the inner bash expands $1.
+# shellcheck disable=SC2016
 run() {
   env -u SSL_CERT_FILE -u SSL_CERT_DIR PATH="$tmp/bin:$PATH" STACK_PYTHON=host "$@" \
     bash -c '. "$1/scripts/lib/python.sh"; stack_python --mount /x --env Y script.py' _ "$ROOT"
 }
 
+# expect GOT WANT LABEL
+expect() {
+  if [ "$1" = "$2" ]; then ok "$3"; else bad "$3: got $1, want $2"; fi
+}
+
 if [ -n "$want" ]; then
   got="$(run STUB_HAS_CA=0)"
-  [ "$got" = "$want" ] && ok "no CA bundle: SSL_CERT_FILE=$want" || bad "no CA bundle: got $got, want $want"
+  expect "$got" "$want" "no CA bundle: SSL_CERT_FILE is the system bundle"
 else
   soft_skip "no system CA bundle on this host (tried $candidates)"
 fi
 
 got="$(run STUB_HAS_CA=1)"
-[ "$got" = unset ] && ok "own CA bundle: SSL_CERT_FILE left unset" || bad "own CA bundle: got $got"
+expect "$got" unset "own CA bundle: SSL_CERT_FILE left unset"
 
 got="$(run STUB_HAS_CA=0 SSL_CERT_FILE=/opt/mine.pem)"
-[ "$got" = /opt/mine.pem ] && ok "a set SSL_CERT_FILE is kept" || bad "set SSL_CERT_FILE: got $got"
+expect "$got" /opt/mine.pem "a set SSL_CERT_FILE is kept"
 
 got="$(run STUB_HAS_CA=0 SSL_CERT_DIR=/opt/certs)"
-[ "$got" = unset ] && ok "a set SSL_CERT_DIR is left to OpenSSL" || bad "set SSL_CERT_DIR: got $got"
+expect "$got" unset "a set SSL_CERT_DIR is left to OpenSSL"
 
 # The probe answers yes or no under the real host python3, so an error in it
 # can't pass as "no bundle".
