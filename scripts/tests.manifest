@@ -123,6 +123,7 @@ scripts/test-hermes-upgrade.sh                  ci
 scripts/test-history-budget-hook.py             ci
 scripts/test-history-budget.py                  ci image
 scripts/test-history-task-ids.py                ci image
+scripts/test-host-ca-bundle.sh                  ci
 scripts/test-hosted-rooms.py                    image
 scripts/test-image-pins.py                      ci
 scripts/test-inline-python-heredocs.py          ci

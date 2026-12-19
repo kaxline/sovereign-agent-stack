@@ -98,11 +98,41 @@ stack_container() {
     --entrypoint "$cmd" "$image" "$@"
 }
 
+# host_ca_bundle: the system CA bundle for the python3 on PATH, printed only
+# when that Python's OpenSSL has no CA file and no non-empty CA folder of its
+# own and neither SSL_CERT_FILE nor SSL_CERT_DIR is set. The python.org macOS
+# build is one: it trusts nothing until its Install Certificates step has run,
+# so every https request fails CERTIFICATE_VERIFY_FAILED (Boundary CR 0062 R1).
+# HOST_CA_PROBE prints yes or no, so a probe that fails can't read as "no".
+HOST_CA_PROBE='
+import os, ssl
+p = ssl.get_default_verify_paths()
+has_dir = bool(p.capath) and any(os.scandir(p.capath))
+print("yes" if p.cafile or has_dir else "no")'
+host_ca_bundle() {
+  [[ -z "${SSL_CERT_FILE:-}" && -z "${SSL_CERT_DIR:-}" ]] || return 0
+  [[ "$(python3 -I -c "$HOST_CA_PROBE" < /dev/null 2> /dev/null)" != yes ]] || return 0
+  local f
+  if [[ "$(uname -s)" == Darwin ]]; then
+    set -- /etc/ssl/cert.pem
+  else
+    set -- /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem
+  fi
+  for f in "$@"; do
+    if [[ -s "$f" ]]; then
+      printf '%s\n' "$f"
+      return 0
+    fi
+  done
+}
+
 # stack_python [stack_container options] ARGS...
 #
 # python3 from the pinned Hermes image, which every install already pulls.
 # Pass `-` to read the script from stdin, or a script path under the repo.
-# STACK_PYTHON=host runs the host's python3 instead (tests, development).
+# STACK_PYTHON=host runs the host's python3 instead (tests, development, and
+# clients that run the scripts on the host). That Python gets SSL_CERT_FILE
+# set to the system bundle when it has no CA bundle of its own (host_ca_bundle).
 stack_python() {
   if [[ "${STACK_PYTHON:-}" == host ]]; then
     while [[ $# -gt 0 ]]; do
@@ -112,7 +142,13 @@ stack_python() {
       esac
     done
     require_python3
-    python3 "$@"
+    local ca
+    ca="$(host_ca_bundle)"
+    if [[ -n "$ca" ]]; then
+      SSL_CERT_FILE="$ca" python3 "$@"
+    else
+      python3 "$@"
+    fi
     return
   fi
   local opts=()
