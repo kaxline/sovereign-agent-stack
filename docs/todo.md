@@ -289,8 +289,8 @@ stdin, and without it the command fails with `bad_input`.
 A failure is the `error` line from the shared rules, or without `--json` a
 `[todo] ERROR:` line on stderr, with the exit code the rules give for the name.
 `todo.sh` uses the shared names `bad_input`, `bad_slug`, `not_found`,
-`login_refused`, `timeout`, `server_unreachable`, `missing_settings` and
-`command_failed`, plus these add-on names:
+`login_refused`, `timeout`, `server_unreachable`, `certificate_untrusted`
+(`key` only), `missing_settings` and `command_failed`, plus these add-on names:
 
 - `local_off`: the instance is the bundled server and `VIKUNJA_LOCAL_ENABLED`
   is 0, Docker isn't running, or `vikunja-proxy` isn't up.

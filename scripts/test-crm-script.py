@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ADMIN = ROOT / "scripts" / "twenty_admin.py"
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import addon_store  # noqa: E402
+from testkit import serve_self_signed, soft_skip  # noqa: E402
 
 MANIFEST = json.loads((ROOT / "addons" / "twenty" / "addon.json").read_text())
 PASSWORD = "pw-SECRET-0123!Aa1"
@@ -699,6 +700,41 @@ class CrmKey(unittest.TestCase):
         proc = self.key("list", "--name", "Ada", base=f"http://127.0.0.1:{port}")
         self.assertEqual(proc.returncode, 4)
         self.assertEqual(self.lines(proc)[0]["error"], "server_unreachable")
+
+    def tls_base(self) -> tuple[str, Path] | None:
+        """An https address for the stub, on a self-signed certificate, and the
+        certificate; None (after a soft skip) without openssl."""
+        server = serve(self.stub)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        cert = serve_self_signed(server, self.tmp)
+        if cert is None:
+            soft_skip("no openssl command: certificate checks left out", self.fail)
+            return None
+        return f"https://127.0.0.1:{server.server_port}", cert
+
+    def test_an_untrusted_certificate_is_certificate_untrusted(self):
+        # Boundary CR 0062 R2: Twenty answers, so not server_unreachable.
+        tls = self.tls_base()
+        if tls is None:
+            return
+        base, _ = tls
+        proc = self.key("list", "--name", "Ada", base=base)
+        self.assertEqual(proc.returncode, 4)
+        out = self.lines(proc)
+        self.assertEqual(out[0]["error"], "certificate_untrusted", out)
+        self.assertIn(base, out[0]["message"])
+        self.assertIn("certificate", out[0]["message"])
+
+    def test_a_trusted_certificate_reaches_twenty(self):
+        # The SSL_CERT_FILE that stack_python sets for a host Python with no
+        # bundle of its own (CR 0062 R1) is what the request trusts.
+        tls = self.tls_base()
+        if tls is None:
+            return
+        base, cert = tls
+        proc = self.key("list", "--name", "Ada", base=base, SSL_CERT_FILE=str(cert))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     def test_an_unreachable_hosted_server_is_tried_once(self):
         with socket.socket() as sock:

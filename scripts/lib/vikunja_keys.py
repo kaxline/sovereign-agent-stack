@@ -14,8 +14,8 @@ member:NAME:rw, with the permission maps and expiry Hermes' own tokens use.
 todo.sh wraps the result in protocol lines. create prints "id<TAB>token";
 revoke prints nothing; list prints "id<TAB>name" per key. A failure is one
 "code<TAB>message" line and exit 4: login_refused, server_unreachable,
-not_found, bad_input or command_failed. The token is in create's line and
-nowhere else. Tested by scripts/test-todo-keys.sh.
+certificate_untrusted, not_found, bad_input or command_failed. The token is in
+create's line and nowhere else. Tested by scripts/test-todo-keys.sh.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import addon_store  # noqa: E402
-from key_protocol import KeyFailure, emit, fail  # noqa: E402
+from key_protocol import KeyFailure, emit, fail, untrusted_certificate  # noqa: E402
 import vikunja_tokens as vt  # noqa: E402
 
 NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -62,13 +62,18 @@ def owner_login() -> tuple[str, str]:
     return user, password
 
 
+def unreachable(base: str, exc: vt.VikunjaError) -> KeyFailure:
+    """certificate_untrusted for a certificate that didn't verify, else server_unreachable."""
+    return untrusted_certificate("Vikunja", base, exc.reason) or KeyFailure("server_unreachable", str(exc))
+
+
 def sign_in(base: str, args: dict) -> str:
     user, password = owner_login() if args["owner_stdin"] else stored_login(args["slug"])
     try:
         return vt.login(base, user, password)
     except vt.VikunjaError as exc:
         if exc.unreachable:
-            raise KeyFailure("server_unreachable", str(exc)) from None
+            raise unreachable(base, exc) from None
         if exc.status in (400, 401, 403, 412):
             raise KeyFailure("login_refused", f"Vikunja refused the sign-in (HTTP {exc.status})") from None
         raise
@@ -157,7 +162,8 @@ def main(argv: list[str]) -> int:
     except KeyFailure as exc:
         return fail(exc.code, str(exc))
     except vt.VikunjaError as exc:
-        return fail("server_unreachable" if exc.unreachable else "command_failed", str(exc))
+        failure = unreachable(base, exc) if exc.unreachable else KeyFailure("command_failed", str(exc))
+        return fail(failure.code, str(failure))
     except Exception as exc:  # noqa: BLE001  one error line, never a traceback with values
         return fail("command_failed", f"{type(exc).__name__}: {exc}")
 

@@ -25,12 +25,14 @@ EXPIRES = "2099-12-31T00:00:00Z"
 
 class VikunjaError(Exception):
     """A failed call. status is the HTTP status when the server answered;
-    unreachable is True when it didn't."""
+    unreachable is True when it didn't, and reason is urlopen's reason then
+    (an ssl.SSLCertVerificationError for a certificate that didn't verify)."""
 
-    def __init__(self, message, status=None, unreachable=False):
+    def __init__(self, message, status=None, unreachable=False, reason=None):
         super().__init__(message)
         self.status = status
         self.unreachable = unreachable
+        self.reason = reason
 
 
 def call(base, method, path, body=None, token=None):
@@ -46,7 +48,8 @@ def call(base, method, path, body=None, token=None):
         detail = exc.read().decode(errors="replace")[:300]
         raise VikunjaError(f"{method} {path} failed: HTTP {exc.code} {detail}", status=exc.code) from None
     except urllib.error.URLError as exc:
-        raise VikunjaError(f"cannot reach Vikunja at {base}: {exc.reason}", unreachable=True) from None
+        raise VikunjaError(f"cannot reach Vikunja at {base}: {exc.reason}", unreachable=True,
+                           reason=exc.reason) from None
     return json.loads(raw) if raw else None
 
 

@@ -45,7 +45,7 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "lib"))
 import addon_store  # noqa: E402
 from addon_manifest import truthy  # noqa: E402
-from key_protocol import KeyFailure, emit, fail  # noqa: E402
+from key_protocol import KeyFailure, emit, fail, untrusted_certificate  # noqa: E402
 
 LOCAL_URL = "http://twenty-server:3000"
 KEY_EXPIRY = "2126-01-01T00:00:00Z"
@@ -89,6 +89,10 @@ class NoConnection(Unreachable):
     """Twenty couldn't be reached at all (no HTTP answer)."""
 
 
+class CertificateUntrusted(NoConnection):
+    """Twenty's https certificate didn't verify, so no request was sent."""
+
+
 class UsageError(Exception):
     """Bad flags or environment for a command; the caller fixes the call."""
 
@@ -113,6 +117,9 @@ class Twenty:
         except urllib.error.HTTPError as exc:
             raw = exc.read()
         except (urllib.error.URLError, OSError) as exc:
+            cert = untrusted_certificate("Twenty", self.base_url, exc)
+            if cert:
+                raise CertificateUntrusted(str(cert)) from None
             raise NoConnection(f"can't reach Twenty at {self.base_url}: {exc}") from None
         try:
             data = json.loads(raw)
@@ -643,7 +650,7 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
         try:
             found = key_workspace(tw, [values[k] for k in ("key_rw", "key_ro") if values.get(k)])
         except NoConnection as exc:
-            raise KeyFailure("server_unreachable", str(exc)) from None
+            raise _unreachable(exc) from None
         if found:
             learned = {"workspace_id": found[0], **({"workspace_url": found[1]} if found[1] else {})}
             remember_workspace(env, slug, values, learned)
@@ -659,7 +666,7 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
             remember_workspace(env, slug, values, {"workspace_id": ws_id, **({"workspace_url": own} if own else {})})
         return tw, workspace_access_token(tw, available, ws_id, origin)
     except Unreachable as exc:
-        raise KeyFailure("server_unreachable", str(exc)) from None
+        raise _unreachable(exc) from None
     except TwentyError as exc:
         raise KeyFailure("login_refused", f"Twenty refused the sign-in: {exc}") from None
 
@@ -667,11 +674,18 @@ def owner_session(env, slug: str, owner: tuple[str, str] | None = None) -> tuple
 PERMISSION = re.compile(r"permission|forbidden|not allowed|unauthori[sz]ed", re.I)
 
 
+def _unreachable(exc: Unreachable) -> KeyFailure:
+    """certificate_untrusted for a certificate that didn't verify, else server_unreachable."""
+    code = "certificate_untrusted" if isinstance(exc, CertificateUntrusted) else "server_unreachable"
+    return KeyFailure(code, str(exc))
+
+
 def _failure(exc: TwentyError, role: bool = False) -> KeyFailure:
-    """The KeyFailure for a Twenty error after sign-in: server_unreachable, no_access
-    for a refusal that reads as one, no_role for a refused role create, else command_failed."""
+    """The KeyFailure for a Twenty error after sign-in: server_unreachable or
+    certificate_untrusted, no_access for a refusal that reads as one, no_role for
+    a refused role create, else command_failed."""
     if isinstance(exc, Unreachable):
-        return KeyFailure("server_unreachable", str(exc))
+        return _unreachable(exc)
     if PERMISSION.search(str(exc)):
         return KeyFailure("no_access", str(exc))
     return KeyFailure("no_role" if role else "command_failed", str(exc))
@@ -712,7 +726,8 @@ def cmd_key(args: argparse.Namespace) -> int:
     command alone. revoke prints nothing. list prints "id<TAB>name<TAB>revoked"
     (revoked is 1 or 0) for each active key with the given name (Twenty does not
     list revoked keys). A failure prints "code<TAB>message" on stdout and exits 4
-    (login_refused, ambiguous_workspace, no_access, server_unreachable, no_role,
+    (login_refused, ambiguous_workspace, no_access, server_unreachable,
+    certificate_untrusted, no_role,
     not_found, bad_input, command_failed); progress goes to stderr.
     With --owner-stdin the owner login for a slug other than main comes from
     stdin (read_owner_login) instead of the environment.

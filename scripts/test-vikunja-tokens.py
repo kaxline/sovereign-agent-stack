@@ -5,7 +5,8 @@ Checks the bucket permission keys it resolves from /api/v1/routes on each
 supported route shape (2.7.0, 2.7.1, 2.8.0), the read/write and read-only
 permission sets, replace-by-title, the refusals, that the tokens go to 0600
 files and the password and tokens' values never reach stdout or stderr, and
-that the helpers import without the environment. One run goes through
+that the helpers import without the environment, and that a certificate that
+doesn't verify is certificate_untrusted for the members' key helper. One run goes through
 stack_python in host mode, called the way todo.sh calls it. No Docker, no
 network beyond 127.0.0.1.
 
@@ -31,6 +32,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "lib" / "vikunja_tokens.py"
+KEYS = ROOT / "scripts" / "lib" / "vikunja_keys.py"
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+from testkit import serve_self_signed, soft_skip  # noqa: E402
 PASSWORD = "pw-SECRET-vikunja"
 JWT = "jwt-SECRET"
 TITLE_RW = "assistant-hermes-rw"
@@ -296,6 +300,41 @@ class VikunjaTokens(unittest.TestCase):
         proc = self.run_script()
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("cannot reach Vikunja at http://127.0.0.1:9", proc.stderr)
+
+    def test_member_keys_name_an_untrusted_certificate(self):
+        # Boundary CR 0062 R2: todo.sh key's helper reports a certificate that
+        # doesn't verify as certificate_untrusted, and trusts it through
+        # SSL_CERT_FILE, which stack_python sets for a host Python with no
+        # bundle of its own (R1).
+        stub = Stub("2.8.0")
+        server = serve(stub)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cert = serve_self_signed(server, Path(tmp.name))
+        if cert is None:
+            soft_skip("no openssl command: certificate check left out", self.fail)
+            return
+        base = f"https://127.0.0.1:{server.server_port}"
+        login = json.dumps({"username": "keith", "password": PASSWORD})
+
+        def keys(**extra: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, "-I", str(KEYS), "list", "--name", "ada", "--owner-stdin"],
+                                  env={"PATH": os.environ["PATH"], "VK_BASE": base, **extra},
+                                  input=login, capture_output=True, text=True, timeout=60)
+
+        proc = keys()
+        self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+        code, message = proc.stdout.rstrip("\n").split("\t")
+        self.assertEqual(code, "certificate_untrusted", message)
+        self.assertIn(base, message)
+        self.assertNotIn(PASSWORD, proc.stdout + proc.stderr)
+        self.assertEqual(stub.logins, [])
+        # Trusted, the sign-in goes through; the stub serves no token list, so
+        # the run stops after it.
+        keys(SSL_CERT_FILE=str(cert))
+        self.assertEqual([b["username"] for b in stub.logins], ["keith"])
 
     def test_todo_sh_runs_it_through_stack_python(self):
         text = (ROOT / "scripts" / "todo.sh").read_text()

@@ -28,12 +28,22 @@ the stack under another app.
   approved; a local login that no longer matches them is refused with `login_changed`. Hermes can't
   start a save: the broker has no TCP route for
   it. See `docs/bitwarden.md`.
+- `certificate_untrusted` (exit 4) is a new shared error name: a server whose
+  `https` certificate didn't verify, with the address and OpenSSL's reason in
+  `message`. `crm.sh key` and `todo.sh key` report it where they answered
+  `server_unreachable` before, and a hook's `error` line passes it through.
 - After `create_login` stores a login, the dashboard socket sends the client
   `vault.login_created`, `{session_id, profile, handle, origin, identifier, regenerated}`, with no
   password. Turns through the client gateway's session authority send no event.
 
 ### Fixed
 
+- With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
+  python.org build for macOS before its **Install Certificates** step) failed
+  every `https` request, so `crm.sh key` on a hosted Twenty answered
+  `server_unreachable`. `stack_python` now sets `SSL_CERT_FILE` to the system
+  bundle for that run when it is unset and `SSL_CERT_DIR` is unset too. See
+  `docs/extending.md`.
 - A fresh install could come up without `terminal.ssh_key` in a profile's
   `config.yaml`. Each `hermes` CLI call in the bootstrap started Hermes'
   detached default-plugin installer, which rewrote every profile's config

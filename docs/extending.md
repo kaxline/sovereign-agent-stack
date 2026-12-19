@@ -23,8 +23,15 @@ The stack needs Docker Compose v2.20 or later, for `include:` and
 and `scripts/setup.sh` fail below v2.20 and warn below v2.38.2.
 
 Each container runs as the calling user, with the repo mounted at its own host
-path. `STACK_PYTHON=host` runs the host's `python3` instead, for development
-and tests. `scripts/test-no-host-python.sh`
+path. `STACK_PYTHON=host` runs the host's `python3` instead, for development,
+tests and clients that run the scripts on the host. When that `python3`'s
+OpenSSL has no CA file and no non-empty CA folder, and neither `SSL_CERT_FILE`
+nor `SSL_CERT_DIR` is set, the run gets `SSL_CERT_FILE` set to the system
+bundle (`/etc/ssl/cert.pem` on macOS; on Linux the first of
+`/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt` and
+`/etc/ssl/cert.pem` that exists). The python.org build for macOS is one such
+`python3` until its **Install Certificates** command has run.
+`scripts/test-no-host-python.sh`
 checks the first-run scripts for host `python3` and `node` calls, and runs the
 container path with them removed from `PATH`.
 
@@ -1208,7 +1215,11 @@ same cleaning and no cut.
 
 Error names. These names are shared by all host scripts: `bad_input`,
 `bad_slug`, `exists`, `not_found`, `login_refused`, `token_expired`,
-`no_access`, `timeout`, `server_unreachable` and `command_failed`. A script
+`no_access`, `timeout`, `server_unreachable`, `certificate_untrusted` and
+`command_failed`. `certificate_untrusted` is a server whose `https` certificate
+didn't verify, so it answered but no request was sent; the message names the
+address and OpenSSL's reason, and the fix is the CA bundle on the computer
+running the script or the server's certificate. A script
 may add names specific to its add-on, each listed in the add-on's doc page.
 The table gives the exit code of every name with a fixed status; any other
 name exits 4.
@@ -1300,7 +1311,8 @@ replaced with `[redacted]` in the step log, `logTail` and relayed lines.
 A hook fails its step when it exits non-zero, or when it prints an `error`
 line, even with exit 0. The `error` line's name passes through, with exit 4,
 when it is a shared name (`bad_slug`, `exists`, `not_found`, `login_refused`,
-`token_expired`, `no_access`, `timeout`, `server_unreachable`) or in the
+`token_expired`, `no_access`, `timeout`, `server_unreachable`,
+`certificate_untrusted`) or in the
 manifest's `instances.errors`. Any other name becomes `command_failed`, and the
 original name is in `message`. A hook that exits non-zero without an `error`
 line is `command_failed`.

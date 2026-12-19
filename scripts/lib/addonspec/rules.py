@@ -93,7 +93,7 @@ QUERY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\Z")
 DATA_PATH_RE = re.compile(r"^\./data(?:/(?!\.{1,2}(?:/|\Z))[^\s/]+)+\Z")
 # Error names every add-on's instance hooks share (spec, "instances.connect").
 SHARED_ERRORS = {"bad_slug", "exists", "not_found", "login_refused", "token_expired", "no_access",
-                 "timeout", "server_unreachable"}
+                 "timeout", "server_unreachable", "certificate_untrusted"}
 # prepare runs on the host on every enable, before any service starts (an
 # add-on's schema in the shared Postgres, a bind-mount directory); init runs
 # once, after the services start.

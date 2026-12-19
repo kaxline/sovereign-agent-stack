@@ -23,9 +23,13 @@ the process without running them.
 from __future__ import annotations
 
 import os
+import shutil
 import signal
+import ssl
+import subprocess
 import sys
 import threading
+from pathlib import Path
 from typing import Callable, NoReturn
 
 
@@ -98,3 +102,22 @@ def soft_skip(what: str, on_fail: Callable[[str], object] | None = None) -> None
         on_fail(msg)
         return
     print(f"skip: {what}")
+
+
+def serve_self_signed(server: object, directory: Path) -> Path | None:
+    """Puts SERVER (a socketserver TCPServer on 127.0.0.1) behind TLS with a
+    self-signed certificate for 127.0.0.1 made with the openssl command, and
+    returns the certificate's path, which a client can trust as SSL_CERT_FILE.
+    None when the host has no openssl. Call it before the first request: a
+    handshake the client refuses fails in accept, and the server goes on."""
+    if not shutil.which("openssl"):
+        return None
+    cert, key = directory / "cert.pem", directory / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert, key)
+    server.socket = ctx.wrap_socket(server.socket, server_side=True)  # type: ignore[attr-defined]
+    return cert

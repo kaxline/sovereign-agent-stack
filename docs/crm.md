@@ -201,7 +201,7 @@ A failure is the `error` line from the shared rules, or without `--json` a
 `[crm] ERROR:` line on stderr, with the exit code the rules give for the name.
 `crm.sh` uses the shared names `bad_input`, `bad_slug`, `exists`, `not_found`,
 `login_refused`, `no_access`, `timeout`, `server_unreachable`,
-`missing_settings` and `command_failed`, plus these:
+`certificate_untrusted`, `missing_settings` and `command_failed`, plus these:
 
 - `ambiguous_workspace`: the instance has no stored `workspace_id`, Twenty
   answered for neither of its keys, and the owner can enter more than one
