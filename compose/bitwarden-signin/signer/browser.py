@@ -22,8 +22,10 @@ but do not stop it), and the handler calls setsid, so it is outside the process
 group.
 
 ``stop`` kills the process group it created, then the crashpad handlers whose
-``--database`` is this profile's crash directory (by PID, found in /proc), and
-deletes the profile.
+``--database`` is this profile's crash directory (by PID, found in /proc),
+waits up to ``STOP_SECONDS`` for those handlers to exit, and deletes the
+profile. A killed handler is a zombie until compose's init reaps it; a zombie's
+cmdline is empty, so it no longer counts.
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ from websockets.sync.client import connect
 CHROME_GLOB = "/opt/hermes/tools/chromium-*/chrome-linux*/chrome"
 PROFILE_PREFIX = "bitwarden-signin-"
 START_SECONDS = 20.0
+STOP_SECONDS = 5.0
 MAX_MESSAGE = 64 * 1024 * 1024
 CRASH_DIR = "crash"
 
@@ -199,6 +202,12 @@ class Chromium:
                 os.kill(pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass
+        # kill returns before the handler has exited, and its cmdline stays readable
+        # until it has. Wait for that, so the session ends with no handler left and
+        # the profile is deleted after the last process that could write to it.
+        end = time.monotonic() + STOP_SECONDS
+        while crashpad_pids(self.profile) and time.monotonic() < end:
+            time.sleep(0.02)
         shutil.rmtree(self.profile, ignore_errors=True)
 
 
