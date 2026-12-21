@@ -58,7 +58,7 @@ PY_BASELINE='
 scripts/test-bitwarden-broker.py 2
 scripts/test-bitwarden-signer.py 2
 '
-PY_MSG="import fail/expect/free_port/fn_source from testkit (drivers: /stack-lib via hermes_image.run_driver)"
+PY_MSG="import fail/expect/free_port/fn_source from testkit (drivers: /stack-lib via the image driver runner)"
 
 py_found="$(git -C "$ROOT" grep -cE -e '^def (fail|expect|free_port)\(' \
   -e 're\.search\(r.*\\\(\\\) \\?\{' -- 'scripts/test-*.py' 'imessage/tests/*.py' \
