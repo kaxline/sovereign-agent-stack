@@ -158,6 +158,7 @@ import agent.vault_backends.base as vbase
 from agent.vault_backends.plugin import PluginLoginBackend
 from agent.vault_store import VaultItemMeta, VaultError, normalize_origin as core_normalize
 from agent import redact
+from testkit import free_port
 from agent.digest_redaction import build_entry
 import tools.browser_session as bsession
 import tools.browser_vault_tool as bvt
@@ -175,9 +176,6 @@ def tool(fn, *a, **k):
     raw = fn(*a, **k)
     results.append(raw)
     return json.loads(raw)
-
-def free_port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close(); return port
 
 # --- a local login site ------------------------------------------------------
 SITE_PORT = free_port()

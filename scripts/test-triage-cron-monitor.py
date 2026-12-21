@@ -49,12 +49,10 @@ import http.server, importlib.util, io, json, os, sys, tempfile, threading
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from testkit import fail
+
 home = tempfile.mkdtemp()
 os.environ["HERMES_HOME"] = home
-
-def fail(msg):
-    print("FAIL " + msg)
-    sys.exit(1)
 
 class Handler(http.server.BaseHTTPRequestHandler):
     body = b"newest_id=7"

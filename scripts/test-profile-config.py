@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import hermes_image  # noqa: E402
-from testkit import expect  # noqa: E402
+from testkit import expect, fn_source  # noqa: E402
 
 BOOTSTRAP = ROOT / "compose" / "hermes" / "bootstrap-api-profile.sh"
 MOUNT = "- ./compose/hermes/profile_config.py:/bootstrap/profile_config.py:ro"
@@ -37,8 +37,7 @@ def host_checks() -> None:
            "hermes-browser-bootstrap extends hermes-api-bootstrap, so it gets the same mount")
 
     text = BOOTSTRAP.read_text()
-    m = re.search(r"^bootstrap_inputs_hash\(\) \{\n(.*?)^\}", text, re.S | re.M)
-    expect(m is not None and 'cat "$PROFILE_CONFIG_PY"' in m.group(1),
+    expect('cat "$PROFILE_CONFIG_PY"' in fn_source(BOOTSTRAP, "bootstrap_inputs_hash"),
            "bootstrap_inputs_hash covers profile_config.py, so editing it re-runs the bootstrap")
     for pattern, what in (
         (r"import hermes_yaml|import yaml\b", "a YAML import"),
@@ -64,11 +63,7 @@ from pathlib import Path
 sys.path.insert(0, "/bootstrap")
 import profile_config as pc
 import hermes_yaml
-
-def expect(cond, msg):
-    if not cond:
-        print(f"FAIL {msg}")
-        raise SystemExit(1)
+from testkit import expect
 
 tmp = Path(tempfile.mkdtemp())
 cfg = tmp / "profiles" / "browser" / "config.yaml"

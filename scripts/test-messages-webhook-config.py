@@ -18,15 +18,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import hermes_image  # noqa: E402
-from testkit import expect  # noqa: E402
+from testkit import expect, fn_source  # noqa: E402
 
 BOOTSTRAP = ROOT / "compose" / "hermes" / "bootstrap-api-profile.sh"
 
 
 def script() -> str:
-    m = re.search(r"^configure_messages_webhook\(\) \{\n(.*?)^\}", BOOTSTRAP.read_text(), re.S | re.M)
-    expect(m is not None, "bootstrap-api-profile.sh defines configure_messages_webhook")
-    body = re.search(r"<<'PY'\n(.*?)\nPY\n", m.group(1), re.S)
+    body = re.search(r"<<'PY'\n(.*?)\nPY\n", fn_source(BOOTSTRAP, "configure_messages_webhook"), re.S)
     expect(body is not None, "configure_messages_webhook runs a python3 heredoc")
     return body.group(1)
 
@@ -40,6 +38,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from testkit import expect
+
 sys.path.insert(0, "/opt/hermes")
 try:
     import yaml
@@ -50,11 +50,6 @@ SECRET = "webhook-test-secret-0123456789"
 CONFIGURE = sys.stdin.read()
 work = Path(tempfile.mkdtemp(prefix="messages-webhook-"))
 cfg_path = work / "config.yaml"
-
-
-def expect(ok, msg):
-    if not ok:
-        raise SystemExit(f"FAIL {msg}")
 
 
 def configure(on, port=8646):

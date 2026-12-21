@@ -62,19 +62,9 @@ imessage/tests/test-messages-mcp.py 2
 imessage/tests/test-messages-watch.py 2
 imessage/tests/test-synthetic-messages.py 2
 scripts/test-bitwarden-broker.py 2
-scripts/test-bitwarden-fill.py 1
 scripts/test-bitwarden-signer.py 2
-scripts/test-caldav-foreign-entries.py 2
-scripts/test-cron-fence-module.py 3
 scripts/test-email-e2e.py 2
-scripts/test-instance-reconcile.py 3
 scripts/test-llm-proxy.py 1
-scripts/test-mcp-connect-timeout.py 3
-scripts/test-messages-webhook-config.py 2
-scripts/test-profile-config.py 2
-scripts/test-triage-cron-monitor.py 1
-scripts/test-vault-export-login.py 1
-scripts/test-web-browser-gateway.py 1
 '
 PY_MSG="import fail/expect/free_port/fn_source from testkit (drivers: /stack-lib via hermes_image.run_driver)"
 

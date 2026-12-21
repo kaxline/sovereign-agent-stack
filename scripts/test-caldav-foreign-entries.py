@@ -29,7 +29,6 @@ import hermes_image  # noqa: E402
 
 IMAGE_DRIVER = r'''
 import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -37,17 +36,9 @@ from pathlib import Path
 
 sys.path.insert(0, "/opt/hermes")
 import hermes_yaml as yaml
+from testkit import expect, fn_source
 
-src = Path("/bootstrap/bootstrap-api-profile.sh").read_text()
-
-def func(name):
-    """One shell function, by its start line up to the next top-level line that closes it."""
-    m = re.search(rf"^{name}\(\) {{\n.*?^}}\n(?=\n|#|[a-z_]+\(\) {{)", src, re.S | re.M)
-    if not m:
-        raise SystemExit(f"FAIL function {name} not found")
-    return m.group(0)
-
-helpers = "".join(func(n) for n in (
+helpers = "".join(fn_source("/bootstrap/bootstrap-api-profile.sh", n) for n in (
     "replace_file", "upsert_env", "remove_env_key", "config_path_for", "profile_env_file",
     "addon_instances_plan", "addon_instance_key_env", "addon_instances_warn_none",
     "install_instance_key", "profile_config", "write_headers_mcp_entry", "set_mcp_trust",
@@ -112,10 +103,6 @@ def run(profile, enabled):
     servers = (yaml.safe_load(cfg.read_text()) or {}).get("mcp_servers") or {}
     env = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line)
     return servers, env
-
-def expect(cond, msg):
-    if not cond:
-        raise SystemExit(f"FAIL {msg}")
 
 seed("")
 servers, env = run("", 1)

@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import hermes_image  # noqa: E402
-from testkit import expect  # noqa: E402
+from testkit import expect, fn_source  # noqa: E402
 
 BOOTSTRAP = ROOT / "compose" / "hermes" / "bootstrap-api-profile.sh"
 
@@ -37,8 +37,7 @@ def host_checks() -> None:
     expect(not re.search(r'hermes_config_set [^\n]*\.connect_timeout"', text),
            "register_mcp_server doesn't set connect_timeout")
     for name in ("write_bearer_mcp_entry", "write_headers_mcp_entry"):
-        m = re.search(rf"^{name}\(\) {{\n(.*?)^}}", text, re.S | re.M)
-        expect(m is not None and "profile_config mcp-entry" in m.group(1),
+        expect("profile_config mcp-entry" in fn_source(BOOTSTRAP, name),
                f"{name} writes through profile_config.py mcp-entry")
     pc = (ROOT / "compose" / "hermes" / "profile_config.py").read_text()
     m = re.search(r"^def mcp_entry\(.*?(?=^def )", pc, re.S | re.M)
@@ -56,17 +55,7 @@ from pathlib import Path
 sys.path.insert(0, "/opt/hermes")
 import hermes_yaml as yaml
 
-src = Path("/bootstrap/bootstrap-api-profile.sh").read_text()
-
-def func(name):
-    m = re.search(rf"^{name}\(\) {{\n.*?^}}\n(?=\n|#|[a-z_]+\(\) {{)", src, re.S | re.M)
-    if not m:
-        raise SystemExit(f"FAIL function {name} not found")
-    return m.group(0)
-
-def expect(cond, msg):
-    if not cond:
-        raise SystemExit(f"FAIL {msg}")
+from testkit import expect, fn_source
 
 home = Path(tempfile.mkdtemp())
 cfg = home / "config.yaml"
@@ -80,7 +69,8 @@ script = (
     f"HERMES_HOME={home}\nPROFILE_CONFIG_PY=/bootstrap/profile_config.py\n"
     'CONFIG_QUEUE="$(mktemp)"\nCONFIG_UNSET_QUEUE="$(mktemp)"\n'
     "log() { :; }\n"
-    + "".join(func(n) for n in ("config_path_for", "hermes_config_set", "hermes_config_unset",
+    + "".join(fn_source("/bootstrap/bootstrap-api-profile.sh", n)
+                for n in ("config_path_for", "hermes_config_set", "hermes_config_unset",
                                 "config_flush", "profile_config", "set_yaml_list", "register_mcp_server"))
     + "python3() { config_flush || exit 1; command python3 \"$@\"; }\n"
     + 'register_mcp_server "" searxng SearXNG http://mcp-searxng:3000/mcp 60 searxng_web_search\n'
