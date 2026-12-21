@@ -47,7 +47,7 @@ import mail_imap_conn  # noqa: E402
 import mail_index as mi  # noqa: E402
 import synthetic_mail as sm  # noqa: E402
 
-from testkit import expect, fail  # noqa: E402
+from testkit import expect, fail, soft_skip  # noqa: E402
 from greenmail_imap import (  # noqa: E402
     KEYSTORE_PASSWORD, PASSWORD, PASSWORD_ENV, USERS, admin, appended_at,
     docker_ok, greenmail, rows, seed, server_state, write_config,
@@ -735,7 +735,7 @@ def test_login_methods(certs: Path | None) -> None:
            f"non-ASCII password over LOGIN: {got!r}")
 
     if not certs:
-        print("note: openssl not found; STARTTLS checks skipped")
+        soft_skip("openssl not found; STARTTLS checks")
         return
     server = FakeImap("IMAP4rev1 STARTTLS LOGINDISABLED", tls_caps="IMAP4rev1 AUTH=PLAIN", certs=certs)
     expect(fake_login(server, security="starttls", certs=certs) == ["INBOX"], f"STARTTLS login: {server.log}")
@@ -1064,17 +1064,19 @@ def main() -> int:
         certs = make_certs(Path(d) / "certs")
         test_login_methods(certs)
         if not docker_ok():
-            print("OK mail IMAP (unit checks only: Docker isn't running, GreenMail checks skipped)")
-            return 0
-        with greenmail(certs) as (port, tls_port):
-            test_end_to_end(Path(d), port)
-            test_drafts(Path(d), port)
-            if certs:
-                test_tls(Path(d), tls_port, certs)
-            if mac_build_ok():
-                test_keychain_handoff(Path(d), port)
-            else:
-                print("note: not macOS with swiftc; Keychain handoff checks skipped")
+            soft_skip("Docker isn't running; GreenMail checks")
+        else:
+            with greenmail(certs) as (port, tls_port):
+                test_end_to_end(Path(d), port)
+                test_drafts(Path(d), port)
+                if certs:
+                    test_tls(Path(d), tls_port, certs)
+                else:
+                    soft_skip("openssl not found; GreenMail TLS checks")
+                if mac_build_ok():
+                    test_keychain_handoff(Path(d), port)
+                else:
+                    soft_skip("not macOS with swiftc; Keychain handoff checks")
     print("OK mail IMAP source")
     return 0
 

@@ -26,7 +26,7 @@ import jxa  # noqa: E402
 import mail_drafts as md  # noqa: E402
 import synthetic_mail as sm  # noqa: E402
 
-from testkit import expect, fail  # noqa: E402
+from testkit import expect, fail, soft_skip  # noqa: E402
 
 drafts = md.drafts
 PERSONAL = sm.ACCOUNTS["personal"].id
@@ -206,7 +206,7 @@ def test_unreadable(env: Env) -> None:
     """A queue file the helper can't open (another owner, say) is rejected and
     removed; it doesn't block the draft behind it."""
     if os.geteuid() == 0:
-        print("note: running as root; the unreadable-file check is skipped")
+        print("skip: unreadable-file check (running as root)  # strict-ok: root can read any file")
         return
     root, out, runner = env.setup()
     queue, _ = drafts.dirs(root)
@@ -280,7 +280,7 @@ def main() -> int:
         env = Env(Path(tmp))
         test_queue(env)
         if shutil.which("node") is None:
-            print("SKIP mail drafts helper (node not found)")
+            soft_skip("mail drafts helper checks (node not found)")
         else:
             test_new_drafts(env)
             test_replies(env)
