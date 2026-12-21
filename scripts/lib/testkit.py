@@ -11,8 +11,14 @@ stderr.
 Failures go to ``sys.__stderr__``, so they reach the terminal while a test
 has redirected ``sys.stderr`` to capture output, and stdout is flushed first,
 so a log that combines both streams keeps them in order.
-Image drivers run inside the Hermes image without scripts/lib, so they keep
-their own copies.
+Image drivers import it too: ``hermes_image.run_driver`` mounts this file at
+``/stack-lib/testkit.py`` and puts ``/stack-lib`` on PYTHONPATH, so
+``from testkit import expect`` works in the Hermes image and in any image
+run_driver is given. That is why this module stays stdlib-only and runs on
+the oldest Python those images ship. Never paste ``fail``, ``expect``,
+``free_port`` or a shell-function extractor into a test: scripts/test-testkit-use.sh
+fails on a new copy. ``fn_source`` cuts a shell function out of a script and
+``free_port`` returns a port with nothing listening.
 
 Importing this module turns SIGTERM into ``SystemExit(143)``, so a test that
 run-tests.py stops (a timeout or --fail-fast) still runs its ``finally`` blocks
@@ -23,8 +29,10 @@ the process without running them.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -60,6 +68,25 @@ def fail(msg: object) -> NoReturn:
 def expect(cond: object, msg: object) -> None:
     if not cond:
         fail(msg)
+
+
+def free_port() -> int:
+    """A port on 127.0.0.1 with nothing listening (free when it was asked for)."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def fn_source(path: str | Path, name: str) -> str:
+    """The text of shell function NAME in the script at PATH, from ``NAME() {``
+    to its closing ``}`` at column 0 (the one followed by a blank line, a
+    comment, another function or the end of the file, so a ``}`` inside a
+    heredoc in the body doesn't end it). Fails the test when it isn't there."""
+    src = Path(path).read_text()
+    m = re.search(rf"^{re.escape(name)}\(\) \{{\n.*?^\}}\n(?=\n|#|[a-z_]+\(\) \{{|\Z)", src, re.S | re.M)
+    if not m:
+        fail(f"function {name} not found in {path}")
+    return m.group(0)
 
 
 class Checks:

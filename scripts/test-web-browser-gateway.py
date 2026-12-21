@@ -138,11 +138,13 @@ import json
 import sys
 
 sys.path.insert(0, "/app")
+sys.path.insert(0, "/stack-lib")
 
 import websockets
 
 from gateway import rules
 from gateway.server import Gateway
+from testkit import fail
 
 TOKENS = {"stack": "a" * 64, "credentials": "c" * 64}
 seen = []
@@ -153,11 +155,6 @@ async def upstream(ws):
         msg = json.loads(raw)
         seen.append(msg.get("method"))
         await ws.send(json.dumps({"id": msg.get("id"), "result": {"saw": msg.get("method")}}))
-
-
-def fail(msg):
-    print(f"FAIL {msg}", file=sys.stderr)
-    raise SystemExit(1)
 
 
 async def call(ws, method, params=None, ident=1):
@@ -290,6 +287,7 @@ def image_checks(checks: Checks, argv: list[str]) -> None:
         if name is None:
             return
     out = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none",
+                          "-v", f"{ROOT / 'scripts' / 'lib' / 'testkit.py'}:/stack-lib/testkit.py:ro",
                           "--entrypoint", "/usr/bin/python3", name, "-c", IMAGE_DRIVER],
                          capture_output=True, text=True)
     if out.returncode != 0 or "image ok" not in out.stdout:

@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -17,6 +18,9 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 PROXY_PATH = ROOT / "compose" / "llm-proxy" / "proxy.py"
+
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+from testkit import free_port  # noqa: E402
 
 
 def load_proxy():
@@ -508,15 +512,6 @@ def test_await_push(proxy) -> None:
     finally:
         upstream.shutdown()
         inference.shutdown()
-
-
-def free_port() -> int:
-    """A port with nothing listening, for a primary that is down."""
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
 
 
 def recording_upstream(status: int = 200, headers: dict | None = None):

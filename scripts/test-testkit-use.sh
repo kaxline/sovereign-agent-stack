@@ -1,6 +1,8 @@
 #!/bin/sh
 # Shell tests use scripts/lib/testkit.sh's ok, bad and mode_of instead of
-# defining their own. A test that needs its own copy goes in the baseline
+# defining their own. Python tests and image drivers likewise import fail,
+# expect, free_port and fn_source from scripts/lib/testkit.py (see the second
+# check below). A test that needs its own copy goes in the baseline
 # below with the reason; the baseline only shrinks, and an entry whose file no
 # longer defines the function fails until it is removed.
 #
@@ -46,4 +48,40 @@ ${entry%|*} ${entry#*|}
   esac
 done
 
-finish "OK tests use testkit's ok/bad/mode_of"
+# Python tests: a def of fail, expect or free_port, or a re.search that cuts a
+# shell function out of a script, is a pasted copy of testkit.py. PY_BASELINE
+# lists FILE COUNT for the files that still have copies; a count may only go
+# down, and an entry that is higher than the file's count fails until lowered.
+#   scripts/test-bitwarden-broker.py, test-bitwarden-signer.py: another branch
+#   (test/bitwarden-collect-parity) is splitting them; convert after it lands.
+PY_BASELINE='
+scripts/test-bitwarden-broker.py 2
+scripts/test-bitwarden-signer.py 2
+'
+PY_MSG="import fail/expect/free_port/fn_source from testkit (drivers: /stack-lib via the image driver runner)"
+
+py_found="$(git -C "$ROOT" grep -cE -e '^def (fail|expect|free_port)\(' \
+  -e 're\.search\(r.*\\\(\\\) \\?\{' -- 'scripts/test-*.py' 'imessage/tests/*.py' \
+  | sed -E 's/:([0-9]+)$/ \1/' | sort)" || py_found=""
+
+printf '%s\n' "$py_found" | while read -r file count; do
+  [ -n "$file" ] || continue
+  allowed="$(printf '%s\n' "$PY_BASELINE" | awk -v f="$file" '$1 == f { print $2 }')"
+  if [ "$count" -gt "${allowed:-0}" ]; then
+    echo "${file} has ${count} pasted testkit helper(s), baseline ${allowed:-0}: ${PY_MSG}"
+  fi
+done > "${TMPDIR:-/tmp}/testkit-use.$$"
+while read -r line; do bad "$line"; done < "${TMPDIR:-/tmp}/testkit-use.$$"
+rm -f "${TMPDIR:-/tmp}/testkit-use.$$"
+
+printf '%s\n' "$PY_BASELINE" | while read -r file count; do
+  [ -n "$file" ] || continue
+  actual="$(printf '%s\n' "$py_found" | awk -v f="$file" '$1 == f { print $2 }')"
+  if [ "${actual:-0}" -lt "$count" ]; then
+    echo "baseline entry ${file} ${count} is now ${actual:-0}; lower it in $0"
+  fi
+done > "${TMPDIR:-/tmp}/testkit-use.$$"
+while read -r line; do bad "$line"; done < "${TMPDIR:-/tmp}/testkit-use.$$"
+rm -f "${TMPDIR:-/tmp}/testkit-use.$$"
+
+finish "OK tests use testkit's helpers"

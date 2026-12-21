@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import hermes_image  # noqa: E402
-from testkit import expect  # noqa: E402
+from testkit import expect, fn_source  # noqa: E402
 
 BOOTSTRAP = ROOT / "compose" / "hermes" / "bootstrap-api-profile.sh"
 MOUNT = "- ./compose/hermes/instance_reconcile.py:/bootstrap/instance_reconcile.py:ro"
@@ -33,11 +33,10 @@ def host_checks() -> None:
     expect(m is not None and MOUNT in m.group(1),
            "hermes-api-bootstrap mounts instance_reconcile.py at /bootstrap")
     text = BOOTSTRAP.read_text()
-    m = re.search(r"^reconcile_addon_instance_servers\(\) \{\n(.*?)^\}", text, re.S | re.M)
-    expect(m is not None and 'python3 "$INSTANCE_RECONCILE_PY" "$(config_path_for "$_rais_profile")" "$@"'
-           in m.group(1), "reconcile_addon_instance_servers runs instance_reconcile.py")
-    m = re.search(r"^bootstrap_inputs_hash\(\) \{\n(.*?)^\}", text, re.S | re.M)
-    expect(m is not None and '"$INSTANCE_RECONCILE_PY"' in m.group(1),
+    expect('python3 "$INSTANCE_RECONCILE_PY" "$(config_path_for "$_rais_profile")" "$@"'
+           in fn_source(BOOTSTRAP, "reconcile_addon_instance_servers"),
+           "reconcile_addon_instance_servers runs instance_reconcile.py")
+    expect('"$INSTANCE_RECONCILE_PY"' in fn_source(BOOTSTRAP, "bootstrap_inputs_hash"),
            "bootstrap_inputs_hash covers instance_reconcile.py")
     print("ok host checks")
 
@@ -51,11 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/bootstrap")
 import hermes_yaml
-
-def expect(cond, msg):
-    if not cond:
-        print(f"FAIL {msg}")
-        raise SystemExit(1)
+from testkit import expect
 
 tmp = Path(tempfile.mkdtemp())
 cfg = tmp / "config.yaml"

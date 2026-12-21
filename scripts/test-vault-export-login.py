@@ -18,14 +18,13 @@ IMAGE_DRIVER = r'''
 import json, os, subprocess, tempfile
 from pathlib import Path
 
+from testkit import Checks
+
 PY = "/opt/hermes/.venv/bin/python"
 SCRIPT = Path("/bootstrap/vault_export_login.py").read_text()
 PW = "pw-1234567890"
-fails = []
-
-def expect(cond, msg):
-    if not cond:
-        fails.append(msg)
+checks = Checks()
+expect = checks.expect
 
 def export(home, handle):
     env = {**os.environ, "HERMES_HOME": str(home)}
@@ -72,10 +71,7 @@ expect(PW not in r.stderr, "missing key printed the password")
 r = export(home, "")
 expect(r.returncode == 1 and r.stdout == "", f"empty handle: exit {r.returncode}")
 
-if fails:
-    print("\n".join(fails))
-else:
-    print("image ok")
+checks.finish("image ok")
 '''
 
 

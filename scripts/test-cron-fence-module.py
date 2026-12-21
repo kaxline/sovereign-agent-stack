@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import hermes_image  # noqa: E402
-from testkit import expect  # noqa: E402
+from testkit import expect, fn_source  # noqa: E402
 
 BOOTSTRAP = ROOT / "compose" / "hermes" / "bootstrap-api-profile.sh"
 MOUNT = "- ./compose/hermes/cron_fence.py:/bootstrap/cron_fence.py:ro"
@@ -32,11 +32,10 @@ def host_checks() -> None:
     m = re.search(r"^  hermes-api-bootstrap:\n(.*?)(?=^  \S)", compose, re.S | re.M)
     expect(m is not None and MOUNT in m.group(1), "hermes-api-bootstrap mounts cron_fence.py at /bootstrap")
     text = BOOTSTRAP.read_text()
-    m = re.search(r"^fence_mail_from_cron\(\) \{\n(.*?)^\}", text, re.S | re.M)
-    expect(m is not None and 'python3 "$CRON_FENCE_PY" "$_fmc_cfg"' in m.group(1),
+    expect('python3 "$CRON_FENCE_PY" "$_fmc_cfg"' in fn_source(BOOTSTRAP, "fence_mail_from_cron"),
            "fence_mail_from_cron runs cron_fence.py")
-    m = re.search(r"^bootstrap_inputs_hash\(\) \{\n(.*?)^\}", text, re.S | re.M)
-    expect(m is not None and '"$CRON_FENCE_PY"' in m.group(1), "bootstrap_inputs_hash covers cron_fence.py")
+    expect('"$CRON_FENCE_PY"' in fn_source(BOOTSTRAP, "bootstrap_inputs_hash"),
+           "bootstrap_inputs_hash covers cron_fence.py")
     print("ok host checks")
 
 
@@ -49,11 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/bootstrap")
 import hermes_yaml
-
-def expect(cond, msg):
-    if not cond:
-        print(f"FAIL {msg}")
-        raise SystemExit(1)
+from testkit import expect
 
 tmp = Path(tempfile.mkdtemp())
 home = tmp / "profiles" / "agent"

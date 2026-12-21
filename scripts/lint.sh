@@ -22,7 +22,7 @@ cd "$ROOT"
 
 # Tracked shell files (or path prefixes ending in /) left out of the direct
 # lint, each with its reason. Add a file here with a reason instead of leaving
-# it out of the lint unnoticed; scripts/test-lint-coverage.sh checks the rest.
+# it out of the lint unnoticed; scripts/test-lint-coverage.py checks the rest.
 SHELLCHECK_BASELINE=(
   # scripts/lib/*.sh are sourced helpers without a shebang. shellcheck -x
   # follows them from the scripts that source them, so they are checked with
@@ -34,9 +34,8 @@ SHELLCHECK_BASELINE=(
 # Prints "<sh|bash><TAB><path>" for every tracked *.sh not in the baseline.
 # "sh" means the shebang names a POSIX sh (including /command/with-contenv sh,
 # which shellcheck cannot resolve); everything else is checked as the file's
-# own shebang or `# shellcheck shell=` directive says. Extensionless s6 run and
-# finish scripts under compose/hermes/s6/ are not tracked as *.sh and are not
-# linted.
+# own shebang or `# shellcheck shell=` directive says. The extensionless s6 run
+# and finish scripts under compose/hermes/s6/ are listed with the *.sh files.
 shellcheck_files() {
   local f first kind skip b
   local sh_shebang='^#!.*[[:space:]/]sh$'
@@ -50,7 +49,12 @@ shellcheck_files() {
     kind=bash
     if [[ "$first" =~ $sh_shebang ]]; then kind="sh"; fi
     printf '%s\t%s\n' "$kind" "$f"
-  done < <(git ls-files '*.sh')
+  done < <(git ls-files '*.sh' 'compose/hermes/s6/*/run' 'compose/hermes/s6/*/finish')
+}
+
+# Every tracked Dockerfile, in compose/ or elsewhere.
+hadolint_files() {
+  git ls-files | grep -E '(^|/)Dockerfile$' || true
 }
 
 run_shellcheck() {
@@ -108,15 +112,19 @@ run_hadolint() {
   local files=() f
   while IFS= read -r f; do
     files+=("$f")
-  done < <(git ls-files 'compose/*/Dockerfile')
+  done < <(hadolint_files)
   docker run --rm -q -v "${ROOT}:/mnt" -w /mnt "$HADOLINT_IMAGE" hadolint \
     --failure-threshold warning \
     --ignore DL3008 --ignore DL3018 --ignore DL3009 \
     "${files[@]}"
 }
 
-# For scripts/test-lint-coverage.py: what the shellcheck step lints directly,
-# and what the baseline leaves out.
+# For scripts/test-lint-coverage.py: what the shellcheck and hadolint steps
+# lint directly, and what the shellcheck baseline leaves out.
+if [[ "${1:-}" == "--list-hadolint" ]]; then
+  hadolint_files
+  exit 0
+fi
 if [[ "${1:-}" == "--list-shellcheck" ]]; then
   shellcheck_files
   exit 0

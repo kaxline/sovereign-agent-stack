@@ -35,21 +35,15 @@ import messages_query as mq  # noqa: E402
 import messages_watch as mw  # noqa: E402
 import synthetic_messages as sm  # noqa: E402
 
+# testkit.py is in scripts/lib; append so the imessage modules above win any name clash.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
+from testkit import expect, fail  # noqa: E402
+
 # Per run, so runs from other checkouts never build over or remove this one.
 IMAGE = f"assistant-messages-mcp:test-{os.getpid()}"
 SECRET = "container-secret-0123456789abcdef"
 TOOLS = {"messages_status", "messages_chats", "messages_search", "messages_conversation", "messages_get",
          "messages_triage_batch"}
-
-
-def fail(msg: str) -> None:
-    print(f"FAIL {msg}", file=sys.stderr)
-    raise SystemExit(1)
-
-
-def expect(cond: bool, msg: str) -> None:
-    if not cond:
-        fail(msg)
 
 
 class Hook(BaseHTTPRequestHandler):
