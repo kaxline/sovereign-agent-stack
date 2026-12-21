@@ -28,10 +28,19 @@ jobs:
             "core,bitwarden" \
             "core,budget" \
             "core,budget,budget-local" \
+            "core,detector,detector-agent" \
             "core,rag,calendar,automation,coding,ollama,searxng-prod,search-gate,db,todo,crm"
           do
             echo "=== COMPOSE_PROFILES=$profiles ==="
             COMPOSE_PROFILES="$profiles" docker compose config -q
+          done
+          # Each profile with core alone, from the profiles the compose file
+          # defines, so a new profile is rendered without editing this list.
+          # detector-agent's service depends on detector's, so it does not
+          # render beside core alone; it has its own row above.
+          for p in $(docker compose --profile '*' config --profiles | grep -vxE 'core|detector-agent'); do
+            echo "=== COMPOSE_PROFILES=core,$p ==="
+            COMPOSE_PROFILES="core,$p" docker compose config -q
           done
           echo "=== HERMES_TERMINAL_BACKEND=local ==="
           HERMES_TERMINAL_BACKEND=local COMPOSE_PROFILES=core docker compose config -q
