@@ -207,6 +207,7 @@ check passes. It fails with one of these:
 | `login_refused` | Vikunja answered 401 to a token |
 | `no_mcp` | The URL answered 404 or 405 at `/api/v2/mcp` (Vikunja older than 2.7.0), or the tool list couldn't be read |
 | `server_unreachable` | No answer, or an unexpected HTTP status |
+| `certificate_untrusted` | The server's `https` certificate didn't verify; the message names the address and curl's reason |
 | `timeout` | No answer within 20 seconds |
 | `ro_can_write` | `token_ro` lists write tools; it needs read-only permissions |
 | `rw_cant_write` | `token_rw` lists none of the write tools; it needs write permissions |
@@ -290,7 +291,7 @@ A failure is the `error` line from the shared rules, or without `--json` a
 `[todo] ERROR:` line on stderr, with the exit code the rules give for the name.
 `todo.sh` uses the shared names `bad_input`, `bad_slug`, `not_found`,
 `login_refused`, `timeout`, `server_unreachable`, `certificate_untrusted`
-(`key` only), `missing_settings` and `command_failed`, plus these add-on names:
+(`key` and `connect`), `missing_settings` and `command_failed`, plus these add-on names:
 
 - `local_off`: the instance is the bundled server and `VIKUNJA_LOCAL_ENABLED`
   is 0, Docker isn't running, or `vikunja-proxy` isn't up.

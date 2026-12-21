@@ -16,9 +16,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "${ROOT}/scripts/lib/testkit.sh"
 todo="${ROOT}/scripts/todo.sh"
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
-SERVER_PID=""
+SERVER_PID="" TLS_PID=""
 cleanup() {
   [ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null || true
+  [ -z "$TLS_PID" ] || kill "$TLS_PID" 2>/dev/null || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -235,6 +236,35 @@ hook no_mcp "$(c "$BASE" write '"token_rw":"tk-405-SECRET"')" connect --slug tea
 hook server_unreachable "$(c "$BASE" write '"token_rw":"tk-403-SECRET"')" connect --slug team --json
 grep -q 'HTTP 403' "$out" || fail "an unexpected status is named ($(cat "$out"))"
 hook server_unreachable "$(c http://127.0.0.1:9 write "$RW")" connect --slug team --json
+# A server whose self-signed certificate the probe doesn't trust answers, so
+# it is certificate_untrusted (AS-0526), with the address and curl's reason.
+cat > "$tmp/tls.py" <<'PY'
+import socketserver, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from testkit import serve_self_signed
+srv = socketserver.TCPServer(("127.0.0.1", 0), socketserver.BaseRequestHandler)
+if serve_self_signed(srv, Path(sys.argv[2])) is None:
+    sys.exit(3)
+Path(sys.argv[2], "port").write_text(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+mkdir -p "$tmp/tls"
+"$REAL_PYTHON" -I "$tmp/tls.py" "$ROOT/scripts/lib" "$tmp/tls" > /dev/null 2>&1 &
+TLS_PID=$!
+for _ in $(seq 1 50); do [ -s "$tmp/tls/port" ] || ! kill -0 "$TLS_PID" 2>/dev/null || sleep 0.1; done
+if [ -s "$tmp/tls/port" ]; then
+  TLS_BASE="https://127.0.0.1:$(cat "$tmp/tls/port")"
+  hook certificate_untrusted "$(c "$TLS_BASE" write "$RW")" connect --slug team --json
+  grep -q "can't verify the certificate of Vikunja at ${TLS_BASE}" "$out" || fail "certificate_untrusted names the address ($(cat "$out"))"
+  ! grep -q 'curl exit' "$out" || fail "certificate_untrusted carries curl's reason, not only the exit ($(cat "$out"))"
+  kill "$TLS_PID" 2>/dev/null || true
+else
+  soft_skip "no openssl command: the certificate_untrusted connect check is left out"
+fi
+CURL_FORCE_EXIT=60 hook certificate_untrusted "$(c "$BASE" write "$RW")" connect --slug team --json
+grep -q 'curl exit 60' "$out" || fail "without curl's text, certificate_untrusted names the exit ($(cat "$out"))"
+CURL_FORCE_EXIT=35 hook server_unreachable "$(c "$BASE" write "$RW")" connect --slug team --json
 CURL_FORCE_EXIT=28 hook timeout "$(c "$BASE" write "$RW")" connect --slug team --json
 hook ro_can_write "$(c "$BASE" read '"token_ro":"tk-rowrite-SECRET"')" connect --slug team --json
 grep -q 'tasks_create' "$out" || fail "ro_can_write names the write tools ($(cat "$out"))"

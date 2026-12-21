@@ -22,6 +22,8 @@ source "${ROOT}/scripts/lib/python.sh"
 source "${ROOT}/scripts/lib/addon-human.sh"
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
+# shellcheck source=lib/mcp-probe.sh
+source "${ROOT}/scripts/lib/mcp-probe.sh"
 # shellcheck disable=SC2034  # read by lib/json-lines.sh
 JL_PREFIX=budget
 JL_JSON=0
@@ -170,9 +172,9 @@ http() {
   (umask 077 && printf 'Content-Type: application/json\n' > "$hdr")
   [[ -n "$token" ]] && printf 'X-ACTUAL-TOKEN: %s\n' "$token" >> "$hdr"
   if [[ "$1" == POST ]]; then
-    curl -s -m "$http_max" -H @"$hdr" -X POST --data-binary @- "${base}${2}" || rc=$?
+    curl -sS -m "$http_max" -H @"$hdr" -X POST --data-binary @- "${base}${2}" 2> "${WORK}/curl.err" || rc=$?
   else
-    curl -s -m "$http_max" -H @"$hdr" "${base}${2}" < /dev/null || rc=$?
+    curl -sS -m "$http_max" -H @"$hdr" "${base}${2}" < /dev/null 2> "${WORK}/curl.err" || rc=$?
   fi
   rm -f "$hdr"
   return "$rc"
@@ -261,11 +263,13 @@ server_base() {
 }
 
 # api_call METHOD PATH: the answer in api_resp, or the matching error line
-# when curl fails. A POST sends api_body on curl's stdin. Non-JSON answers are server_unreachable.
+# when curl fails (certificate_untrusted for a certificate that didn't verify,
+# see curl_cert_reason). A POST sends api_body on curl's stdin. Non-JSON
+# answers are server_unreachable.
 api_resp=""
 api_body=""
 api_call() {
-  local rc=0
+  local rc=0 why
   http_max=45
   if [[ "$1" == POST ]]; then
     api_resp="$(printf '%s' "$api_body" | http POST "$2")" || rc=$?
@@ -277,8 +281,13 @@ api_call() {
   case "$rc" in
     0) ;;
     28) jl_fail timeout "" "$(safe_url "$base") didn't answer within 45 s" ;;
-    *) jl_fail server_unreachable "" "no answer from $(safe_url "$base")" ;;
   esac
+  if [[ "$rc" != 0 ]]; then
+    if why="$(curl_cert_reason "$rc" "${WORK}/curl.err")"; then
+      jl_fail certificate_untrusted "" "can't verify the certificate of the Actual server at $(safe_url "$base"): ${why}"
+    fi
+    jl_fail server_unreachable "" "no answer from $(safe_url "$base")"
+  fi
   case "$api_resp" in
     "{"*) ;;
     *) jl_fail server_unreachable "" "$(safe_url "$base") didn't answer like an Actual server" ;;

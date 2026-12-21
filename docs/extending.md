@@ -1218,7 +1218,8 @@ Error names. These names are shared by all host scripts: `bad_input`,
 `no_access`, `timeout`, `server_unreachable`, `certificate_untrusted` and
 `command_failed`. `certificate_untrusted` is a server whose `https` certificate
 didn't verify, so it answered but no request was sent; the message names the
-address and OpenSSL's reason, and the fix is the CA bundle on the computer
+address and the TLS library's reason (OpenSSL's from Python, curl's from a
+shell script), and the fix is the CA bundle on the computer
 running the script or the server's certificate. A script
 may add names specific to its add-on, each listed in the add-on's doc page.
 The table gives the exit code of every name with a fixed status; any other

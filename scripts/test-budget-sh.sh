@@ -20,7 +20,8 @@ mkdir -p "$tmp/bin" "$STUB"
 
 # --- Stubs ---
 
-# A fake Actual server. State in $STUB: down (no answer), server_pw (set once
+# A fake Actual server. State in $STUB: down (no answer), cert (curl's exit
+# for a certificate that didn't verify), server_pw (set once
 # bootstrapped), files.json (the data array of /sync/list-user-files).
 cat > "$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
@@ -35,6 +36,7 @@ done
 printf '%s\n' "$*" >> "$STUB/curl.argv"
 [[ -e "$STUB/down" ]] && exit 7
 [[ -e "$STUB/curl_timeout" ]] && exit 28
+[[ -e "$STUB/cert" ]] && { printf 'curl: (60) SSL certificate problem: self signed certificate\nMore details here\n' >&2; exit 60; }
 [[ -e "$STUB/html" ]] && { printf '<html><body>Welcome</body></html>'; exit 0; }
 body=""
 [[ "$stdin" == 1 ]] && body="$(cat)"
@@ -138,7 +140,7 @@ run() {
   return "$rc"
 }
 reset() {
-  (cd "$STUB" && rm -f server_pw files.json enc_pw list.tsv down html curl_timeout admin_rc admin.env admin.log opened clip)
+  (cd "$STUB" && rm -f server_pw files.json enc_pw list.tsv down cert html curl_timeout admin_rc admin.env admin.log opened clip)
   printf 'COMPOSE_PROFILES=core\nACTUAL_MCP_ENABLED=0\nACTUAL_LOCAL_ENABLED=0\n' > "$ENV_FILE"
 }
 pws=""
@@ -216,6 +218,13 @@ touch "$STUB/down"
 budgets_run '{"server":"https://budget.example.com","password":"right-SECRET"}'
 [ "$brc" = 4 ] && [ "$(jget 1 error)" = server_unreachable ] || fail "a server that is down is server_unreachable ($(cat "$tmp/jout"))"
 rm -f "$STUB/down"
+
+touch "$STUB/cert"
+budgets_run '{"server":"https://budget.example.com","password":"right-SECRET"}'
+[ "$brc" = 4 ] && [ "$(jget 1 error)" = certificate_untrusted ] || fail "a certificate that didn't verify is certificate_untrusted ($(cat "$tmp/jout"))"
+grep -q "https://budget.example.com: SSL certificate problem: self signed certificate" "$tmp/jout" \
+  || fail "certificate_untrusted names the address and curl's reason ($(cat "$tmp/jout"))"
+rm -f "$STUB/cert"
 
 touch "$STUB/curl_timeout"
 budgets_run '{"server":"https://budget.example.com","password":"right-SECRET"}'

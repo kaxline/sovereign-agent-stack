@@ -104,8 +104,9 @@ connect_local_checks() {
 # with each of DIR/SECRET_rw and DIR/SECRET_ro that exists, as a
 # check-SECRET-rw or check-SECRET-ro step. Messages name PRODUCT and the
 # address as URL+SHOWN. ARM, when given, is a function called as ARM CODE
-# KIND for any status but 200 and 401, before the shared ones; it ends the
-# run for the codes it handles and returns otherwise.
+# KIND for any status but 200, 401 and a certificate that didn't verify,
+# before the shared ones; it ends the run for the codes it handles and
+# returns otherwise.
 connect_probe() {
   local product="$1" url="$2" check="$3" dir="$4" secret="$5" path="$6" shown="$7" arm="${8:-}"
   local kind code
@@ -117,6 +118,7 @@ connect_probe() {
     case "$code" in
       200) jl_setup "$JL_STEP" "done" ",\"message\":$(jl_str "${kind}: ${product} accepts it")"; continue ;;
       401) jl_fail login_refused "$JL_STEP" "${product} rejects ${kind} (HTTP 401)" ;;
+      certificate\ *) jl_fail certificate_untrusted "$JL_STEP" "can't verify the certificate of ${product} at ${url}: ${code#certificate }" ;;
     esac
     [[ -z "$arm" ]] || "$arm" "$code" "$kind"
     case "$code" in

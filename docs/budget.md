@@ -97,7 +97,10 @@ connect`, which opens the budget with the rest and, only if that works, stores
 the session token. The password is used once and never stored. A failed check
 writes nothing. The hook's errors are `bad_input` (stdin isn't a JSON
 object), `bad_slug`, `not_found`, `login_refused`, `token_expired`,
-`encryption_password`, `no_access`, `timeout` and `server_unreachable`. `not_found` covers a local server whose password
+`encryption_password`, `no_access`, `timeout`, `server_unreachable` and
+`certificate_untrusted` (the server's `https` certificate didn't verify; the
+message names the address and curl's reason). `budgets` reports the last two
+the same way. `not_found` covers a local server whose password
 isn't stored (run `scripts/addon.sh enable actual --reinit`) and, on Linux, a
 host user other than uid 1000. A setting the manifest doesn't know, such as
 the old `profile` or `access`, is refused by `addon.sh` before the hook runs.

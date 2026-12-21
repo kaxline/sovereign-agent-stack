@@ -162,6 +162,7 @@ doctor_twenty() {
           200) ok "crm-${slug}: MCP answers with the ${kind} key (${probe})" ;;
           401 | 403) bad "crm-${slug}: Twenty rejects the ${kind} key — make crm-init ROTATE=1, or new keys with make crm-add FORCE=1" ;;
           000 | timeout) warn "crm-${slug}: no answer from ${probe}" ;;
+          certificate\ *) warn "crm-${slug}: can't verify the certificate of ${probe}: ${code#certificate }" ;;
           *) warn "crm-${slug}: MCP answered HTTP ${code} at ${probe}" ;;
         esac
         case "$tools" in

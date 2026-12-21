@@ -1,5 +1,6 @@
 # The Twenty MCP probe shared by scripts/crm.sh (add, connect) and make
-# doctor (scripts/lib/doctor-twenty.sh), and by scripts/todo.sh connect. Each
+# doctor (scripts/lib/doctor-twenty.sh), and by scripts/todo.sh connect.
+# scripts/budget.sh uses only curl_cert_reason. Each
 # takes a base URL, probes <url><path> and reads the key from a file. The path
 # is optional and defaults to Twenty's /mcp?mode=meta as Hermes registers it;
 # Vikunja passes /api/v2/mcp.
@@ -24,30 +25,48 @@ CATALOG_TOOLS="get_tool_catalog learn_tools execute_tool"
 
 # mcp_probe_post URL KEYFILE OUT DATA [PATH]: POST DATA to URL+PATH (default
 # /mcp?mode=meta) with the key's header file, the body to OUT. Prints the HTTP
-# status; returns curl's exit status.
+# status; returns curl's exit status. curl's error text goes to stderr.
 mcp_probe_post() {
   local hdr rc=0
   hdr="$(umask 077 && mktemp)"
   # shellcheck disable=SC2064  # the path is fixed now
   trap "rm -f '$hdr'" EXIT
   printf 'Authorization: Bearer %s\nContent-Type: application/json\nAccept: application/json, text/event-stream\n' "$(cat "$2")" > "$hdr"
-  curl -s -o "$3" -m "$MCP_PROBE_TIMEOUT" -w '%{http_code}' -H @"$hdr" -X POST "${1}${5:-/mcp?mode=meta}" \
-    --data "$4" 2>/dev/null || rc=$?
+  curl -sS -o "$3" -m "$MCP_PROBE_TIMEOUT" -w '%{http_code}' -H @"$hdr" -X POST "${1}${5:-/mcp?mode=meta}" \
+    --data "$4" || rc=$?
   rm -f "$hdr"
   return "$rc"
 }
 
+# curl_cert_reason RC ERRFILE: when curl's exit status RC is a server
+# certificate that didn't verify (60, or 51 for a name mismatch on older
+# curls), prints curl's reason from ERRFILE and returns 0; else returns 1.
+# Exit 35 is any failed TLS handshake, so it stays a connection failure.
+curl_cert_reason() {
+  local why=""
+  case "$1" in 51 | 60) ;; *) return 1 ;; esac
+  [[ -f "$2" ]] && why="$(sed -n '1s/^curl: ([0-9]*) //p' "$2")"
+  printf '%s' "${why:-curl exit $1}"
+}
+
 # mcp_status URL KEYFILE [PATH]: HTTP status of an MCP initialize with the
-# key, or "timeout" when curl gave up (exit 28).
+# key, "timeout" when curl gave up (exit 28), or "certificate REASON" when
+# the server's certificate didn't verify (curl_cert_reason).
 mcp_status() {
-  local code rc=0
+  local code err why rc=0
+  err="$(mktemp)"
+  # shellcheck disable=SC2064  # the path is fixed now
+  trap "rm -f '$err'" EXIT
   code="$(mcp_probe_post "$1" "$2" /dev/null \
-    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"stack-mcp-probe","version":"0"}}}' "${3:-}")" || rc=$?
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"stack-mcp-probe","version":"0"}}}' "${3:-}" 2> "$err")" || rc=$?
   if [[ "$rc" -eq 28 ]]; then
     printf 'timeout'
+  elif why="$(curl_cert_reason "$rc" "$err")"; then
+    printf 'certificate %s' "$why"
   else
     printf '%s' "${code:-000}"
   fi
+  rm -f "$err"
 }
 
 # mcp_tools_summary URL KEYFILE PATH [TOOL...]: tools/list with the key, as
@@ -60,7 +79,7 @@ mcp_tools_summary() {
   dir="$(umask 077 && mktemp -d)"
   # shellcheck disable=SC2064  # the path is fixed now
   trap "rm -rf '$dir'" EXIT
-  code="$(mcp_probe_post "$url" "$key" "${dir}/body" '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' "$path")" || rc=$?
+  code="$(mcp_probe_post "$url" "$key" "${dir}/body" '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' "$path" 2> /dev/null)" || rc=$?
   if [[ "$rc" -ne 0 || "$code" != 200 ]]; then
     printf 'error\ttools/list answered HTTP %s\n' "${code:-000}"
     return 0

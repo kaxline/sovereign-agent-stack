@@ -32,6 +32,10 @@ the stack under another app.
   `https` certificate didn't verify, with the address and OpenSSL's reason in
   `message`. `crm.sh key` and `todo.sh key` report it where they answered
   `server_unreachable` before, and a hook's `error` line passes it through.
+  `crm.sh connect`, `todo.sh connect`, `budget.sh connect` and
+  `budget.sh budgets` report it too, with curl's reason (curl exit 60, or 51),
+  so `scripts/addon.sh connect` for Twenty, Vikunja and Actual can now fail
+  with it. A failed TLS handshake (curl exit 35) stays `server_unreachable`.
 - After `create_login` stores a login, the dashboard socket sends the client
   `vault.login_created`, `{session_id, profile, handle, origin, identifier, regenerated}`, with no
   password. Turns through the client gateway's session authority send no event.
