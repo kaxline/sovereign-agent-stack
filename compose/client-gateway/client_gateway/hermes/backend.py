@@ -53,6 +53,18 @@ SOURCE = "boundary"
 # Resume sends SOURCE whatever the session was created with.
 LISTED_SOURCES = {None, "", "boundary"}
 CONTEXT_URI = "stack:context"
+# Hermes requests that ask the user for a secret, a sudo password or a vault action. ACP has no
+# method for them, and the gateway must not hold or forward a secret, so it answers each with an
+# empty value and Hermes treats that as the user declining. A client never sees them.
+DECLINED_PROMPTS = frozenset({
+    "secret",
+    "sudo",
+    "vault.unlock_prompt",
+    "vault.save_login",
+    "vault.code",
+    "vault.create_login",
+    "vault.capture_secret",
+})
 MAX_CONTEXT_CHARS = 16_000
 DEFAULT_IDENTITY = Identity(slug=None, name="hermes", title="Assistant", profile="default")
 
@@ -640,8 +652,7 @@ class HermesBackend(Backend):
 
     async def _on_request(self, rid: str, method: str, params: dict) -> dict:
         s = self._by_runtime.get(params.get("session_id") or "")
-        if method in ("secret", "sudo", "vault.unlock_prompt", "vault.save_login", "vault.code", "vault.create_login"):
-            # Declined until _stack/secret lands (task 2.5); Hermes records a skip.
+        if method in DECLINED_PROMPTS:
             return {"value": ""}
         if s is None:
             raise LookupError("request for a session the gateway doesn't hold")

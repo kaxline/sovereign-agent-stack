@@ -37,6 +37,13 @@ only one `client_gateway/validate.py` checks, and only the test client checks it
 validates incoming request params, and only when `CLIENT_GATEWAY_VALIDATE=1`, which is off in
 production). The other definitions are documentation only.
 
+`initialize` lists the extension methods the gateway sends in
+`agentCapabilities._meta["io.github.kaxline.stack"].extensions`: an object that maps each method
+name, without the `_io.github.kaxline.stack/` prefix, to a version integer. Today that is
+`{"tool.generating": 1}`. A client that wants a notification checks for its key; a missing key means
+an older gateway that never sends it. New keys are added without a protocol change, so ignore keys
+you don't know. A test keeps the keys in step with `x-methods`.
+
 ## Client context
 
 A client can give the model context that is not part of the user's message, at two levels.
@@ -72,6 +79,15 @@ runtime, either at the drop or when its last turn ends. A client that reconnects
 `session/resume` or `session/load` while the turn still runs gets its remaining updates and
 requests; the client is attached before the gateway calls Hermes, so a request raised during the
 call reaches it. After the session closes, `session/load` or `session/resume` opens it again.
+
+Hermes can also ask the user for something ACP has no method for: a `secret` or `sudo` password,
+or a vault action (`vault.unlock_prompt`, `vault.save_login`, `vault.code`, `vault.create_login`,
+`vault.capture_secret`). A client never sees these. The gateway answers each with an empty value,
+which Hermes treats as the user declining, so a login or secret step the model asked for is skipped
+and the turn goes on. The vault prompt slot (Boundary CR 0050) makes `browser_vault` `create_login`
+and `capture_secret` send their `vault.*` requests over this socket, so they reach the gateway
+and are declined here; the user is not asked in the ACP chat. `approval` and `clarify` requests are
+the ones a client answers, through `session/request_permission` and `elicitation/create`.
 
 ## Slow clients
 
