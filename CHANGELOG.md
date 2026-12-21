@@ -38,6 +38,9 @@ the stack under another app.
 
 ### Fixed
 
+- `browser_vault` `create_login` told the model that the site rejected "every generated password" when
+  the user had typed the password the form refused. It now says the typed password does not fit the
+  form and asks for another one.
 - With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
   python.org build for macOS before its **Install Certificates** step) failed
   every `https` request, so `crm.sh key` on a hosted Twenty answered
