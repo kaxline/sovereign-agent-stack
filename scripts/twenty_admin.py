@@ -6,8 +6,10 @@ roles and two API keys, stored as an instance of the Twenty add-on
 Called by scripts/crm.sh (make crm-init). Every value comes from the
 environment, so a non-interactive caller can run it too. init prints one line
 per step and never a key, token or password. login-link prints only a sign-in
-URL on stdout, which carries a login token. list prints one line per stored
-workspace for crm.sh, without keys. See docs/crm.md.
+URL on stdout, which carries a login token. list prints one compact JSON
+object per stored workspace for crm.sh, without keys. key creates, revokes or
+lists one person's API key in a workspace (crm.sh key); create prints the new
+key. See docs/crm.md.
 
 Environment:
   TWENTY_BASE_URL         where to reach the server (http://127.0.0.1:3000 from the host,
@@ -19,6 +21,8 @@ Environment:
   ASSISTANT_DATA_ROOT     the data root that holds addons/twenty/ (required)
   ADDONS_DIR              the add-on manifests (default: addons/ next to scripts/)
   TWENTY_DATA_DIR         where .crm-init-done is written
+  TWENTY_OWNER_EMAIL      key: owner login for a workspace that isn't local, unless
+  TWENTY_OWNER_PASSWORD   --owner-stdin gives it
 
 Twenty lets only server admins create workspaces, and this script can't grant
 that. crm.sh runs init --owner-only, grants the owner server admin, then runs
@@ -827,9 +831,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--slug", default="main")
         p.add_argument("--owner-stdin", action="store_true",
                        help="read the owner login as {\"email\", \"password\"} from stdin")
-    sub.add_parser("list", help="the stored workspaces, one tab-separated line each")
+    sub.add_parser("list", help="the stored workspaces, one compact JSON object each")
     args = parser.parse_args(argv)
-    run = {"login-link": cmd_login_link, "list": cmd_list, "key": cmd_key}.get(args.cmd, cmd_init)
+    run = {"init": cmd_init, "login-link": cmd_login_link, "list": cmd_list, "key": cmd_key}[args.cmd]
     try:
         return run(args)
     except (TwentyError, addon_store.InputError, OSError) as exc:
