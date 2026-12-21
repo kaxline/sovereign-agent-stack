@@ -92,7 +92,7 @@ from addonspec.validate import (  # noqa: E402
     share_block, validate,
 )
 from addonspec.instances import (  # noqa: E402
-    bind_problem, endpoint_url, fill_url, instance_key_env, is_endpoint, key_problem,
+    bind_problem, endpoint_url, fill_url, instance_key_env, instance_key_suffix, is_endpoint, key_problem,
     read_instance, store_slugs,
 )
 from addonspec.plans import (  # noqa: E402
@@ -119,7 +119,7 @@ __all__ = [
     "check_builtin_file", "checked_dir", "dir_conflicts", "endpoint_auth", "listen_setting",
     "load_dir", "share_block", "validate",
     # addonspec.instances
-    "bind_problem", "endpoint_url", "fill_url", "instance_key_env", "is_endpoint",
+    "bind_problem", "endpoint_url", "fill_url", "instance_key_env", "instance_key_suffix", "is_endpoint",
     "key_problem", "read_instance", "store_slugs",
     # addonspec.plans
     "cron_client_allow", "cron_fence", "cron_fence_toolsets", "instances_plan", "mcp_keywords",

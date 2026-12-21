@@ -33,7 +33,7 @@ from .model import (
 from .validate import checked_dir
 from .instances import (
     endpoint_url, instance_header_secret, instance_url, instance_with_defaults,
-    is_endpoint, resolve_instance, store_slugs,
+    instance_key_suffix, is_endpoint, resolve_instance, store_slugs,
 )
 
 
@@ -372,7 +372,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             flag_on = truthy(environ.get(flag))
             auth = inst.get("auth")
             header_secret = instance_header_secret(inst)
-            key_suffix = "KEY" if auth else (header_secret.upper() if header_secret else "")
+            key_suffix = instance_key_suffix(auth, header_secret)
             emit([template.split("{slug}")[0] + "*", title, "1" if flag_on else "0", "",
                   re.sub(r"[^A-Za-z0-9]", "_", key_suffix) if header_secret else "", "", timeout,
                   connect, " ".join(mcp.get("pin", [])), flag, "", "", "", "", ""], sid_dir)

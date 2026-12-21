@@ -2077,6 +2077,22 @@ check("instance_key_env takes a suffix",
       am.instance_key_env("caldav-work-cal", "password") == "CALDAV_WORK_CAL_PASSWORD"
       and am.instance_key_env("crm-sales-eu") == "CRM_SALES_EU_KEY")
 
+# The bootstrap derives the same key names in shell (addon_instance_key_env).
+_boot = (ROOT / "compose" / "hermes" / "bootstrap-api-profile.sh").read_text()
+_fn = re.search(r"^addon_instance_key_env\(\) \{\n.*?^\}\n", _boot, re.S | re.M)
+for _name, _suffix in (("crm-main", "KEY"), ("crm-sales-eu", "KEY"), ("caldav-work-cal", "PASSWORD"),
+                       ("budget-2", "TOKEN"), ("a", "KEY")):
+    _want = am.instance_key_env(_name, _suffix)
+    _args = [_name] if _suffix == "KEY" else [_name, _suffix]
+    _sh = subprocess.run(["sh", "-c", _fn.group(0) + 'addon_instance_key_env "$@"', "sh", *_args],
+                         capture_output=True, text=True) if _fn else None
+    check(f"shell and Python agree on the key for {_name} {_suffix}",
+          _sh is not None and _sh.stdout == _want, f"{_want!r} vs {_sh and _sh.stdout!r}")
+check("instance_key_suffix: KEY with auth, the secret's name, or none",
+      am.instance_key_suffix({"header": "X"}, "password") == "KEY"
+      and am.instance_key_suffix(None, "password") == "PASSWORD"
+      and am.instance_key_suffix(None, None) == "")
+
 # --- CalDAV ------------------------------------------------------------------
 cd_path = ROOT / "addons" / "caldav" / "addon.json"
 cd = json.loads(cd_path.read_text())

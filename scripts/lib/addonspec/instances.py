@@ -37,10 +37,17 @@ def store_slugs(store: Path) -> tuple[list[str], list[str]]:
 
 def instance_key_env(name: str, suffix: str = "KEY") -> str:
     """crm-sales-eu -> CRM_SALES_EU_KEY, the profile .env key holding an
-    instance's key. The bootstrap's addon_instance_key_env does the same. A
+    instance's key. The bootstrap's addon_instance_key_env does the same
+    (test-addon-manifests.py runs both on the same names). A
     secret header names its key after the secret setting instead
     (caldav-personal, password -> CALDAV_PERSONAL_PASSWORD)."""
     return re.sub(r"[^A-Za-z0-9]", "_", f"{name}_{suffix}").upper()
+
+
+def instance_key_suffix(auth: dict | None, header_secret: str | None) -> str:
+    """The suffix of an instance's key name: KEY for an entry with auth, the
+    secret setting's name for a secret header, "" for neither (no key)."""
+    return "KEY" if auth else (header_secret.upper() if header_secret else "")
 
 
 def instance_header_secret(inst: dict) -> str | None:
@@ -191,7 +198,7 @@ def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile:
     flag_on = truthy(environ.get(flag))
     auth = inst.get("auth")
     header_secret = instance_header_secret(inst)
-    key_suffix = "KEY" if auth else (header_secret.upper() if header_secret else "")
+    key_suffix = instance_key_suffix(auth, header_secret)
     reads = bool(manifest.get("permissions", {}).get("reads"))
     schema = manifest["instances"]["settings"]
     access_setting = (SETTING_REF_RE.fullmatch(inst["access"]).group(1)

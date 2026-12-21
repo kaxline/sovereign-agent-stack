@@ -1034,9 +1034,10 @@ addon_instances_plan() {
   python3 "$ADDON_MANIFEST_PY" instances-plan "$ADDONS_DIR" "$ADDON_DATA_DIR" "${1:-default}"
 }
 
-# crm-sales-eu -> CRM_SALES_EU_KEY (addon_manifest.instance_key_env).
+# crm-sales-eu -> CRM_SALES_EU_KEY; with a suffix, crm-sales-eu PASSWORD ->
+# CRM_SALES_EU_PASSWORD (addon_manifest.instance_key_env).
 addon_instance_key_env() {
-  printf '%s_KEY' "$(printf '%s' "$1" | tr '[:lower:]-' '[:upper:]_')"
+  printf '%s_%s' "$1" "${2:-KEY}" | tr '[:lower:]-' '[:upper:]_'
 }
 
 # Every instance URL in the plan, one per line, for set_stack_mcp_parked_retry.
@@ -1126,7 +1127,7 @@ reconcile_addon_instance_servers() {
           case "$_rais_name" in
             "${_rais_sfx%%=*}"*)
               remove_env_key "$_rais_env" \
-                "$(printf '%s_%s' "$_rais_name" "${_rais_sfx#*=}" | tr '[:lower:]-' '[:upper:]_')"
+                "$(addon_instance_key_env "$_rais_name" "${_rais_sfx#*=}")"
               ;;
           esac
         done
