@@ -67,7 +67,7 @@ stack_want="./scripts/extra.txt
 # run SHELL SCRIPT: runs SCRIPT with testkit.sh sourced; sets out and rc.
 run() {
   rc=0
-  out="$("$1" -c ". '${ROOT}/scripts/lib/testkit.sh'; $2" 2>&1)" || rc=$?
+  out="$("$1" -c "ROOT='${ROOT}'; . '${ROOT}/scripts/lib/testkit.sh'; $2" 2>&1)" || rc=$?
 }
 
 for sh in sh bash; do

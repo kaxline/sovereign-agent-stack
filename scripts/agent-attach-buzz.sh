@@ -31,18 +31,7 @@ require_python3
 # Reads a database URL on stdin. "url" prints it without the password,
 # "password" prints the password (percent-decoded), or nothing.
 dburl_part() {
-  python3 -c '
-import sys
-from urllib.parse import urlsplit, urlunsplit, unquote
-u = urlsplit(sys.stdin.read().strip())
-if sys.argv[1] == "password":
-    sys.stdout.write(unquote(u.password or ""))
-    raise SystemExit
-host = u.netloc.rpartition("@")[2]
-user = u.netloc.rpartition("@")[0].partition(":")[0] if "@" in u.netloc else ""
-netloc = (user + "@" if user else "") + host
-print(urlunsplit((u.scheme, netloc, u.path, u.query, u.fragment)))
-' "$1"
+  python3 -I "${ROOT}/scripts/lib/stdin_readers.py" dburl "$1"
 }
 
 resolve_channel_id() {
@@ -92,17 +81,7 @@ resolve_channel_id() {
       channels search --query "$name_or_id" --exact 2>/dev/null || true
   )"
   local id
-  id="$(printf '%s' "$search_out" | python3 -c '
-import json, sys
-raw = sys.stdin.read().strip()
-if not raw:
-    raise SystemExit(1)
-data = json.loads(raw)
-if isinstance(data, list) and data:
-    print(data[0].get("channel_id") or "")
-elif isinstance(data, dict):
-    print(data.get("channel_id") or "")
-' 2>/dev/null || true)"
+  id="$(printf '%s' "$search_out" | python3 -I "${ROOT}/scripts/lib/stdin_readers.py" channel-id 2>/dev/null || true)"
   if is_uuid "$id"; then
     echo "$id"
     return 0

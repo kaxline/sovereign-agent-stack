@@ -104,6 +104,7 @@ scripts/test-db-slug.sh                         ci
 scripts/test-detector.py                        ci
 scripts/test-digest-redaction.py                ci image
 scripts/test-doctor-addon.sh                    ci
+scripts/test-docs-tables.py                   ci
 scripts/test-doctor-checks.py                   ci
 scripts/test-doctor-data-root.sh                ci
 scripts/test-doctor-kit.sh                      ci
@@ -213,6 +214,7 @@ scripts/test-tool-eval-trace.py                 ci image
 scripts/test-tool-search-keywords.py            ci image
 scripts/test-tool-loop-notes.py                 image
 scripts/test-tool-loop-replay.py                ci image
+scripts/test-tools-md-fields.py                 ci
 scripts/test-triage-cron-monitor.py             ci image
 scripts/test-guardrail-halt-stream.py           ci image
 scripts/test-turn-speaker.py                    ci image
