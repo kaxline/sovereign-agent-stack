@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Checks for the Bitwarden sign-in signer's pure parts (compose/bitwarden-signin/signer).
 
-Host part: scrub.py, snapshot.py and cookies.py run without a browser. Two
-tests compare the signer's copies with the broker's originals so they stay
-equal: the scrub encodings against digest_redaction.FORMS, and
-cookies.normalize_origin against origins.normalize_origin. Values are synthetic.
+Host part: scrub.py, snapshot.py and cookies.py run without a browser. Tests
+compare the signer's copies with the broker's originals so they stay equal: the
+scrub encodings against digest_redaction.FORMS, cookies.normalize_origin against
+origins.normalize_origin, the field roles, the text and URL limits, and the
+status codes both sides map. signer/server.py needs websockets, so its constants
+are read from the source text. Values are synthetic.
 
 Image part (IMAGE_DRIVER): the signer's socket server, sessions and the Hermes
 image's Chromium with its sandbox on, against a test site the driver serves on
@@ -15,6 +17,7 @@ runs as a non-root user under the service's seccomp profile
 
 from __future__ import annotations
 
+import ast
 import json
 import sys
 from pathlib import Path
@@ -31,7 +34,7 @@ BROKER_SRC = ROOT / "compose" / "bitwarden-broker"
 sys.path.insert(0, str(SIGNER_SRC))
 sys.path.insert(0, str(BROKER_SRC))
 
-from broker import digest_redaction, origins  # noqa: E402
+from broker import digest_redaction, origins, server as broker_server, signin as broker_signin  # noqa: E402
 from signer import cookies, fields, scrub, snapshot  # noqa: E402
 
 MARKER = "«redacted-vault-secret»"
@@ -53,6 +56,48 @@ def test_normalize_origin_matches_broker() -> None:
     for url in ORIGIN_CASES:
         got, want = cookies.normalize_origin(url), origins.normalize_origin(url)
         expect(got == want, f"signer normalize_origin({url!r}) = {got!r}, broker's = {want!r}")
+
+
+def signer_server_constants() -> dict:
+    """Module-level literals of signer/server.py (MAX_TEXT, MAX_URL, STATUS), read as text.
+
+    The module imports websockets through browser.py, so it cannot be imported on the host.
+    """
+    tree = ast.parse((SIGNER_SRC / "signer" / "server.py").read_text(encoding="utf-8"))
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            if node.targets[0].id in ("MAX_TEXT", "MAX_URL", "STATUS"):
+                found[node.targets[0].id] = ast.literal_eval(node.value)
+    expect(set(found) == {"MAX_TEXT", "MAX_URL", "STATUS"}, f"signer/server.py constants found: {sorted(found)}")
+    return found
+
+
+# broker/signin.py picks fields by the roles the signer's snapshot lists, lowercased.
+def test_field_roles_match_signer() -> None:
+    want = {r.lower() for r in snapshot._FIELD_ROLES}
+    expect(broker_signin.FIELD_ROLES == want,
+           f"broker FIELD_ROLES {sorted(broker_signin.FIELD_ROLES)} != signer's lowercased {sorted(want)}")
+
+
+# The broker refuses text and URLs the signer would refuse, so its copies of the limits must not drift.
+def test_limits_match_signer() -> None:
+    signer = signer_server_constants()
+    expect(broker_server.MAX_TEXT == signer["MAX_TEXT"],
+           f"MAX_TEXT: broker {broker_server.MAX_TEXT}, signer {signer['MAX_TEXT']}")
+    expect(origins.MAX_URL == signer["MAX_URL"], f"MAX_URL: broker {origins.MAX_URL}, signer {signer['MAX_URL']}")
+
+
+# Only codes in both tables are compared: the signer's bad_request, not_found, method_not_allowed,
+# too_large and internal reach the broker as signer_unavailable on purpose.
+def test_status_codes_match_signer() -> None:
+    signer = signer_server_constants()["STATUS"]
+    shared = sorted(set(signer) & set(broker_signin.STATUS))
+    expect({"busy", "no_session", "stale_ref", "origin_mismatch", "not_a_secret_field", "page_error",
+            "timeout", "sandbox_unavailable"} <= set(shared), f"shared status codes: {shared}")
+    for code in shared:
+        expect(signer[code] == broker_signin.STATUS[code],
+               f"status of {code}: signer {signer[code]}, broker {broker_signin.STATUS[code]}")
 
 
 def test_scrub_replaces_each_form() -> None:
@@ -896,7 +941,8 @@ os.write(1, b"image ok\n")
 
 def main() -> None:
     for fn in (test_scrub_matches_digest_forms, test_normalize_origin_matches_broker,
-               test_scrub_replaces_each_form, test_reduce_drops_values,
+               test_field_roles_match_signer, test_limits_match_signer,
+               test_status_codes_match_signer, test_scrub_replaces_each_form, test_reduce_drops_values,
                test_reduce_skips_field_descendants, test_reduce_placeholder_name_kept,
                test_reduce_real_chromium_tree, test_reduce_refs_stable_order,
                test_select_parent_domain_and_excludes_sibling_and_idp, test_fill_mode,
