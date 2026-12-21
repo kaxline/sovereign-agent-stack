@@ -38,6 +38,13 @@ the stack under another app.
 
 ### Fixed
 
+- `browser_vault` `enter_code` and `signin_fill` write a one-time code into one-character boxes
+  by the same rule: a run of at least two visible boxes in one form, with no fewer boxes than the
+  code has characters. `enter_code` used to need exactly as many boxes as characters and otherwise
+  wrote the whole code into the first box; it now fills the first run's boxes and leaves extra
+  boxes empty, and with no fitting run answers `no_field` unless the page has another code field.
+  `signin_fill` now skips hidden boxes, and a first box marked `autocomplete=one-time-code` no
+  longer takes the whole code. See `docs/bitwarden.md`.
 - With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
   python.org build for macOS before its **Install Certificates** step) failed
   every `https` request, so `crm.sh key` on a hosted Twenty answered

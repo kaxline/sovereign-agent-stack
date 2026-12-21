@@ -89,23 +89,26 @@ _FILL_FUNCTION = """function (expectedOrigin, value) {
 }"""
 
 
-# Called on the document with (expectedOrigin, code). Mirrors core's enter_code
+# Called on the document with (expectedOrigin, code). Follows core's enter_code
 # (classify_otp_controls, build_otp_fills, build_fill_js in
-# agent/vault_login_classifier.py): collect inputs and selects through open
-# shadow roots, keep visible enabled inputs that take a code (autocomplete
-# one-time-code scores 100; a text, tel, number or password input whose name or
-# label says code, OTP, 2FA or verification scores 70). When there are exactly as
-# many maxlength=1 code boxes as characters, in one form and adjacent, each box
-# gets one character; otherwise the best-scoring field gets the whole code. With
-# no code field, the focused text input takes it.
+# agent/vault_login_classifier.py) except for code boxes. Collect inputs and
+# selects through open shadow roots and keep visible enabled inputs that take a
+# code (autocomplete one-time-code scores 100; a text, tel, number or password
+# input whose name or label says code, OTP, 2FA or verification scores 70). The
+# first run of maxlength=1 code boxes in document order, adjacent among the
+# inputs of one form, takes one character per box when it has at least two boxes
+# and no fewer than the code has characters; boxes past the code stay empty. A
+# hidden box is not a code field, so it ends the run. Otherwise the best-scoring
+# field that is not a one-character box gets the whole code, and with no code
+# field at all the focused text input takes it. The signer applies the same box
+# rule from the box the agent names (fields.py in compose/bitwarden-signin/signer);
+# scripts/lib/otp_box_cases.py holds the cases both are tested against.
 _TOTP_FUNCTION = r"""function (expectedOrigin, value) {
   if (window.location.origin !== expectedOrigin) return { refused: "origin_changed" };
   const elements = [];
-  const forms = [];
   (function walk(root) {
     for (const e of root.querySelectorAll("*")) {
       if (e.tagName === "INPUT" || e.tagName === "SELECT") elements.push(e);
-      else if (e.tagName === "FORM") forms.push(e);
       if (e.shadowRoot) walk(e.shadowRoot);
     }
   })(document);
@@ -128,26 +131,36 @@ _TOTP_FUNCTION = r"""function (expectedOrigin, value) {
             el.getAttribute("placeholder") || "", el.getAttribute("title") || ""].join(" ");
   };
   const controls = [];
-  elements.forEach((el, index) => {
+  elements.forEach((el) => {
     if (!usable(el)) return;
     const tokens = String(el.autocomplete || "").toLowerCase().split(/\s+/);
     let score = 0;
     if (tokens.includes("one-time-code")) score = 100;
     else if (["text", "tel", "number", "password", ""].includes(el.type) && otp.test(norm(textOf(el)))) score = 70;
-    if (score) controls.push({ el, index, score, form: el.form ? forms.indexOf(el.form) : -1 });
+    if (score) controls.push({ el, score });
   });
   let writes = [];
+  const chars = Array.from(value);
   const boxes = controls.filter((c) => c.el.maxLength === 1);
-  if (boxes.length > 0 && boxes.length === value.length && boxes.every((b) => b.form === boxes[0].form)
-      && boxes.every((b, i) => i === 0 || b.index - boxes[i - 1].index === 1)) {
-    writes = boxes.map((b, i) => [b.el, value[i]]);
-  } else if (controls.length > 0) {
-    const best = controls.reduce((a, b) => (b.score > a.score ? b : a));
+  const whole = controls.filter((c) => c.el.maxLength !== 1);
+  const form = boxes.length > 0 ? boxes[0].el.form : null;
+  const peers = elements.filter((e) => e.tagName === "INPUT" && e.form === form);
+  const run = [];
+  for (const b of boxes) {
+    if (run.length > 0 && (b.el.form !== form
+        || peers.indexOf(b.el) !== peers.indexOf(run[run.length - 1].el) + 1)) break;
+    run.push(b);
+  }
+  if (run.length >= 2 && chars.length <= run.length) {
+    writes = chars.map((c, i) => [run[i].el, c]);
+  } else if (whole.length > 0) {
+    const best = whole.reduce((a, b) => (b.score > a.score ? b : a));
     writes = [[best.el, value]];
-  } else {
+  } else if (controls.length === 0) {
     let active = document.activeElement;
     while (active && active.shadowRoot && active.shadowRoot.activeElement) active = active.shadowRoot.activeElement;
-    if (active && usable(active) && ["text", "tel", "number", "password", ""].includes(active.type)) {
+    if (active && usable(active) && active.maxLength !== 1
+        && ["text", "tel", "number", "password", ""].includes(active.type)) {
       writes = [[active, value]];
     }
   }

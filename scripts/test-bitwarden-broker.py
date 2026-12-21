@@ -37,6 +37,7 @@ from testkit import expect, fail, soft_skip  # noqa: E402
 import hermes_image  # noqa: E402
 from broker import accounts, atomic, browsers, bwcli, cdp, origins, signin, vault  # noqa: E402
 from origin_cases import ORIGIN_CASES  # noqa: E402
+from otp_box_cases import OTP_BOX_CASES, form_of  # noqa: E402
 from bw_testkit import (  # noqa: E402
     API_TOKEN, BASE, BROKER_PKG, Broker, CLIENT_SECRET, COLLECTION,
     FOLDER_AGENT, FOLDER_OTHER, FakeCdp, FakeSigner, ITEM_PASSWORDS, LEAKY_ENV, MASTER,
@@ -2155,6 +2156,20 @@ def test_totp_page_write() -> None:
     expect(got[4]["result"] == {"refused": "origin_changed"} and got[4]["values"] == [""], f"moved: {got[4]}")
     expect(got[5]["result"] == ok and got[5]["values"] == ["", "654321"], f"shadow: {got[5]}")
     expect(got[6]["result"] == {"filled": 0, "wrote": 1} and got[6]["values"] == [""], f"cleared: {got[6]}")
+
+    # The code-box cases the signer's test also runs (scripts/lib/otp_box_cases.py).
+    box_pages = []
+    for c in OTP_BOX_CASES:
+        hidden = set(c.get("hidden", ()))
+        box_pages.append({"origin": origin, "value": c["code"], "dom": [
+            {"maxLength": 1, "form": form_of(c, i), "hidden": i in hidden, "attrs": {"aria-label": "otp digit"},
+             "autocomplete": "one-time-code" if i == 0 and c.get("one_time_code_first") else ""}
+            for i in range(c["boxes"])]})
+    for c, g in zip(OTP_BOX_CASES, run_node(cdp._TOTP_FUNCTION, box_pages)):
+        if c["want"] is None:
+            expect(g["result"] == {"filled": 0} and not any(g["values"]), f"{c['name']}: {g}")
+        else:
+            expect(g["result"] == ok and g["values"] == c["want"], f"{c['name']}: {g}")
 
     # The password function reports a cleared write the same way.
     pw = run_node(cdp._FILL_FUNCTION, [
