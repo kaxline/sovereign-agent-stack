@@ -38,6 +38,9 @@ the stack under another app.
 
 ### Fixed
 
+- `coding_continue_task` in opencode-mcp checks for a running task on the session and
+  registers the new task in one lock section. Two continues on one session can no longer
+  both start a prompt.
 - With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
   python.org build for macOS before its **Install Certificates** step) failed
   every `https` request, so `crm.sh key` on a hosted Twenty answered
