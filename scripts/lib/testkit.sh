@@ -214,7 +214,7 @@ testkit_stack() {
   _tk_repo="${REPO:-${ROOT:-}}"
   [ -n "$_tk_repo" ] || fail "testkit_stack: set REPO or ROOT to the repo root"
   mkdir -p "$1" || fail "testkit_stack: cannot create $1"
-  _tk_msg="$(python3 -I "${_tk_repo}/scripts/lib/testkit_stack.py" "$_tk_repo" "$@")" \
+  _tk_msg="$(python3 -I "${_tk_home:-${_tk_repo}}/scripts/lib/testkit_stack.py" "$_tk_repo" "$@")" \
     || fail "testkit_stack: ${_tk_msg}"
 }
 
