@@ -10,6 +10,9 @@ the stack under another app.
 
 ### Fixed
 
+- `scripts/doctor.sh`'s `Profiles:` line shows the effective `COMPOSE_PROFILES`
+  (exported variable, else `.env`, else `core`), the list its checks use; it
+  showed `.env`'s value only.
 - The tool-calling eval now scores a native `web_search` with a query, or a
   `web_extract` with a URL, as the SearXNG tool it is rewritten to. The old
   rewrite events carried no eval id, so `web-fact` failed a model that called

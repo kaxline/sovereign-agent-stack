@@ -38,7 +38,7 @@ doctor_check() {
   doctor_py "${ROOT}/scripts/lib/doctor_checks.py" "$@" < /dev/null
 }
 
-profiles_csv="$(env_get COMPOSE_PROFILES core)"
+profiles_csv="$(compose_profiles)"
 
 echo "=== Local agent stack doctor ==="
 echo "Profiles: ${profiles_csv}"
