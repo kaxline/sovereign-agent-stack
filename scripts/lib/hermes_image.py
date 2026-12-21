@@ -210,8 +210,10 @@ def run_driver(driver: str, stdin: str = "", tag: str = "", mounts=(), image: st
         "-v", f"{HERMES_DIR}:/bootstrap:ro",
         # The hermes service mounts it at /bootstrap/hermes_profiles.py; a file
         # can't be mounted inside the read-only /bootstrap here, so it gets a folder
-        # of its own on PYTHONPATH.
+        # of its own on PYTHONPATH. testkit.py (stdlib only) is there too, so a
+        # driver does `from testkit import expect, fail, fn_source, free_port`.
         "-v", f"{ROOT / 'scripts' / 'lib' / 'hermes_profiles.py'}:/stack-lib/hermes_profiles.py:ro",
+        "-v", f"{ROOT / 'scripts' / 'lib' / 'testkit.py'}:/stack-lib/testkit.py:ro",
         "-e", "PYTHONPATH=/stack-lib",
         *extra, *docker_args, image, "-c", driver,
     ]
