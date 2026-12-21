@@ -8,6 +8,14 @@ the stack under another app.
 
 ## Unreleased
 
+### Fixed
+
+- The tool-calling eval now scores a native `web_search` with a query, or a
+  `web_extract` with a URL, as the SearXNG tool it is rewritten to. The old
+  rewrite events carried no eval id, so `web-fact` failed a model that called
+  native `web_search` even when the rewrite worked. The `rewritten` result
+  note is gone.
+
 ### Added
 
 - `HERMES_EXTRA_WRITE_ROOTS` in `.env` adds paths to `HERMES_WRITE_SAFE_ROOT` on
