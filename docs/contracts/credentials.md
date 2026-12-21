@@ -151,9 +151,9 @@ broker and scrub filled values. See [agent](agent.md#browser-and-credential-fill
 These parts are specific to the current implementation and not part of the interface:
 
 - The provider table (`BROWSER_PROVIDERS`), its names and the bearer token's path. The handover
-  needs `Network.setCookies` and `Page.reload` on the credential client's connection, which the
-  browser contract refuses for the agent client; a provider has to allow them for the credential
-  client (`compose/web-browser/gateway/rules.py` does). See [browser](browser.md).
+  needs `Network.setCookies` and `Page.reload` on the credential client's connection. The browser
+  contract refuses `Network.setCookies` to the agent client but not `Page.reload`; a provider has
+  to allow both for the credential client (`compose/web-browser/gateway/rules.py` does). See [browser](browser.md).
 - The two custom fields the sign-in reads from an item, `agent-in-page-fill` and
   `agent-signin-idp`, and `sign_in_only` in the item metadata.
 - Where an account is defined: the add-on instance store (`instances/<slug>.json`, read directly

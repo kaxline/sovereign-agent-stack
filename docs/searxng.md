@@ -165,7 +165,7 @@ The keyless modes send search queries and page URLs taken from chat to Exa, Para
 
 ## Optional rate limiting
 
-For production-style rate limiting, set `SEARXNG_PROD_ENABLED=1` in `.env` to start Valkey, uncomment the `redis` / `limiter` block in `searxng/settings.local.yml`, and run `make up`.
+For production-style rate limiting, set `SEARXNG_PROD_ENABLED=1` in `.env` to start Valkey, in `searxng/settings.local.yml` set `limiter: true` in the existing `server:` block and uncomment the `redis:` block at the bottom (do not add a second `server:` key, which would drop `secret_key`), and run `make up`.
 
 ## Verification
 

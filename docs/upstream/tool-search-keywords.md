@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing the issue needs explicit approval in chat.
 
-The stack works around this with `compose/hermes/patch-tool-search-keywords.py`, which reads `mcp_servers.<name>.search_keywords`, and the bootstrap writes that key from an add-on manifest's `mcp.keywords`. Once upstream offers a way to add words to a server's search text, delete the overlay, its `overlays.list` line and `scripts/test-tool-search-keywords.py`, and point the bootstrap at the upstream key.
+The stack works around this with `compose/hermes/patch-tool-search-keywords.py`, which reads `mcp_servers.<name>.search_keywords`, and the bootstrap writes that key from an add-on manifest's `mcp.keywords`. Once upstream offers a way to add words to a server's search text, delete the overlay, its `compose/hermes/overlays.list` line, and `scripts/test-tool-search-keywords.py` with its line in `scripts/tests.manifest`, and point the bootstrap at the upstream key.
 
 ## Before filing
 
