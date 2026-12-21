@@ -89,6 +89,17 @@ def control(index, autocomplete="", form=0, name="", label=""):
             "name": name, "label": label}
 
 
+def test_rules_refusal() -> None:
+    import json
+
+    typed = json.loads(vcl._rules_refusal(True))
+    checks.expect(typed["error_type"] == "password_rules_unmet", "typed refusal type")
+    checks.expect("does not fit this form" in typed["error"] and "rejected every generated" not in typed["error"],
+                  "typed refusal names the typed password")
+    gen = json.loads(vcl._rules_refusal(False))
+    checks.expect("rejected every generated password" in gen["error"], "generated refusal unchanged")
+
+
 def test_select_fields() -> None:
     pick = lambda cs: [c["index"] for c in vcl.select_new_password_fields(cs)]  # noqa: E731
     checks.expect(pick([control(1, "new-password"), control(2, "new-password")]) == [1, 2], "two marked")
@@ -308,6 +319,7 @@ try:
     answer["value"] = json.dumps({"password": "no spaces!"})
     out = json.loads(in_turn({"action": "create_login", "identifier": "p@example.com"}))
     assert out["error_type"] == "password_rules_unmet", out
+    assert "does not fit this form" in out["error"] and "generated" not in out["error"].split("or to approve")[0], out
     assert not store.list_items() and dom("document.querySelector('[name=pw]').value") == ""
     assert notified[-1][1]["identifier"] == "p@example.com" and len(notified) == 3, "a refused password announced a login"
 
@@ -337,6 +349,7 @@ def main() -> None:
     test_passwordrules()
     test_alnum_fallback()
     test_parse_answer()
+    test_rules_refusal()
     test_select_fields()
     test_schema()
     checks.finish("ok")

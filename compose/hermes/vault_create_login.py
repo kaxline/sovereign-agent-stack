@@ -433,82 +433,134 @@ _FILL_REFUSALS = {
 }
 
 
-def browser_vault_create_login(identifier: str = "", label: str = "", handle: str = "",
-                               task_id: Optional[str] = None) -> str:
-    import tools.browser_vault_tool as vt
-    from agent.vault_backends.unlock import can_prompt_here
-    from agent.vault_store import get_vault_store
+def _rules_refusal(was_typed: bool) -> str:
+    if was_typed:
+        return _err("Your password does not fit this form: the site's rules refused the password the user typed. "
+                    "Nothing was saved. Ask the user to type another one in the card, or to approve a generated one "
+                    "(call create_login again).", "password_rules_unmet")
+    return _err("The site's password rules rejected every generated password. Nothing was saved. Ask the user "
+                "to choose one in the card instead (call create_login again).", "password_rules_unmet")
 
-    effective_task_id = task_id or "default"
-    identifier = str(identifier or "").strip()
-    store = get_vault_store()
+
+def _resolve_target(vt: Any, store: Any, handle: str, identifier: str, task_id: str):
+    """The login to create or replace and the page it is for: (error, meta, identifier, origin)."""
     meta = None
     if handle:
         meta = store.get_meta(handle)
         if meta is None or meta.kind != "login":
-            return _err(f"No local login with handle {handle!r}. Call create_login without a handle to make one.",
-                        "unknown_handle")
+            return (_err(f"No local login with handle {handle!r}. Call create_login without a handle to make one.",
+                         "unknown_handle"), None, "", "")
         if identifier and identifier != meta.identifier:
-            return _err(f"Handle {handle!r} is the login for {meta.identifier}, not {identifier}.", "identifier_mismatch")
+            return (_err(f"Handle {handle!r} is the login for {meta.identifier}, not {identifier}.",
+                         "identifier_mismatch"), None, "", "")
         identifier = meta.identifier or ""
     if not identifier:
-        return _err("Pass identifier: the email or username the user chose to register. Ask them if you don't know it.",
-                    "identifier_required")
+        return (_err("Pass identifier: the email or username the user chose to register. Ask them if you don't know it.",
+                     "identifier_required"), None, "", "")
 
-    vt._focus_bound_origin(effective_task_id, meta.origin if meta else "", "login")
-    origin = vt._current_page_origin(effective_task_id)
+    vt._focus_bound_origin(task_id, meta.origin if meta else "", "login")
+    origin = vt._current_page_origin(task_id)
     if not origin:
-        return _err("Open the site's sign-up page first; the login is saved for that page's origin.")
+        return _err("Open the site's sign-up page first; the login is saved for that page's origin."), None, "", ""
     if meta is not None and meta.origin != origin:
-        return _err(f"Handle {handle!r} belongs to {meta.origin}, but the open page is {origin}.", "origin_mismatch")
+        return (_err(f"Handle {handle!r} belongs to {meta.origin}, but the open page is {origin}.",
+                     "origin_mismatch"), None, "", "")
 
-    _, fields = _inspect(vt, effective_task_id)
+    _, fields = _inspect(vt, task_id)
     if not fields:
-        return _err("No new-password field on the current page. Open the sign-up form at the step that asks for a "
-                    "password. For a sign-in form, use action list and fill, or save_login.", "no_new_password_field")
+        return (_err("No new-password field on the current page. Open the sign-up form at the step that asks for a "
+                     "password. For a sign-in form, use action list and fill, or save_login.",
+                     "no_new_password_field"), None, "", "")
+    return None, meta, identifier, origin
+
+
+def _ask_user(origin: str, identifier: str, regenerate: bool):
+    """Ask the user to approve a generated password or type one: (error, typed password or "")."""
+    from agent.vault_backends.unlock import can_prompt_here
 
     prompt = PROMPT_SLOT.get()
     refusal = prompt_refusal(can_prompt_here, prompt)
     if refusal:
         log_refusal(ACTION, refusal)
-        return _err(f"This session cannot ask the user to approve a new login (headless/cron/API). Tell them to create "
-                    f"the account for {origin} in their own browser, then sign in with the browser-login steps.",
-                    "prompt_unavailable")
+        return (_err(f"This session cannot ask the user to approve a new login (headless/cron/API). Tell them to create "
+                     f"the account for {origin} in their own browser, then sign in with the browser-login steps.",
+                     "prompt_unavailable"), "")
     host = origin.split("://", 1)[-1]
     try:
-        answer = prompt(origin, host, identifier, regenerate=meta is not None)
+        answer = prompt(origin, host, identifier, regenerate=regenerate)
     except no_viewer_answered():
         log_refusal(ACTION, "no_viewer_answered")
-        return _err(f"No client answered the approval card, so no login was created. Tell the user to create the "
-                    f"account for {origin} in their own browser, then sign in with the browser-login steps.",
-                    "prompt_unavailable")
+        return (_err(f"No client answered the approval card, so no login was created. Tell the user to create the "
+                     f"account for {origin} in their own browser, then sign in with the browser-login steps.",
+                     "prompt_unavailable"), "")
     if not answer:
-        return _err("The user chose not to create this login. Do not ask again this turn.", "save_declined")
+        return _err("The user chose not to create this login. Do not ask again this turn.", "save_declined"), ""
     typed = answer.get("password") if isinstance(answer.get("password"), str) else ""
     answer.clear()
+    return None, typed
 
+
+def _fill_password(vt: Any, task_id: str, origin: str, typed: str) -> tuple[str, list[dict], dict]:
+    """Write the typed password, or generated ones down RETRY_SCHEDULE, into the form: (password, targets, page)."""
     password = ""
     page: dict = {}
     targets: list[dict] = []
-    schedule = ((True, None),) if typed else RETRY_SCHEDULE
-    for symbols, cap in schedule:
+    for symbols, cap in (((True, None),) if typed else RETRY_SCHEDULE):
         if typed:
             password = typed
         else:
-            _, fields = _inspect(vt, effective_task_id)
+            _, fields = _inspect(vt, task_id)
             if not fields:
                 page = {"refused": "no_fields"}
                 break
             password = generate_password(derive_policy(fields, symbols=symbols, cap=cap))
-        page, targets = _write(vt, effective_task_id, origin, password)
+        page, targets = _write(vt, task_id, origin, password)
         if page.get("refused") not in ("pattern", "too_long"):
             break
-    typed = ""
+    return password, targets, page
+
+
+def _persist(vt: Any, store: Any, meta: Any, task_id: str, origin: str, identifier: str, label: str,
+             password: str) -> tuple[Optional[str], str]:
+    """Store the filled password; on failure clear the page: (error, item id)."""
+    host = origin.split("://", 1)[-1]
+    try:
+        if meta is not None:
+            if not _replace_password(store, meta.id, password):
+                raise RuntimeError("the login is no longer in the vault")
+            return None, meta.id
+        return None, store.add_item("login", label.strip() or host, {
+            "identifier_type": _identifier_type(identifier), "identifier": identifier, "password": password},
+            origin=origin).id
+    except Exception as exc:  # health: allow BLE001 -- the page is cleared so no unsaved password stays in it
+        _write(vt, task_id, origin, "")
+        from agent.vault_store import scrub_secret_from_text
+        return _err("Saving the login failed, so the password fields were cleared: "
+                    + scrub_secret_from_text(str(exc), {"password": password})[:200], "save_failed"), ""
+
+
+def browser_vault_create_login(identifier: str = "", label: str = "", handle: str = "",
+                               task_id: Optional[str] = None) -> str:
+    import tools.browser_vault_tool as vt
+    from agent.vault_store import get_vault_store
+
+    effective_task_id = task_id or "default"
+    store = get_vault_store()
+    err, meta, identifier, origin = _resolve_target(vt, store, handle, str(identifier or "").strip(),
+                                                    effective_task_id)
+    if err:
+        return err
+    err, typed = _ask_user(origin, identifier, regenerate=meta is not None)
+    if err:
+        return err
+
+    was_typed = bool(typed)
+    password, targets, page = _fill_password(vt, effective_task_id, origin, typed)
+    typed = ""  # secret scrub
 
     refused = page.get("refused")
     if refused in ("pattern", "too_long"):
-        return _err("The site's password rules rejected every generated password. Nothing was saved. Ask the user "
-                    "to choose one in the card instead (call create_login again).", "password_rules_unmet")
+        return _rules_refusal(was_typed)
     if refused in _FILL_REFUSALS:
         error_type, text = _FILL_REFUSALS[refused]
         return _err(text, error_type)
@@ -521,29 +573,19 @@ def browser_vault_create_login(identifier: str = "", label: str = "", handle: st
         return _err("Not every password field took the value, so the fields were cleared and nothing was saved.",
                     "fill_failed")
 
-    id_type = _identifier_type(identifier)
     try:
-        if meta is not None:
-            if not _replace_password(store, meta.id, password):
-                raise RuntimeError("the login is no longer in the vault")
-            item_id = meta.id
-        else:
-            item_id = store.add_item("login", label.strip() or host, {
-                "identifier_type": id_type, "identifier": identifier, "password": password}, origin=origin).id
-    except Exception as exc:  # health: allow BLE001 -- the page is cleared so no unsaved password stays in it
-        _write(vt, effective_task_id, origin, "")
-        from agent.vault_store import scrub_secret_from_text
-        return _err("Saving the login failed, so the password fields were cleared: "
-                    + scrub_secret_from_text(str(exc), {"password": password})[:200], "save_failed")
+        err, item_id = _persist(vt, store, meta, effective_task_id, origin, identifier, label, password)
     finally:
         password = ""
+    if err:
+        return err
 
     # The client's copy of the handle, for scripts/vault.sh save-login. No password.
     notify("vault.login_created", {"profile": profile_name(), "handle": item_id, "origin": origin,
                                    "identifier": identifier, "regenerated": meta is not None})
     return json.dumps({
         "success": True, "handle": item_id, "origin": origin, "identifier": identifier,
-        "identifier_type": id_type, "regenerated": meta is not None,
+        "identifier_type": _identifier_type(identifier), "regenerated": meta is not None,
         "fill": {"success": True, "filled_fields": filled},
         "next": ("Type the identifier into the form's email or username field if it has one, then submit. Do not "
                  "type or read the password. If the site rejects the password, call browser_vault with action "
