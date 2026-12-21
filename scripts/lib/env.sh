@@ -175,11 +175,17 @@ remove_env() {
   replace_file "$1" _env_drop "$(env_target "$1")" "$2"
 }
 
-# has_compose_profile NAME: whether .env's COMPOSE_PROFILES (default core)
-# lists NAME. Whitespace around entries is ignored, so "core, todo" lists todo.
+# compose_profiles: the profile list compose uses, as a comma-separated string:
+# COMPOSE_PROFILES from the caller's environment, else .env, else core.
+compose_profiles() {
+  printf '%s\n' "${COMPOSE_PROFILES:-$(env_get COMPOSE_PROFILES core)}"
+}
+
+# has_compose_profile NAME: whether compose_profiles lists NAME. Whitespace
+# around entries is ignored, so "core, todo" lists todo.
 has_compose_profile() {
   local profiles_csv
-  profiles_csv=",$(env_get COMPOSE_PROFILES core),"
+  profiles_csv=",$(compose_profiles),"
   [[ "${profiles_csv//[[:space:]]/}" == *",$1,"* ]]
 }
 
@@ -193,7 +199,7 @@ compose_with_profile() {
   local extra="$1" csv p
   shift
   local -a args=()
-  csv="${COMPOSE_PROFILES:-$(env_get COMPOSE_PROFILES core)}"
+  csv="$(compose_profiles)"
   local IFS=','
   for p in $csv; do
     p="${p//[[:space:]]/}"

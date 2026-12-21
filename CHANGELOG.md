@@ -8,6 +8,14 @@ the stack under another app.
 
 ## Unreleased
 
+### Fixed
+
+- The tool-calling eval now scores a native `web_search` with a query, or a
+  `web_extract` with a URL, as the SearXNG tool it is rewritten to. The old
+  rewrite events carried no eval id, so `web-fact` failed a model that called
+  native `web_search` even when the rewrite worked. The `rewritten` result
+  note is gone.
+
 ### Added
 
 - `HERMES_EXTRA_WRITE_ROOTS` in `.env` adds paths to `HERMES_WRITE_SAFE_ROOT` on
@@ -42,6 +50,39 @@ the stack under another app.
 
 ### Fixed
 
+- `upgrade.sh`, `backup.sh`, `sessions.sh` and `credentials.sh` print the
+  `bad_input` JSON error line when an unknown option comes before `--json`
+  (`upgrade.sh --bogus --json`); they printed plain text, or for `upgrade.sh`
+  `error: unknown option` with no JSON line. `backup.sh` and `sessions.sh` also
+  name the option when it is missing its value (`--dest needs a value`).
+  Output for valid calls is unchanged.
+- `has_compose_profile` (upgrade hooks, `hermes-upgrade.sh`, `corpus.sh` and
+  others) reads an exported `COMPOSE_PROFILES` before `.env`, as compose does;
+  it read `.env` only. New `compose_profiles` in `scripts/lib/env.sh` returns
+  the effective list.
+- `browser_vault` `enter_code` and `signin_fill` write a one-time code into one-character boxes
+  by the same rule: a run of at least two visible boxes in one form, with no fewer boxes than the
+  code has characters. `enter_code` used to need exactly as many boxes as characters and otherwise
+  wrote the whole code into the first box; it now fills the first run's boxes and leaves extra
+  boxes empty, and with no fitting run answers `no_field` unless the page has another code field.
+  `signin_fill` now skips hidden boxes, and a first box marked `autocomplete=one-time-code` no
+  longer takes the whole code. See `docs/bitwarden.md`.
+- The commented rate-limit block in `searxng/settings.yml` no longer opens a second
+  `server:` key, which dropped `secret_key` when uncommented. Set `limiter: true` in the
+  existing `server:` block and uncomment only `redis:`; `docs/searxng.md` says the same.
+- `coding_continue_task` in opencode-mcp checks for a running task on the session and
+  registers the new task in one lock section. Two continues on one session can no longer
+  both start a prompt.
+- `browser_vault` `create_login` told the model that the site rejected "every generated password" when
+  the user had typed the password the form refused. It now says the typed password does not fit the
+  form and asks for another one.
+- The client gateway's `initialize` lists `tool.generating` in
+  `agentCapabilities._meta["io.github.kaxline.stack"].extensions`
+  (`{"tool.generating": 1}`). It was `{}` although the gateway sends that
+  notification. `compose/client-gateway/ACP.md` describes the field and says a
+  client never sees Hermes `secret`, `sudo` and `vault.*` prompts: the gateway
+  answers them with an empty value. `vault.capture_secret` gets the same answer
+  instead of a "not handled" error; Hermes treats both as a decline.
 - With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
   python.org build for macOS before its **Install Certificates** step) failed
   every `https` request, so `crm.sh key` on a hosted Twenty answered

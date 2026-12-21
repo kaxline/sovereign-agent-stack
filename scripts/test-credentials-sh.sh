@@ -59,4 +59,12 @@ set -e
 [ "$rc2" = 2 ] || fail "unknown option exit $rc2"
 case "$out" in *'"error":"bad_input"'*) ;; *) fail "unknown option: $out" ;; esac
 
+# A bad option before --json still gets the JSON error line.
+set +e
+out="$(run --nope --json 2> /dev/null)"
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "bad option before --json exit $rc"
+case "$out" in *'"error":"bad_input"'*) ;; *) fail "bad option before --json: $out" ;; esac
+
 echo "ok credentials.sh"

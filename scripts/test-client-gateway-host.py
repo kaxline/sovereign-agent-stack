@@ -97,6 +97,15 @@ async def version(c: Checks) -> None:
     await asyncio.wait_for(run, 2)
 
 
+def extensions(c: Checks) -> None:
+    """EXTENSIONS lists the stack methods stack.json describes, and no others."""
+    prefix = "_io.github.kaxline.stack/"
+    schema = json.loads((ROOT / "compose" / "client-gateway" / "schema" / "stack.json").read_text())
+    methods = {m.removeprefix(prefix) for m in schema["x-methods"]}
+    c.expect(all(m.startswith(prefix) for m in schema["x-methods"]), "x-methods names carry the stack prefix")
+    c.expect(set(connection.EXTENSIONS) == methods, f"EXTENSIONS {sorted(connection.EXTENSIONS)} matches x-methods {sorted(methods)}")
+
+
 async def slow_client(c: Checks) -> None:
     limit = connection.OUTBOX_LIMIT
     backend = FakeBackend()
@@ -232,6 +241,7 @@ async def waiting_replies(c: Checks) -> None:
 def main() -> None:
     c = Checks()
     asyncio.run(version(c))
+    extensions(c)
     asyncio.run(slow_client(c))
     asyncio.run(long_replay(c))
     asyncio.run(waiting_replies(c))

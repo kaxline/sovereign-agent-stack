@@ -97,6 +97,7 @@ PLAN=0
 DEST=""
 FROM=""
 SKIP_REQUESTED=""
+jl_scan_json "$@"
 if [[ $# -gt 0 && ( "$1" == create || "$1" == restore ) ]]; then
   CMD="$1"
   shift
@@ -113,12 +114,12 @@ fail() { jl_fail "$1" "$STEP" "$2" "$FAIL_LOG"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --json) JL_JSON=1; shift ;;
+    --json) shift ;;
     --stop) STOP=1; shift ;;
     --plan) PLAN=1; shift ;;
     --with-dirs) WITH_DIRS=1; shift ;;
-    --dest) DEST="${2:-}"; shift 2 || fail bad_input "--dest needs a directory" ;;
-    --from) FROM="${2:-}"; shift 2 || fail bad_input "--from needs a directory" ;;
+    --dest) jl_need_value "$@"; DEST="$2"; shift 2 ;;
+    --from) jl_need_value "$@"; FROM="$2"; shift 2 ;;
     --skip-volume)
       [[ -n "${2:-}" && "$2" != -* ]] || fail bad_input "--skip-volume needs a volume name"
       case " ${SKIP_REQUESTED} " in *" $2 "*) ;; *) SKIP_REQUESTED="${SKIP_REQUESTED:+${SKIP_REQUESTED} }$2" ;; esac

@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing the issue needs explicit approval in chat.
 
-The stack works around this with `compose/hermes/mcp_read_tools.py` and `patch-mcp-read-tools.py` (Boundary CR 0059 R1). Once upstream honours a config list of read tools, delete both, their mounts and `overlays.list` line, and keep `scripts/test-mcp-read-tools.py` as a check on upstream's behaviour if the key name matches.
+The stack works around this with `compose/hermes/mcp_read_tools.py` and `patch-mcp-read-tools.py` (Boundary CR 0059 R1). Once upstream honours a config list of read tools, delete both, their mounts in `docker-compose.yml` and their line in `compose/hermes/overlays.list`, and delete `scripts/test-mcp-read-tools.py` with its line in `scripts/tests.manifest` (or keep both as a check on upstream's behaviour if the key name matches).
 
 ## Before filing
 

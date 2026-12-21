@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing the issue needs explicit approval in chat.
 
-The stack works around this with `compose/hermes/skill_key_redaction.py` and `patch-skill-key-redaction.py` (Boundary CR 0057). Once upstream registers skill keys for exact-value redaction, delete both, their mounts and `overlays.list` line, and `scripts/test-skill-key-redaction.py` (or keep the test as a check on upstream's behaviour).
+The stack works around this with `compose/hermes/skill_key_redaction.py` and `patch-skill-key-redaction.py` (Boundary CR 0057). Once upstream registers skill keys for exact-value redaction, delete both, their mounts in `docker-compose.yml` and their line in `compose/hermes/overlays.list`, and `scripts/test-skill-key-redaction.py` with its line in `scripts/tests.manifest` (or keep both as a check on upstream's behaviour).
 
 ## Before filing
 

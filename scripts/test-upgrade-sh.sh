@@ -81,6 +81,8 @@ expect_error() {
 expect_error 2 bad_input --from v0.4.0 --to v0.3.11
 expect_error 2 bad_input --from main
 expect_error 2 bad_input --to v0.3.11
+# A bad option before --json still gets the JSON error line.
+expect_error 2 bad_input --bogus
 
 # A failing hook stops the upgrade before the start.
 hook v0.3.12 'echo "broken step" >&2; exit 3'
