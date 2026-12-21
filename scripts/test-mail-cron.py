@@ -100,6 +100,15 @@ def main() -> int:
         only_messages = messages.replace("mail-mcp:8000", "elsewhere:1")
         line = cmc.check(home(tmp, "i", only_messages, [{"name": "no list"}]))[0]
         expect("can read messages alongside" in line, f"the warning names messages: {line}")
+        imap = SERVERS.replace("mail-mcp:8000", "email-mcp:8000")
+        got = flagged(home(tmp, "j", imap, [
+            {"name": "imap only", "enabled_toolsets": ["mail"]},
+            {"name": "imap and web", "enabled_toolsets": ["mail", "web"]},
+        ]))
+        expect(got == {"imap and web"}, f"the IMAP add-on's email-mcp is fenced like mail-mcp: {got}")
+        lookalike = SERVERS.replace("mail-mcp:8000", "notmail-mcp:8000")
+        expect(flagged(home(tmp, "k", lookalike, [{"name": "x"}])) == set(),
+               "a host that merely ends in mail-mcp is not a reader")
         expect(cmc.cron_list(tmp / "e" / "config.yaml") == ["hermes-cron", "searxng"], "block list parsed")
         expect(cmc.cron_list(tmp / "a" / "config.yaml") is None, "no cron list")
 

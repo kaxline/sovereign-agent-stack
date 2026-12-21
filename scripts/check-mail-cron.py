@@ -25,13 +25,14 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from hermes_profiles import live_homes  # noqa: E402
 
 # MCP servers that serve other people's text. A job may read any of them, but
 # nothing else beside them.
-READERS = {"mail-mcp:8000": "mail", "messages-mcp:8000": "messages"}
+READERS = {"mail-mcp:8000": "mail", "email-mcp:8000": "mail", "messages-mcp:8000": "messages"}
 SAFE_NATIVE: set[str] = set()  # native toolsets allowed beside them: none
 
 
@@ -125,7 +126,8 @@ def check(home: Path) -> list[str]:
     for label, path in live_homes(home):
         servers = mcp_servers(path / "config.yaml")
         enabled_mcp = {n for n, s in servers.items() if s["enabled"]}
-        kind = {n: k for n in enabled_mcp for url, k in READERS.items() if url in servers[n]["url"]}
+        kind = {n: READERS[urlsplit(servers[n]["url"]).netloc] for n in enabled_mcp
+                if urlsplit(servers[n]["url"]).netloc in READERS}
         readers = set(kind)
         if not readers:
             continue
