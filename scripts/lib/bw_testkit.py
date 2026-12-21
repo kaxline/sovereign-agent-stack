@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import io
 import json
+import logging
 import os
 import secrets
 import socketserver
+import subprocess
 import sys
 import tempfile
 import threading
@@ -717,3 +720,56 @@ def fake_signer(b: Broker, **kwargs):
         yield fake
     finally:
         fake.stop()
+
+
+def image_only(fn):
+    """Mark a test that needs websockets or Chromium, so it runs only in the image drivers."""
+    fn.image_only = True
+    return fn
+
+
+def collect_tests(namespace: dict, *, image: bool) -> list:
+    """The ``test_*`` functions of a test file's namespace, in file order.
+
+    ``image=False`` gives the host tests and ``image=True`` the ones marked
+    ``@image_only``. A new test needs no entry in a list: it runs on the host
+    unless it is marked.
+    """
+    found = [fn for name, fn in namespace.items()
+             if name.startswith("test_") and callable(fn)]
+    return [fn for fn in found if bool(getattr(fn, "image_only", False)) == image]
+
+
+@contextlib.contextmanager
+def captured():
+    """Capture stdout, stderr and every log record at DEBUG."""
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    root = logging.getLogger()
+    old_level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            yield buf
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(old_level)
+
+
+def broker_cli(b: Broker, *args):
+    # The same two variables the broker container sets, which is where vault.sh runs this.
+    env = {"PATH": b.env["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "BITWARDEN_LISTEN": b.env["BITWARDEN_LISTEN"],
+           "BITWARDEN_API_TOKEN_FILE": b.env["BITWARDEN_API_TOKEN_FILE"]}
+    out = subprocess.run([sys.executable, "-m", "broker.cli", *args], cwd=BROKER_PKG, env=env,
+                         capture_output=True, text=True, timeout=60)
+    b.bodies.append(out.stdout + out.stderr)
+    return out.returncode, out.stdout, out.stderr
+
+
+def unlock_cli(b: Broker, *args, stdin: str = ""):
+    env = {"PATH": b.env["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "BITWARDEN_SYNC_SOCKET": str(b.socket)}
+    out = subprocess.run([sys.executable, "-m", "broker.unlock", *args], cwd=BROKER_PKG, env=env,
+                         input=stdin, capture_output=True, text=True, timeout=60)
+    b.bodies.append(out.stdout + out.stderr)
+    return out.returncode, out.stdout + out.stderr

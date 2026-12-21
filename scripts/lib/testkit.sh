@@ -10,6 +10,9 @@
 # is /bin/sh on Debian and Ubuntu, does not. A test may replace this trap.
 trap 'exit 143' TERM
 
+# The repo this file was sourced from, for the scripts/lib modules it runs.
+_tk_home="${REPO:-${ROOT:-}}"
+
 # compose_cat ROOT: the text of every compose file that defines the stack's
 # services, docker-compose.yml then addons/<id>/compose.yml in id order (the
 # list scripts/lib/compose_text.py's compose_files gives).
@@ -107,33 +110,8 @@ load_fns() {
 # line and it last. With the second argument, that last line's phase must
 # equal it. Fails otherwise. Uses the host python3.
 assert_json_lines() {
-  _tk_msg="$(python3 -c '
-import json, sys
-lines = open(sys.argv[1]).read().split("\n")
-if lines and lines[-1] == "":
-    lines.pop()
-if not lines:
-    print("no lines"); sys.exit(1)
-final = 0
-for n, line in enumerate(lines, 1):
-    try:
-        o = json.loads(line)
-    except ValueError:
-        print("line %d is not JSON: %s" % (n, line)); sys.exit(1)
-    if not isinstance(o, dict) or not isinstance(o.get("phase"), str):
-        print("line %d has no string phase: %s" % (n, line)); sys.exit(1)
-    if o["phase"] not in ("setup", "pull", "done", "error"):
-        print("line %d has phase %s" % (n, o["phase"])); sys.exit(1)
-    if o["phase"] in ("done", "error"):
-        final += 1
-        if n != len(lines):
-            print("line %d is %s but is not last" % (n, o["phase"])); sys.exit(1)
-if final != 1:
-    print("want one done or error line, got %d" % final); sys.exit(1)
-want = sys.argv[2] if len(sys.argv) > 2 else ""
-if want and json.loads(lines[-1])["phase"] != want:
-    print("last line is %s, want %s" % (json.loads(lines[-1])["phase"], want)); sys.exit(1)
-' "$1" "${2:-}")" || fail "assert_json_lines $1: ${_tk_msg}"
+  _tk_msg="$(python3 -I "${_tk_home:-${REPO:-${ROOT:-}}}/scripts/lib/testkit_json_lines.py" "$1" "${2:-}")" \
+    || fail "assert_json_lines $1: ${_tk_msg}"
 }
 
 # registration_harness [ADDON...]: sets up a test of the bootstrap's add-on MCP
@@ -230,93 +208,14 @@ expect_calls() {
 # as /NAME.py), and every scripts/lib module a Python file imports. Scripts a
 # shell file only runs are not followed; pass them as EXTRA. Everything keeps
 # its path. Fails when a file is missing or a source line can't be resolved.
-# The repo root is $REPO, else $ROOT. Uses the host python3.
+# The repo root is $REPO, else $ROOT. Uses the host python3
+# (scripts/lib/testkit_stack.py).
 testkit_stack() {
   _tk_repo="${REPO:-${ROOT:-}}"
   [ -n "$_tk_repo" ] || fail "testkit_stack: set REPO or ROOT to the repo root"
   mkdir -p "$1" || fail "testkit_stack: cannot create $1"
-  _tk_msg="$(python3 -c '
-import ast, os, re, shutil, sys
-
-repo, dest = sys.argv[1], sys.argv[2]
-LIB = "scripts/lib"
-# A source command at the start of a line or after ; && || then do.
-SOURCE = re.compile(r"(?:^|;|&&|\|\||\bthen|\bdo)\s*(?:source|\.)\s+(\S.*)")
-SH_NAME = re.compile(r"/([A-Za-z0-9_.-]+\.sh)\b")
-PY = re.compile(r"/scripts/((?:lib/)?[A-Za-z0-9_-]+\.py)\b")
-LIB_PY = re.compile(r"/([A-Za-z0-9_]+\.py)\b")
-todo, seen = [], set()
-
-def need(rel, why):
-    if not os.path.exists(os.path.join(repo, rel)):
-        print("%s not found (needed by %s)" % (rel, why)); sys.exit(1)
-    todo.append(rel)
-
-def imports(rel, text):
-    for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.Import):
-            mods = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            mods = [node.module]
-        else:
-            continue
-        for mod in mods:
-            top = LIB + "/" + mod.split(".")[0]
-            if os.path.isfile(os.path.join(repo, top + ".py")):
-                need(top + ".py", rel)
-            elif os.path.isdir(os.path.join(repo, top)):
-                need(top, rel)
-
-def sources(rel, text):
-    in_lib = os.path.dirname(rel) == LIB
-    for line in text.splitlines():
-        if line.lstrip().startswith("#"):
-            continue
-        m = SOURCE.search(line)
-        if m:
-            arg, name = m.group(1), SH_NAME.search(m.group(1))
-            if name and "scripts/lib/" in arg:
-                need(LIB + "/" + name.group(1), rel)
-            elif name and arg.lstrip("\"").startswith("$(dirname"):
-                need(os.path.dirname(rel) + "/" + name.group(1), rel)
-            else:
-                print("%s: cannot resolve source %s" % (rel, arg)); sys.exit(1)
-        for name in PY.findall(line):
-            need("scripts/" + name, rel)
-        if in_lib:
-            for name in LIB_PY.findall(line):
-                if os.path.isfile(os.path.join(repo, LIB, name)):
-                    need(LIB + "/" + name, rel)
-
-for rel in sys.argv[3:]:
-    need(rel, "the test")
-while todo:
-    rel = todo.pop()
-    if rel in seen:
-        continue
-    seen.add(rel)
-    path = os.path.join(repo, rel)
-    if os.path.isdir(path):
-        for base, dirs, files in os.walk(path):
-            dirs[:] = [d for d in dirs if d != "__pycache__"]
-            for f in files:
-                if f.endswith(".py"):
-                    todo.append(os.path.relpath(os.path.join(base, f), repo))
-        continue
-    text = open(path, encoding="utf-8").read()
-    if rel.endswith(".sh"):
-        sources(rel, text)
-    elif rel.endswith(".py"):
-        imports(rel, text)
-for rel in sorted(seen):
-    src, dst = os.path.join(repo, rel), os.path.join(dest, rel)
-    os.makedirs(os.path.dirname(dst), exist_ok=True)
-    if os.path.isdir(src):
-        shutil.copytree(src, dst, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("__pycache__"))
-    else:
-        shutil.copy2(src, dst)
-' "$_tk_repo" "$@")" || fail "testkit_stack: ${_tk_msg}"
+  _tk_msg="$(python3 -I "${_tk_home:-${_tk_repo}}/scripts/lib/testkit_stack.py" "$_tk_repo" "$@")" \
+    || fail "testkit_stack: ${_tk_msg}"
 }
 
 # testkit_addon_stack DIR [EXTRA...]: testkit_stack for scripts/addon.sh. The

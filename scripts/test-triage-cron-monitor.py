@@ -36,7 +36,9 @@ LIB = ROOT / "scripts" / "lib"
 
 def host_checks() -> None:
     shell = (LIB / "triage-cron.sh").read_text()
-    expect("watermark_url=" in shell, "triage-cron.sh passes watermark_url")
+    request = (LIB / "triage_request.py").read_text()
+    expect("triage_request.py" in shell and ":8000/watermark" in shell, "triage-cron.sh passes the watermark URL to triage_request.py")
+    expect("watermark_url=watermark_url" in request, "triage_request.py sends watermark_url")
     expect("monitor_url" not in shell, "triage-cron.sh no longer builds a monitor_url")
     py = (LIB / "hermes_triage_cron.py").read_text()
     expect(not re.search(r"monitor_url\s*=\s*req", py), "hermes_triage_cron.py never creates a monitor_url job")
