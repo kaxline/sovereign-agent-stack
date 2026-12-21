@@ -188,17 +188,7 @@ need_account() {
 # members_of_object: the JSON object on stdin as the members of a done line
 # (no braces). A key named phase is dropped. Fails when stdin is not an object.
 members_of_object() {
-  stack_python -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-except ValueError:
-    sys.exit(1)
-if not isinstance(d, dict):
-    sys.exit(1)
-d.pop("phase", None)
-sys.stdout.write(json.dumps(d, separators=(",", ":"))[1:-1])
-'
+  stack_python -I "${ROOT}/scripts/lib/stdin_readers.py" members
 }
 
 # --- Docker ---------------------------------------------------------------

@@ -236,18 +236,7 @@ jl_read_input() {
   for k in "$@"; do
     [[ "$k" =~ ^[A-Za-z0-9_]+$ ]] || jl_fail bad_input "" "jl_read_input: bad key ${k}"
   done
-  out="$(stack_python -c '
-import json, shlex, sys
-try:
-    d = json.load(sys.stdin)
-except Exception:
-    sys.exit(1)
-if not isinstance(d, dict):
-    sys.exit(1)
-for k in sys.argv[1:]:
-    v = d.get(k)
-    print("in_%s=%s" % (k, shlex.quote(v if isinstance(v, str) else "")))
-' "$@" 2> /dev/null)" || jl_fail bad_input "" "stdin is not a JSON object"
+  out="$(stack_python -I "${ROOT}/scripts/lib/stdin_readers.py" read-input "$@" 2> /dev/null)" || jl_fail bad_input "" "stdin is not a JSON object"
   eval "$out"
 }
 

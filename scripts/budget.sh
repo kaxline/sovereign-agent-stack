@@ -923,23 +923,7 @@ cmd_connect_cli() {
     lines="$(printf '{"server":"%s","password":"%s"}' "$(jl_escape_exact "$url")" "$(jl_escape_exact "$pw")" \
       | "${BASH_SOURCE[0]}" budgets --json 2> /dev/null || true)"
     # One line per answer: "ok N ID" or "error MESSAGE", fields split on tabs.
-    found="$(printf '%s\n' "$lines" | stack_python -c '
-import json, sys
-for line in sys.stdin:
-    try:
-        d = json.loads(line)
-    except ValueError:
-        continue
-    if not isinstance(d, dict):
-        continue
-    if d.get("phase") == "done":
-        b = [x for x in d.get("budgets") or [] if isinstance(x, dict)]
-        print("ok\t%d\t%s" % (len(b), b[0].get("sync_id", "") if len(b) == 1 else ""))
-        break
-    if d.get("phase") == "error":
-        print("error\t%s" % d.get("message", ""))
-        break
-')"
+    found="$(printf '%s\n' "$lines" | stack_python -I "${ROOT}/scripts/lib/stdin_readers.py" budgets)"
     IFS=$'\t' read -r msg n id <<< "$found"
     [[ "$msg" != error ]] || jl_die "couldn't list the budgets: ${n}"
     [[ "$msg" == ok ]] || jl_die "couldn't list the budgets: budget.sh budgets printed no result"

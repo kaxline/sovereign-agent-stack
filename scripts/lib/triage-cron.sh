@@ -84,15 +84,7 @@ triage_cron() {
   if [[ "$action" == "create" ]]; then triage_watermark_check "$host"; fi
 
   local request
-  request="$(python3 -c '
-import json, sys
-action, name, toolset, schedule, deliver, prompt_file, watermark_url = sys.argv[1:8]
-req = {"action": action, "name": name, "toolsets": [toolset]}
-if action == "create":
-    req.update(schedule=schedule, deliver=deliver, prompt=open(prompt_file).read(),
-               watermark_url=watermark_url)
-print(json.dumps(req))
-' "$action" "$_tc_name" "$toolset" "$schedule" "$deliver" "$prompt_file" "http://${host}:8000/watermark")"
+  request="$(python3 -I "${ROOT:-.}/scripts/lib/triage_request.py" "$action" "$_tc_name" "$toolset" "$schedule" "$deliver" "$prompt_file" "http://${host}:8000/watermark")"
 
   docker compose exec -T -u hermes -w /tmp hermes /opt/hermes/.venv/bin/python - "$request" \
     < scripts/lib/hermes_triage_cron.py
