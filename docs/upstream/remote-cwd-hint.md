@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing the issue needs explicit approval in chat.
 
-The stack works around this with `compose/hermes/remote_cwd_hint.py` and `patch-remote-cwd-hint.py` (Boundary CR 0056 R1). Once upstream names the ssh working directory and rebuilds a warm agent's prompt after a move, delete both, their mounts and `overlays.list` line, and `scripts/test-remote-cwd-hint.py` (or keep the test as a check on upstream's behaviour).
+The stack works around this with `compose/hermes/remote_cwd_hint.py` and `patch-remote-cwd-hint.py` (Boundary CR 0056 R1). Once upstream names the ssh working directory and rebuilds a warm agent's prompt after a move, delete both, their mounts in `docker-compose.yml` and their line in `compose/hermes/overlays.list`, and `scripts/test-remote-cwd-hint.py` with its line in `scripts/tests.manifest` (or keep both as a check on upstream's behaviour).
 
 ## Before filing
 

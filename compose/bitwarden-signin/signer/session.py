@@ -33,68 +33,11 @@ import time
 
 from . import browser, cookies, scrub, snapshot
 from .cookies import normalize_origin
+from .fields import CLASSIFY_FUNCTION, WRITE_FUNCTION, fill_mode
 
 SETTLE_SECONDS = 0.3
 READY_SECONDS = 10.0
 WORLD = "bitwarden-signin"
-
-# Returns what ``fill`` needs to decide on a target; it is never passed the value.
-# ``boxes`` counts the run of one-character inputs that starts at this element
-# (same form, adjacent in document order); ``first`` is false when the input
-# before it in that order is itself a one-character input.
-_RUN_HELPERS = r"""
-  const skipped = ["hidden", "submit", "button", "reset", "file", "image", "checkbox", "radio"];
-  const isBox = (e) => e instanceof HTMLInputElement && e.maxLength === 1 && !skipped.includes(e.type)
-    && !e.disabled && !e.readOnly;
-  const scope = (e) => Array.from((e.form || e.getRootNode()).querySelectorAll("input"))
-    .filter((i) => i.form === e.form);
-  const runFrom = (e) => {
-    const all = scope(e);
-    const at = all.indexOf(e);
-    const run = [];
-    for (let i = at; i >= 0 && i < all.length && isBox(all[i]); i++) run.push(all[i]);
-    return { run, first: at <= 0 || !isBox(all[at - 1]) };
-  };
-"""
-
-CLASSIFY_FUNCTION = "function () {" + _RUN_HELPERS + r"""
-  const el = this;
-  const out = { connected: el.isConnected === true, input: false, password: false, otp: false, boxes: 0,
-                first: false };
-  if (!(el instanceof HTMLInputElement)) return out;
-  out.input = true;
-  out.password = el.type === "password" && !el.disabled && !el.readOnly;
-  const tokens = String(el.autocomplete || "").toLowerCase().split(/\s+/);
-  out.otp = tokens.includes("one-time-code") && !skipped.includes(el.type) && !el.disabled && !el.readOnly;
-  if (isBox(el)) {
-    const r = runFrom(el);
-    out.boxes = r.run.length;
-    out.first = r.first;
-  }
-  return out;
-}"""
-
-# Writes ``value`` (an argument, never part of this source) into this element,
-# or one character per box along the run that starts here when ``mode`` is
-# "boxes". The native setter is taken from this isolated world's prototype.
-WRITE_FUNCTION = "function (value, mode) {" + _RUN_HELPERS + r"""
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-  const put = (el, part) => {
-    el.focus();
-    setter.call(el, part);
-    el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText" }));
-    el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-  };
-  const chars = Array.from(value);
-  if (mode === "boxes") {
-    const run = runFrom(this).run;
-    if (chars.length > run.length) return 0;
-    chars.forEach((c, i) => put(run[i], c));
-    return chars.length;
-  }
-  put(this, value);
-  return 1;
-}"""
 
 FOCUS_FUNCTION = r"""function () {
   this.focus();
@@ -185,14 +128,8 @@ class Session:
         with self._action():
             self._origin(allowed)
             _, obj = self._resolve(ref)
-            kind = self._classify(obj)
-            if field == "password" and kind["password"]:
-                mode = "single"
-            elif field == "totp" and kind["otp"]:
-                mode = "single"
-            elif field == "totp" and kind["first"] and kind["boxes"] >= 2 and len(value) <= kind["boxes"]:
-                mode = "boxes"
-            else:
+            mode = fill_mode(field, self._classify(obj), value)
+            if mode is None:
                 raise SessionError("not_a_secret_field")
             self.scrubber.add(value)
             wrote = self._call_on(obj, WRITE_FUNCTION, [{"value": value}, {"value": mode}])

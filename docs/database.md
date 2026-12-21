@@ -111,14 +111,16 @@ database.
    This writes `compose/postgres/services/my_integration.env` (gitignored,
    mode 600) with `DB_SERVICE_PASSWORD` and a ready `DATABASE_URL`. The slug
    must match `[a-z][a-z0-9_]{0,57}`. It becomes the schema name and the
-   `svc_<slug>` role. The `.example` next to it documents the format.
+   `svc_<slug>` role. The command prints the file's path and the compose lines the service needs.
 
 2. Make the integration start the database. Append its profile to the
    `x-db-profiles` anchor at the top of `docker-compose.yml`:
 
    ```yaml
-   x-db-profiles: &db-profiles ["db", "my_integration"]
+   x-db-profiles: &db-profiles ["db", "todo", "my_integration"]
    ```
+
+   Append to the list; keep the profiles already there (`todo` and any others).
 
    All four db services read that anchor, so enabling the integration's
    profile starts Postgres and the provisioner too.

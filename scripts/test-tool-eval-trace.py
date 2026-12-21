@@ -50,7 +50,7 @@ assert LOOP.read_text() == PRISTINE, "loop untouched without recovery"
 run_patch("patch-text-tool-call-recovery.py")
 run_patch("patch-block-native-web-tools.py")
 out = run_patch("patch-tool-eval-trace.py")
-assert "patched loop" in out and "patched web rewrite log" in out, out
+assert "patched loop" in out and "web rewrite" not in out, out
 assert "already applied (loop " in run_patch("patch-tool-eval-trace.py")
 text = LOOP.read_text()
 assert text.count(TRACE) == 1, text.count(TRACE)
@@ -134,6 +134,24 @@ bridged = call("tool_call", {"calls": [{"name": "browser_vault", "arguments": {"
                                        {"name": "web_search", "arguments": {"query": "q"}}]})
 names = tt.tool_call_names([bridged])
 checks.expect(names == ["tool_call", "browser_vault.enter_code", "mcp__searxng__searxng_web_search"], f"bridge: {names}")
+
+# A native web call is recorded under the MCP name only when patch-block-native-web-tools.py
+# would rewrite it; a call it would refuse keeps the native name and fails the eval.
+S, U = "mcp__searxng__searxng_web_search", "mcp__searxng__web_url_read"
+for name, args, want in [
+    ("web_search", {"query": "q"}, S),
+    ("web_search", {"q": " q "}, S),
+    ("web_search", '{"query": "q"}', S),
+    ("web_search", {}, "web_search"),
+    ("web_search", {"query": "  "}, "web_search"),
+    ("web_search", "not json", "web_search"),
+    ("web_extract", {"url": "https://example.com"}, U),
+    ("web_extract", {"query": "https://example.com"}, U),
+    ("web_extract", {"query": "example"}, "web_extract"),
+    ("web_extract", {}, "web_extract"),
+]:
+    names = tt.tool_call_names([call(name, args)])
+    checks.expect(names == [want], f"{name} {args!r}: {names}")
 
 checks.finish("tool_eval_trace: ok")
 hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + IMAGE_DRIVER)

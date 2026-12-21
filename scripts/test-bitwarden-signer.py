@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import hermes_image  # noqa: E402
 from origin_cases import ORIGIN_CASES  # noqa: E402
-from testkit import expect  # noqa: E402
+from otp_box_cases import OTP_BOX_CASES, first_visible, form_of  # noqa: E402
+from testkit import expect, soft_skip  # noqa: E402
 
 SIGNER_SRC = ROOT / "compose" / "bitwarden-signin"
 BROKER_SRC = ROOT / "compose" / "bitwarden-broker"
@@ -31,7 +32,7 @@ sys.path.insert(0, str(SIGNER_SRC))
 sys.path.insert(0, str(BROKER_SRC))
 
 from broker import digest_redaction, origins  # noqa: E402
-from signer import cookies, scrub, snapshot  # noqa: E402
+from signer import cookies, fields, scrub, snapshot  # noqa: E402
 
 MARKER = "«redacted-vault-secret»"
 SECRET = "pa ss&wö\r\nrd/CANARY+1="
@@ -68,6 +69,95 @@ def test_scrub_replaces_each_form() -> None:
     expect(s.apply(SECRET) == SECRET, "clear forgets values")
     s.add("")
     expect(s.apply("abc") == "abc", "empty value ignored")
+
+
+# Runs fields.CLASSIFY_FUNCTION, then WRITE_FUNCTION when a case has a mode, on one target input of a
+# DOM stand-in. Unlike the broker's driver, inputs are HTMLInputElement instances with a value
+# accessor on the prototype, forms answer querySelectorAll("input"), and getRootNode gives the page.
+BOX_JS_DRIVER = r"""
+const [classifySrc, writeSrc, cases] = JSON.parse(require("fs").readFileSync(0, "utf8"));
+class Event { constructor(type) { this.type = type; } }
+class InputEvent extends Event {}
+class HTMLInputElement {
+  get value() { return this._value; }
+  set value(v) { this._value = String(v); }
+  getRootNode() { return this._root; }
+  getClientRects() { return this.hidden ? [] : [1]; }
+  focus() {}
+  dispatchEvent(e) { this.events.push(e.type); }
+}
+Object.assign(globalThis, { Event, InputEvent, HTMLInputElement,
+  getComputedStyle: (el) => ({ display: el.hidden ? "none" : "block", visibility: "visible" }) });
+const classify = eval("(" + classifySrc + ")");
+const write = eval("(" + writeSrc + ")");
+const out = [];
+for (const c of cases) {
+  const all = [];
+  const inputs = (keep) => (sel) => (sel === "input" ? all.filter(keep) : []);
+  const root = { querySelectorAll: inputs(() => true) };
+  const forms = {};
+  const formOf = (name) => (forms[name] ||= { querySelectorAll: inputs((e) => e.form === forms[name]) });
+  for (const spec of c.dom) {
+    const el = new HTMLInputElement();
+    Object.assign(el, { _value: "", _root: root, type: "text", maxLength: spec.maxLength ?? -1,
+      autocomplete: spec.autocomplete || "", disabled: false, readOnly: false, isConnected: true,
+      hidden: !!spec.hidden, events: [], form: spec.form ? formOf(spec.form) : null });
+    all.push(el);
+  }
+  const target = all[c.target];
+  const kind = classify.call(target);
+  const wrote = c.mode ? write.call(target, c.value, c.mode) : null;
+  out.push({ kind, wrote, values: all.map((e) => e.value), events: all.map((e) => e.events.join(",")) });
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def _run_box_driver(node: str, cases: list) -> list:
+    import subprocess
+    proc = subprocess.run([node, "-e", BOX_JS_DRIVER], capture_output=True, text=True, timeout=60,
+                          input=json.dumps([fields.CLASSIFY_FUNCTION, fields.WRITE_FUNCTION, cases]))
+    expect(proc.returncode == 0, f"node driver failed:\n{proc.stderr}")
+    return json.loads(proc.stdout)
+
+
+# The code-box cases the broker's test also runs through its _TOTP_FUNCTION
+# (scripts/lib/otp_box_cases.py), here as the agent drives them: classify the
+# first visible box, decide with fill_mode, then write.
+def test_fill_boxes_match_broker() -> None:
+    import shutil
+    node = shutil.which("node")
+    if node is None:
+        soft_skip("test_fill_boxes_match_broker (no node)")
+        return
+    pages = []
+    for c in OTP_BOX_CASES:
+        hidden = set(c.get("hidden", ()))
+        pages.append({"value": c["code"], "target": first_visible(c), "mode": None, "dom": [
+            {"maxLength": 1, "form": form_of(c, i), "hidden": i in hidden,
+             "autocomplete": "one-time-code" if i == 0 and c.get("one_time_code_first") else ""}
+            for i in range(c["boxes"])]})
+    for page, got in zip(pages, _run_box_driver(node, pages)):
+        page["mode"] = fields.fill_mode("totp", got["kind"], page["value"])
+    for c, page, got in zip(OTP_BOX_CASES, pages, _run_box_driver(node, pages)):
+        if c["want"] is None:
+            expect(page["mode"] is None or got["wrote"] == 0, f"{c['name']}: refused, got {page['mode']} {got}")
+            expect(not any(got["values"]), f"{c['name']}: nothing written: {got}")
+        else:
+            expect(page["mode"] == "boxes" and got["wrote"] == len(c["code"]), f"{c['name']}: {page['mode']} {got}")
+            expect(got["values"] == c["want"], f"{c['name']}: values {got['values']}")
+            expect(all(e == ("input,change" if v else "") for v, e in zip(got["values"], got["events"])),
+                   f"{c['name']}: events {got['events']}")
+
+
+def test_fill_mode() -> None:
+    box = {"password": False, "otp": False, "boxes": 6, "first": True}
+    expect(fields.fill_mode("totp", box, "123456") == "boxes", "first of six boxes")
+    expect(fields.fill_mode("totp", {**box, "first": False}, "123456") is None, "not the first box")
+    expect(fields.fill_mode("totp", {**box, "boxes": 1}, "1") is None, "a lone box")
+    expect(fields.fill_mode("totp", {**box, "otp": True}, "123456") == "single", "a one-time-code field")
+    expect(fields.fill_mode("password", {**box, "password": True}, "pw") == "single", "a password field")
+    expect(fields.fill_mode("password", box, "pw") is None, "a password into a box")
 
 
 def _name(value, sources):
@@ -809,7 +899,8 @@ def main() -> None:
                test_scrub_replaces_each_form, test_reduce_drops_values,
                test_reduce_skips_field_descendants, test_reduce_placeholder_name_kept,
                test_reduce_real_chromium_tree, test_reduce_refs_stable_order,
-               test_select_parent_domain_and_excludes_sibling_and_idp):
+               test_select_parent_domain_and_excludes_sibling_and_idp, test_fill_mode,
+               test_fill_boxes_match_broker):
         fn()
     print("ok")
     hermes_image.maybe_run(IMAGE_DRIVER, mounts=[(str(SIGNER_SRC), "/signin-src")],

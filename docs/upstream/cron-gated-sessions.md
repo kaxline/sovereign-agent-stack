@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing the issue needs explicit approval in chat.
 
-The stack works around this with `compose/hermes/cron_gated_sessions.py` and `patch-cron-gated-sessions.py` (Boundary CR 0033). Once upstream fixes it, delete both, the two `run_patch`/mount lines and `scripts/test-cron-gated-sessions.py`.
+The stack works around this with `compose/hermes/cron_gated_sessions.py` and `patch-cron-gated-sessions.py` (Boundary CR 0033). Once upstream fixes it, delete both, their mounts in `docker-compose.yml`, the `patch-cron-gated-sessions.py` line in `compose/hermes/overlays.list`, and `scripts/test-cron-gated-sessions.py` with its line in `scripts/tests.manifest`.
 
 ## Before filing
 

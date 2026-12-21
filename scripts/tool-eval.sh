@@ -344,18 +344,11 @@ def tools_for(cid: str):
     names = []
     outcomes = []
     recovered = False
-    rewritten = False
     bridge = []
     content_lens = []
     timestamps = []
     for ev in traces:
         if ev.get("eval_id") != cid:
-            continue
-        if ev.get("kind") == "web_rewrite":
-            rewritten = True
-            to = ev.get("to")
-            if to:
-                names.append(to)
             continue
         if ev.get("kind") != "assistant_turn":
             continue
@@ -378,7 +371,7 @@ def tools_for(cid: str):
     lr = last_by_id.get(cid) or {}
     if not names and lr.get("tools"):
         names.extend(lr["tools"])
-    return names, outcomes, recovered, rewritten, bridge, lr, content_lens, timestamps
+    return names, outcomes, recovered, bridge, lr, content_lens, timestamps
 
 def as_num(val):
     if val is None or val is False:
@@ -435,7 +428,7 @@ for c in cases:
         print(f"{cid:<18} {'SKIP':<8} {'gate='+gate:<24} -")
         skipped += 1
         continue
-    names, outcomes, recovered, rewritten, bridge, lr, content_lens, timestamps = tools_for(cid)
+    names, outcomes, recovered, bridge, lr, content_lens, timestamps = tools_for(cid)
     uniq = []
     for n in names:
         if n not in uniq:
@@ -534,8 +527,6 @@ for c in cases:
             result = "PASS"
             if recovered:
                 reason = "recovered"
-            elif rewritten:
-                reason = "rewritten"
         else:
             result = "FAIL"
             if bridge and not hit:

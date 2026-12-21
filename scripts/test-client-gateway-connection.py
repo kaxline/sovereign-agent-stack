@@ -51,7 +51,7 @@ async def checks(c: Checks) -> None:
         c.expect(caps["promptCapabilities"]["embeddedContext"] is True, "embeddedContext advertised")
         c.expect(caps["mcpCapabilities"]["http"] is True, "mcp http advertised")
         c.expect(set(caps["sessionCapabilities"]) >= {"list", "resume", "close", "delete"}, "session caps")
-        c.expect(isinstance(caps["_meta"][NS]["extensions"], dict), "extensions listed under the namespace")
+        c.expect(caps["_meta"][NS]["extensions"].get("tool.generating") == 1, f"extensions lists tool.generating: {caps['_meta']}")
         c.expect(init["agentInfo"]["name"] == "hermes", f"agentInfo names the identity: {init['agentInfo']}")
         from client_gateway.connection import AGENT_VERSION
 

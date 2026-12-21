@@ -240,6 +240,16 @@ snapshot — role, name, visible text and a ref per actionable node, no input va
 continues a step at a time. `signin_fill` is the only action that writes a password or a code, and
 only into a password field or a one-time-code field; `signin_type` refuses a password field.
 
+When a site splits the code into one-character boxes, `enter_code` in the agent's tab and
+`signin_fill` in the signer apply one rule. The boxes must be a run of at least two visible, enabled
+one-character inputs, next to each other among one form's inputs, with no fewer boxes than the code
+has characters. The first boxes take one character each and any further boxes stay empty; a hidden
+box ends the run. `enter_code` takes the first such run on the page. `signin_fill` takes the run
+that starts at the box the agent names and refuses any other box with `not_a_secret_field`. A
+one-character box never takes the whole code: where no run fits, `enter_code` writes the code into
+the best code field that is not a box, or fails with `no_field`. The layouts both sides are tested
+against are in `scripts/lib/otp_box_cases.py`.
+
 ### Which page the signer opens
 
 A login is usually saved the first time someone sees a login screen, so the item's URI is often an
