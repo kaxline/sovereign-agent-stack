@@ -38,6 +38,13 @@ the stack under another app.
 
 ### Fixed
 
+- The client gateway's `initialize` lists `tool.generating` in
+  `agentCapabilities._meta["io.github.kaxline.stack"].extensions`
+  (`{"tool.generating": 1}`). It was `{}` although the gateway sends that
+  notification. `compose/client-gateway/ACP.md` describes the field and says a
+  client never sees Hermes `secret`, `sudo` and `vault.*` prompts: the gateway
+  answers them with an empty value. `vault.capture_secret` gets the same answer
+  instead of a "not handled" error; Hermes treats both as a decline.
 - With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
   python.org build for macOS before its **Install Certificates** step) failed
   every `https` request, so `crm.sh key` on a hosted Twenty answered
