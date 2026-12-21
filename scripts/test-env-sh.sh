@@ -153,6 +153,7 @@ EOF
 # --- lib/env.sh: has_compose_profile --------------------------------------------
 # Whitespace around entries doesn't hide them; a prefix doesn't match.
 p="${tmp}/profiles.env"
+unset COMPOSE_PROFILES
 ENV_FILE="${tmp}/none.env" has_compose_profile core || fail "has_compose_profile: core is the default"
 printf 'COMPOSE_PROFILES="a, b"\n' > "$p"
 ENV_FILE="$p" has_compose_profile a || fail "has_compose_profile a in \"a, b\""
@@ -160,6 +161,12 @@ ENV_FILE="$p" has_compose_profile b || fail "has_compose_profile b in \"a, b\""
 if ENV_FILE="$p" has_compose_profile core; then fail "has_compose_profile: core listed in \"a, b\""; fi
 printf 'COMPOSE_PROFILES=core,mail-drafts\n' > "$p"
 if ENV_FILE="$p" has_compose_profile mail; then fail "has_compose_profile: mail matched mail-drafts"; fi
+# An exported COMPOSE_PROFILES wins over .env, as it does for compose.
+COMPOSE_PROFILES="core,todo" ENV_FILE="$p" has_compose_profile todo || fail "has_compose_profile: exported todo ignored"
+if COMPOSE_PROFILES="core,todo" ENV_FILE="$p" has_compose_profile a; then fail "has_compose_profile: .env read despite exported COMPOSE_PROFILES"; fi
+[ "$(COMPOSE_PROFILES="x, y" ENV_FILE="$p" compose_profiles)" = "x, y" ] || fail "compose_profiles: environment"
+[ "$(ENV_FILE="$p" compose_profiles)" = "core,mail-drafts" ] || fail "compose_profiles: .env"
+[ "$(ENV_FILE="${tmp}/none.env" compose_profiles)" = core ] || fail "compose_profiles: default core"
 # corpus.sh and kb-eval-fixture.sh check rag with it rather than matching the list inline.
 for f in corpus.sh kb-eval-fixture.sh; do
   grep -q 'has_compose_profile rag' "${ROOT}/scripts/${f}" || fail "${f}: use has_compose_profile"

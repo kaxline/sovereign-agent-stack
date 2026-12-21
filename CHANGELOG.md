@@ -38,6 +38,16 @@ the stack under another app.
 
 ### Fixed
 
+- `upgrade.sh`, `backup.sh`, `sessions.sh` and `credentials.sh` print the
+  `bad_input` JSON error line when an unknown option comes before `--json`
+  (`upgrade.sh --bogus --json`); they printed plain text, or for `upgrade.sh`
+  `error: unknown option` with no JSON line. `backup.sh` and `sessions.sh` also
+  name the option when it is missing its value (`--dest needs a value`).
+  Output for valid calls is unchanged.
+- `has_compose_profile` (upgrade hooks, `hermes-upgrade.sh`, `corpus.sh` and
+  others) reads an exported `COMPOSE_PROFILES` before `.env`, as compose does;
+  it read `.env` only. New `compose_profiles` in `scripts/lib/env.sh` returns
+  the effective list.
 - With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
   python.org build for macOS before its **Install Certificates** step) failed
   every `https` request, so `crm.sh key` on a hosted Twenty answered

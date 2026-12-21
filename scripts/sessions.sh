@@ -58,6 +58,7 @@ source "${ROOT}/scripts/lib/python.sh"
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
 jl_init
+jl_scan_json "$@"
 
 MODULE="${ROOT}/scripts/lib/sessions_move.py"
 CMD="${1:-}"
@@ -79,10 +80,10 @@ esac
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --json) JL_JSON=1; shift ;;
-    --dest) DEST="${2:-}"; shift 2 || fail bad_input "--dest needs a directory" ;;
-    --from) FROM="${2:-}"; shift 2 || fail bad_input "--from needs a directory" ;;
-    --profile) PROFILES+=("${2:-}"); shift 2 || fail bad_input "--profile needs a name" ;;
+    --json) shift ;;
+    --dest) jl_need_value "$@"; DEST="$2"; shift 2 ;;
+    --from) jl_need_value "$@"; FROM="$2"; shift 2 ;;
+    --profile) jl_need_value "$@"; PROFILES+=("$2"); shift 2 ;;
     -h | --help) script_help "$0"; exit 0 ;;
     *) fail bad_input "unknown option $1" ;;
   esac

@@ -237,4 +237,8 @@ SESSIONS_PY="$(py_in "$dst")" "${ROOT}/scripts/sessions.sh" import --from "${tmp
   && fail "import without a manifest succeeded"
 grep -q '"error":"bad_input"' "${tmp}/bad.jsonl" || fail "missing manifest is not bad_input"
 
+# A bad option before --json still gets the JSON error line.
+out="$("${ROOT}/scripts/sessions.sh" export --bogus --json 2> /dev/null)" && fail "bad option succeeded"
+case "$out" in *'"error":"bad_input"'*) ;; *) fail "bad option before --json: $out" ;; esac
+
 echo "ok sessions.sh"

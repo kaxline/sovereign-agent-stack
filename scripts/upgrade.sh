@@ -32,28 +32,27 @@ cd "$ROOT"
 # shellcheck source=lib/env.sh
 source "${ROOT}/scripts/lib/env.sh"
 
+# shellcheck source=lib/json-lines.sh
+source "${ROOT}/scripts/lib/json-lines.sh"
+jl_init
+jl_scan_json "$@"
+say() { [[ "$JL_JSON" == 1 ]] || printf '%s\n' "$1" >&2; }
+# fail CODE MESSAGE [STEP] [LOGFILE]
+fail() { jl_fail "$1" "${3:-}" "$2" "${4:-}"; }
+
 FROM=""
 TO=""
-JSON=0
 START=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --from) FROM="${2:-}"; shift 2 || true ;;
     --to) TO="${2:-}"; shift 2 || true ;;
     --no-start) START=0; shift ;;
-    --json) JSON=1; shift ;;
+    --json) shift ;;
     -h | --help) script_help "$0"; exit 0 ;;
-    *) printf 'error: unknown option %s\n' "$1" >&2; exit 2 ;;
+    *) fail bad_input "unknown option $1" ;;
   esac
 done
-
-# shellcheck source=lib/json-lines.sh
-source "${ROOT}/scripts/lib/json-lines.sh"
-jl_init
-[[ "$JSON" == 1 ]] && JL_JSON=1
-say() { [[ "$JL_JSON" == 1 ]] || printf '%s\n' "$1" >&2; }
-# fail CODE MESSAGE [STEP] [LOGFILE]
-fail() { jl_fail "$1" "${3:-}" "$2" "${4:-}"; }
 
 # version_key vX.Y.Z: a sortable key, or nothing for another shape. A `git
 # describe` suffix (-N-gSHA) is dropped: a commit after a tag runs that

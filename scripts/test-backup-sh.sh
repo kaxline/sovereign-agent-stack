@@ -243,7 +243,7 @@ python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["skipped"]
 printf 'graph-v2\n' > "${FAKE}/volumes/proj_neo4j_data/store"
 run restore --from "$sbdir" --json > /dev/null || fail "restore of a backup with a skipped volume failed"
 [ "$(cat "${FAKE}/volumes/proj_neo4j_data/store")" = graph-v2 ] || fail "restore touched the skipped volume"
-for bad in "--skip-volume nosuch" "--skip-volume"; do
+for bad in "--skip-volume nosuch" "--skip-volume" "--dest"; do
   set +e
   # shellcheck disable=SC2086
   out="$(run --json $bad 2> /dev/null)"
@@ -252,6 +252,14 @@ for bad in "--skip-volume nosuch" "--skip-volume"; do
   [ "$rc" = 2 ] || fail "${bad}: exit $rc ($out)"
   case "$out" in *'"error":"bad_input"'*) ;; *) fail "${bad}: $out" ;; esac
 done
+
+# A bad option before --json still gets the JSON error line.
+set +e
+out="$(run --bogus --json 2> /dev/null)"
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "bad option before --json: exit $rc ($out)"
+case "$out" in *'"error":"bad_input"'*) ;; *) fail "bad option before --json: $out" ;; esac
 
 # Not a backup.
 set +e

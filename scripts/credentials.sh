@@ -25,10 +25,11 @@ source "${ROOT}/scripts/lib/env.sh"
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
 jl_init
+jl_scan_json "$@"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --json) JL_JSON=1; shift ;;
+    --json) shift ;;
     -h | --help) script_help "$0"; exit 0 ;;
     *) jl_fail bad_input "" "unknown option $1" ;;
   esac
