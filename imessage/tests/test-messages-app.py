@@ -29,18 +29,12 @@ if str(LIB) not in sys.path:
 
 import synthetic_messages as sm  # noqa: E402
 
+# testkit.py is in scripts/lib; append so the imessage modules above win any name clash.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
+from testkit import expect, fail  # noqa: E402
+
 NAME = "Assistant Messages Reader"
 EXE = "assistant-messages-reader"
-
-
-def fail(msg: str) -> None:
-    print(f"FAIL {msg}", file=sys.stderr)
-    raise SystemExit(1)
-
-
-def expect(cond: bool, msg: str) -> None:
-    if not cond:
-        fail(msg)
 
 
 def run(argv: list, **kw) -> subprocess.CompletedProcess:

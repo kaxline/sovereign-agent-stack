@@ -40,7 +40,7 @@ PROJECT = f"email-e2e-{secrets.token_hex(4)}"  # one per run; see the docstring
 sys.path.insert(0, str(REPO / "compose" / "mail-drafts-mcp"))
 sys.path.insert(0, str(REPO / "compose" / "mail-mcp"))
 sys.path.insert(0, str(REPO / "scripts" / "lib"))
-import testkit  # noqa: E402,F401  SIGTERM raises SystemExit, so the finally in main() removes the compose project
+from testkit import expect, fail  # noqa: E402  importing it also makes SIGTERM raise SystemExit, so the finally in main() removes the compose project
 
 import greenmail_imap as tmi  # noqa: E402
 
@@ -88,17 +88,6 @@ services:
 """
 
 OUTPUT: list[str] = []  # everything addon.sh printed, checked for the password at the end
-
-
-def fail(msg: str) -> None:
-    print(f"FAIL {msg}", file=sys.stderr, flush=True)
-    raise SystemExit(1)
-
-
-def expect(cond: bool, msg: str) -> None:
-    if not cond:
-        fail(msg)
-    print(f"ok {msg}", flush=True)
 
 
 class Stack:

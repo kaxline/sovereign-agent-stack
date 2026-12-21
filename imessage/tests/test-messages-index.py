@@ -22,17 +22,11 @@ import messages_index as mi  # noqa: E402
 import synthetic_messages as sm  # noqa: E402
 import typedstream as ts  # noqa: E402
 
+# testkit.py is in scripts/lib; append so the imessage modules above win any name clash.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
+from testkit import expect, fail  # noqa: E402
+
 CLI = HERE.parent / "messages-index.py"
-
-
-def fail(msg: str) -> None:
-    print(f"FAIL {msg}", file=sys.stderr)
-    raise SystemExit(1)
-
-
-def expect(cond: bool, msg: str) -> None:
-    if not cond:
-        fail(msg)
 
 
 def write_config(path: Path, store: Path, index: Path, *, chats=("*",), exclude=(), since="2026-01-01",

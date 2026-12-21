@@ -55,16 +55,8 @@ done
 #   scripts/test-bitwarden-broker.py, test-bitwarden-signer.py: another branch
 #   (test/bitwarden-collect-parity) is splitting them; convert after it lands.
 PY_BASELINE='
-imessage/tests/test-messages-app.py 2
-imessage/tests/test-messages-index.py 2
-imessage/tests/test-messages-mcp-container.py 2
-imessage/tests/test-messages-mcp.py 2
-imessage/tests/test-messages-watch.py 2
-imessage/tests/test-synthetic-messages.py 2
 scripts/test-bitwarden-broker.py 2
 scripts/test-bitwarden-signer.py 2
-scripts/test-email-e2e.py 2
-scripts/test-llm-proxy.py 1
 '
 PY_MSG="import fail/expect/free_port/fn_source from testkit (drivers: /stack-lib via hermes_image.run_driver)"
 
