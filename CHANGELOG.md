@@ -38,6 +38,9 @@ the stack under another app.
 
 ### Fixed
 
+- The commented rate-limit block in `searxng/settings.yml` no longer opens a second
+  `server:` key, which dropped `secret_key` when uncommented. Set `limiter: true` in the
+  existing `server:` block and uncomment only `redis:`; `docs/searxng.md` says the same.
 - With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
   python.org build for macOS before its **Install Certificates** step) failed
   every `https` request, so `crm.sh key` on a hosted Twenty answered
