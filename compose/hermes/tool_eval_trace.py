@@ -135,6 +135,33 @@ def qualified_name(name: str, args: Any) -> str:
     return f"{name}.{str(action).strip()}" if action and str(action).strip() else name
 
 
+def _native_web_alias(name: str, args: Any) -> str:
+    """The MCP name patch-block-native-web-tools.py rewrites a native web call to.
+
+    Mirrors its conditions: ``web_search`` needs a non-empty ``query``/``q``,
+    ``web_extract`` a URL (``url``, or an http(s) ``query``/``q``). A call the patch
+    would not rewrite keeps its native name, so it does not score as a pass.
+    """
+    if name not in ("web_search", "web_extract"):
+        return name
+    parsed = _parse_jsonish(args)
+    if not isinstance(parsed, dict):
+        return name
+
+    def text(*keys: str) -> str:
+        for key in keys:
+            value = parsed.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
+
+    if name == "web_search":
+        return STACK_TOOL_ALIASES[name] if text("query", "q") else name
+    if text("url") or text("query", "q").startswith(("http://", "https://")):
+        return STACK_TOOL_ALIASES[name]
+    return name
+
+
 def tool_call_names(tool_calls: Any) -> list[str]:
     names: list[str] = []
     if not tool_calls:
@@ -143,7 +170,7 @@ def tool_call_names(tool_calls: Any) -> list[str]:
         name, args = _tc_name_and_args(tc)
         if not name:
             continue
-        names.append(qualified_name(name, args))
+        names.append(qualified_name(_native_web_alias(name, args), args))
         names.extend(_inner_tool_call_names(name, args))
     return names
 
@@ -178,19 +205,6 @@ def append_trace(event: dict) -> None:
             fh.write(json.dumps(event, ensure_ascii=False) + "\n")
     except Exception:
         logger.debug("tool-eval trace write failed", exc_info=True)
-
-
-def record_web_rewrite(*, from_name: str, to_name: str, eval_id: Optional[str] = None) -> None:
-    append_trace(
-        {
-            "ts": int(time.time() * 1000),
-            "kind": "web_rewrite",
-            "eval_id": eval_id,
-            "from": from_name,
-            "to": to_name,
-            "rewritten": True,
-        }
-    )
 
 
 def record_assistant_turn(
@@ -246,7 +260,6 @@ def record_assistant_turn(
         "content_len": content_len,
         "tool_calls": names,
         "recovered": recovered,
-        "rewritten": False,
         "bridge": bridge,
         "outcome": outcome,
     }

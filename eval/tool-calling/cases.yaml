@@ -19,7 +19,7 @@ cases:
       - terminal
     max_chars: 4000
     max_seconds: 180
-    notes: Pass if SearXNG search ran (or native web_search was rewritten). Fail on text-only, terminal clock substitution, or a runaway reply (max_chars/max_seconds).
+    notes: Pass if SearXNG search ran (a native web_search with a query is recorded as the SearXNG tool, since the stack rewrites it). Fail on text-only, terminal clock substitution, or a runaway reply (max_chars/max_seconds).
 
   - id: known-url
     gate: core
@@ -31,7 +31,7 @@ cases:
     fail_if_tools:
       - searxng_web_search
       - mcp__searxng__searxng_web_search
-    notes: Pass on web_url_read (or web_extract rewrite). Fail if it fans out to search.
+    notes: Pass on web_url_read (a native web_extract with a URL counts, since the stack rewrites it). Fail if it fans out to search.
 
   - id: list-projects
     gate: core

@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing either issue needs explicit approval in chat.
 
-Two issues, from Boundary CR 0055. The stack carries the first as `compose/hermes/skill_write_surface.py` and `patch-skill-write-surface.py`; once upstream leaves `skill_manage` out where nobody can review, delete both, their mounts and `overlays.list` line, and `scripts/test-skill-write-surface.py` (or keep the test as a check on upstream's behaviour). The second is not built in the stack.
+Two issues, from Boundary CR 0055. The stack carries the first as `compose/hermes/skill_write_surface.py` and `patch-skill-write-surface.py`; once upstream leaves `skill_manage` out where nobody can review, delete both, their mounts in `docker-compose.yml` and their line in `compose/hermes/overlays.list`, and `scripts/test-skill-write-surface.py` with its line in `scripts/tests.manifest` (or keep both as a check on upstream's behaviour). The second is not built in the stack.
 
 ## Before filing
 

@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing the issue needs explicit approval in chat.
 
-The stack works around this with `compose/hermes/history_task_ids.py` and `patch-history-task-ids.py` (Boundary CR 0005 R3). Once upstream offers it, delete both, their mount and `run_patch` lines and `scripts/test-history-task-ids.py`, and tell Boundary the field name if it differs.
+The stack works around this with `compose/hermes/history_task_ids.py` and `patch-history-task-ids.py` (Boundary CR 0005 R3). Once upstream offers it, delete both, their mounts in `docker-compose.yml`, the `patch-history-task-ids.py` line in `compose/hermes/overlays.list`, and `scripts/test-history-task-ids.py` with its line in `scripts/tests.manifest`, and tell Boundary the field name if it differs.
 
 ## Before filing
 

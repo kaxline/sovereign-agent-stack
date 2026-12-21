@@ -2,7 +2,7 @@
 
 **Status: draft. Not filed.** Nothing here has been posted to GitHub. Filing the issue needs explicit approval in chat.
 
-The stack works around this with `compose/hermes/kanban_hold.py` and `patch-kanban-hold.py` (Boundary CR 0005 R2). Once upstream offers it, delete both, their mount and runner lines and `scripts/test-kanban-hold.py`, and tell Boundary the field name if it differs.
+The stack works around this with `compose/hermes/kanban_hold.py` and `patch-kanban-hold.py` (Boundary CR 0005 R2). Once upstream offers it, delete both, their mounts in `docker-compose.yml`, the `patch-kanban-hold.py` line in `compose/hermes/overlays.list`, and `scripts/test-kanban-hold.py` with its line in `scripts/tests.manifest`, and tell Boundary the field name if it differs.
 
 ## Before filing
 

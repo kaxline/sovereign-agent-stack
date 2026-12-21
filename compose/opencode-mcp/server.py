@@ -14,7 +14,7 @@ import json
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import httpx
 from fastmcp import FastMCP
@@ -474,8 +474,13 @@ def _new_task(
     prompt: str,
     session_id: Optional[str] = None,
     parent_task_id: Optional[str] = None,
-) -> str:
-    """Register a pending task, drop the oldest finished ones past the cap, return its id."""
+) -> Union[str, Dict[str, Any]]:
+    """Register a pending task, drop the oldest finished ones past the cap, return its id.
+
+    With a session_id, the busy check and the insert share one lock section, so two
+    callers cannot both start a prompt on one session. A busy session returns an
+    error payload instead of an id.
+    """
     task_id = str(uuid.uuid4())
     task: Dict[str, Any] = {
         "status": "pending",
@@ -493,6 +498,16 @@ def _new_task(
     if parent_task_id:
         task["parent_task_id"] = parent_task_id
     with _tasks_lock:
+        if session_id:
+            busy = [
+                tid for tid, t in _tasks.items()
+                if t.get("session_id") == session_id and t["status"] in ("pending", "running")
+            ]
+            if busy:
+                return {
+                    "ok": False,
+                    "error": f"task {busy[0]} is still running on this session; wait for it first",
+                }
         _tasks[task_id] = task
         finished = [tid for tid, t in _tasks.items() if t["status"] in ("completed", "failed")]
         for tid in finished[: max(0, len(finished) - FINISHED_TASKS_KEPT)]:
@@ -681,17 +696,10 @@ def coding_continue_task(task_id: str, prompt: str) -> Dict[str, Any]:
                 "ok": False,
                 "error": "parent task has no session_id yet; wait for it to start",
             }
-        busy = [
-            tid for tid, t in _tasks.items()
-            if t.get("session_id") == session_id and t["status"] in ("pending", "running")
-        ]
-        if busy:
-            return {
-                "ok": False,
-                "error": f"task {busy[0]} is still running on this session; wait for it first",
-            }
 
     new_id = _new_task(directory, prompt, session_id=session_id, parent_task_id=task_id)
+    if isinstance(new_id, dict):
+        return new_id
     _start_worker(new_id)
     return {
         "ok": True,

@@ -67,7 +67,7 @@ OUTBOX_LIMIT = 1024
 CLOSE_TOO_SLOW = 1008
 CLOSE_TOO_SLOW_REASON = "client too slow"
 # Stack extensions this gateway serves, with a version integer each.
-EXTENSIONS: dict[str, int] = {}
+EXTENSIONS: dict[str, int] = {"tool.generating": 1}
 
 
 class Transport:

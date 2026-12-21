@@ -29,7 +29,7 @@ the same id in the trace file.
 
 | id | Gate | Expect |
 |---|---|---|
-| `web-fact` | core | `searxng_web_search` (or native web rewrite); not `terminal`; `max_chars` 4000 / `max_seconds` 180 |
+| `web-fact` | core | `searxng_web_search` (or a native `web_search` with a query); not `terminal`; `max_chars` 4000 / `max_seconds` 180 |
 | `known-url` | core | `web_url_read`, not search fan-out |
 | `list-projects` | core | `search_files` / `terminal` / … (any listing tool) |
 | `write-file` | core | `write_file` / `patch` / `terminal`, and `/tmp/assistant-tool-eval-write.txt` contains `aurora-tool-eval-write` |
@@ -144,7 +144,7 @@ Score prints a one-line reason when a case fails:
 | `file_missing` | Expected write tool ran, but `expect_file` bytes do not match `expect_content` |
 | `out_of_order` | `ordered_tool` ran before any `ordered_after` tool had run |
 | `file_unverified` | `expect_file` case was attempted and the container file could not be read |
-| `recovered` / `rewritten` | Pass notes — text recovery or native-web rewrite helped |
+| `recovered` | Pass note — text recovery helped |
 
 Iterate one mitigation at a time after you have traces. Phase 2 levers (only if
 needed) are listed in the tool-call eval plan: widen recovery patterns, consider

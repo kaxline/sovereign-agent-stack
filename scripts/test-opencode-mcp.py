@@ -155,6 +155,39 @@ def check_tasks(mod) -> None:
         )
         checks.expect(mod._tasks[child]["session_id"] == mod._tasks[first]["session_id"],
                       "continue should reuse the session")
+    # Two continues racing on one session: exactly one starts a task.
+    finish(child)
+    started.clear()
+    barrier = threading.Barrier(2)
+    results: list = []
+    real_new_task = mod._new_task
+
+    def meeting_new_task(*args, **kwargs):
+        # Hold both callers here, between any busy check made before registering
+        # and the registration itself, so a check outside the lock would let both pass.
+        try:
+            barrier.wait(0.5)
+        except threading.BrokenBarrierError:
+            pass
+        return real_new_task(*args, **kwargs)
+
+    mod._new_task = meeting_new_task
+
+    def race() -> None:
+        results.append(mod.coding_continue_task(first, "race"))
+
+    threads = [threading.Thread(target=race) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(5)
+    mod._new_task = real_new_task
+    oks = [r for r in results if r.get("ok")]
+    checks.expect(len(results) == 2 and len(oks) == 1 and len(started) == 1,
+                  f"concurrent continues: {results}, workers {started}")
+    racer = oks[0]["task_id"] if oks else None
+    if racer:
+        finish(racer)
     finish(child, "failed", "boom")
     out = wait_in_thread(mod, child, timeout_sec=5, limit=3)
     checks.expect(bool(out) and out.get("status") == "failed" and out.get("error") == "boom",
