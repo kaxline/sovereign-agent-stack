@@ -8,37 +8,52 @@ the stack under another app.
 
 ## Unreleased
 
-### Fixed
+## v0.3.25 — 2026-12-21
 
-- `scripts/doctor.sh`'s `Profiles:` line shows the effective `COMPOSE_PROFILES`
-  (exported variable, else `.env`, else `core`), the list its checks use; it
-  showed `.env`'s value only.
-- The tool-calling eval now scores a native `web_search` with a query, or a
-  `web_extract` with a URL, as the SearXNG tool it is rewritten to. The old
-  rewrite events carried no eval id, so `web-fact` failed a model that called
-  native `web_search` even when the rewrite worked. The `rewritten` result
-  note is gone.
+### Upgrade steps
 
-### Added
+`upgrades/v0.3.25.sh` does these when `scripts/upgrade.sh` crosses this
+release:
 
-- `HERMES_EXTRA_WRITE_ROOTS` in `.env` adds paths to `HERMES_WRITE_SAFE_ROOT` on
+- Rebuilds the images whose behaviour changed, for the profiles
+  `COMPOSE_PROFILES` lists: `client-gateway`, `bitwarden-broker` and
+  `bitwarden-signin`, `opencode-mcp`, and `detector`. The new broker container
+  starts with every `manual` account locked, as after any broker restart: run
+  `make vault-unlock SLUG=<slug>` for each.
+- Reloads Hermes for the changed overlays (`create_login`, the vault prompts
+  and the tool-calling eval trace), with both bootstraps run in full.
+
+There is no data to convert, no new mount and no `.env` key to set.
+
+### New optional `.env` keys
+
+- `HERMES_EXTRA_WRITE_ROOTS` (empty) adds paths to `HERMES_WRITE_SAFE_ROOT` on
   `hermes`, in the same colon-prefixed form as `CODING_EXTRA_ROOTS`, so
   `write_file` and `patch` can write a folder that isn't a coding root, such as
   a client's folder project at its own host path. opencode-mcp,
   `coding_list_roots` and the environment hint's coding-root line don't read
   it. Clients can set it with `scripts/env.sh set`. Recreate `hermes` after
-  changing it. Optional; unset changes nothing.
-- `scripts/vault.sh save-login --account SLUG --handle HANDLE --origin ORIGIN --identifier ID
-  [--profile NAME] [--replace] --json` copies a login that `browser_vault` `create_login` stored in a profile's local vault into a
-  Bitwarden account, for a client after its user approved the new login. The login goes from
-  `hermes` to the broker through a pipe and the broker's Unix socket (`POST /save-login`, with
-  `python3 -m broker.save_login`); it never appears in an argument or the command's output. The
-  item lands in the account's scope, and the folder is created if it doesn't exist yet. A login
-  already saved for the same username and origin answers `already_saved` with its handle;
-  `--replace` sets its password instead. `--origin` and `--identifier` are the values the user
-  approved; a local login that no longer matches them is refused with `login_changed`. Hermes can't
-  start a save: the broker has no TCP route for
-  it. See `docs/bitwarden.md`.
+  changing it.
+
+### Added
+
+- `scripts/vault.sh save-login --account SLUG --handle HANDLE --origin ORIGIN
+  --identifier ID [--profile NAME] [--replace] --json` copies a login that
+  `browser_vault` `create_login` stored in a profile's local vault into a
+  Bitwarden account, for a client after its user approved the new login. The
+  login goes from `hermes` to the broker through a pipe and the broker's Unix
+  socket (`POST /save-login`, with `python3 -m broker.save_login`); it never
+  appears in an argument or the command's output. The item lands in the
+  account's scope, and the folder is created if it doesn't exist yet. A login
+  already saved for the same username and origin answers `already_saved` with
+  its handle; `--replace` sets its password instead. `--origin` and
+  `--identifier` are the values the user approved; a local login that no
+  longer matches them is refused with `login_changed`. Hermes can't start a
+  save: the broker has no TCP route for it. Not yet run against a real
+  Bitwarden account. See `docs/bitwarden.md`.
+- After `create_login` stores a login, the dashboard socket sends the client
+  `vault.login_created`, `{session_id, profile, handle, origin, identifier, regenerated}`, with no
+  password. Turns through the client gateway's session authority send no event.
 - `certificate_untrusted` (exit 4) is a new shared error name: a server whose
   `https` certificate didn't verify, with the address and OpenSSL's reason in
   `message`. `crm.sh key` and `todo.sh key` report it where they answered
@@ -47,12 +62,48 @@ the stack under another app.
   `budget.sh budgets` report it too, with curl's reason (curl exit 60, or 51),
   so `scripts/addon.sh connect` for Twenty, Vikunja and Actual can now fail
   with it. A failed TLS handshake (curl exit 35) stays `server_unreachable`.
-- After `create_login` stores a login, the dashboard socket sends the client
-  `vault.login_created`, `{session_id, profile, handle, origin, identifier, regenerated}`, with no
-  password. Turns through the client gateway's session authority send no event.
+  `make doctor` names the certificate for such a Twenty workspace instead of
+  reporting no answer.
 
 ### Fixed
 
+- A fresh install could come up without `terminal.ssh_key` in a profile's
+  `config.yaml`. Each `hermes` CLI call in the bootstrap started Hermes'
+  detached default-plugin installer, which rewrote every profile's config
+  while the bootstrap was still setting keys one at a time. Both bootstrap
+  services now set `HERMES_DISABLE_LAZY_INSTALLS=1`; the `hermes` service
+  still installs the default plugins when it starts. The new variable changes
+  the bootstrap's inputs hash, so the first start after the upgrade runs the
+  full bootstrap once, which writes a missing key back.
+- With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
+  python.org build for macOS before its **Install Certificates** step) failed
+  every `https` request, so `crm.sh key` on a hosted Twenty answered
+  `server_unreachable`. `stack_python` now sets `SSL_CERT_FILE` to the system
+  bundle for that run when it is unset and `SSL_CERT_DIR` is unset too. See
+  `docs/extending.md`.
+- `browser_vault` `enter_code` and `signin_fill` write a one-time code into one-character boxes
+  by the same rule: a run of at least two visible boxes in one form, with no fewer boxes than the
+  code has characters. `enter_code` used to need exactly as many boxes as characters and otherwise
+  wrote the whole code into the first box; it now fills the first run's boxes and leaves extra
+  boxes empty, and with no fitting run answers `no_field` unless the page has another code field.
+  `signin_fill` now skips hidden boxes, and a first box marked `autocomplete=one-time-code` no
+  longer takes the whole code. See `docs/bitwarden.md`.
+- `browser_vault` `create_login` told the model that the site rejected "every generated password" when
+  the user had typed the password the form refused. It now says the typed password does not fit the
+  form and asks for another one.
+- Ending a Bitwarden sign-in session waits up to 5 seconds for Chromium's
+  crash handlers to exit before it deletes the browser profile. It returned
+  right after killing them, while one could still be running.
+- `coding_continue_task` in opencode-mcp checks for a running task on the session and
+  registers the new task in one lock section. Two continues on one session can no longer
+  both start a prompt.
+- The client gateway's `initialize` lists `tool.generating` in
+  `agentCapabilities._meta["io.github.kaxline.stack"].extensions`
+  (`{"tool.generating": 1}`). It was `{}` although the gateway sends that
+  notification. `compose/client-gateway/ACP.md` describes the field and says a
+  client never sees Hermes `secret`, `sudo` and `vault.*` prompts: the gateway
+  answers them with an empty value. `vault.capture_secret` gets the same answer
+  instead of a "not handled" error; Hermes treats both as a decline.
 - `upgrade.sh`, `backup.sh`, `sessions.sh` and `credentials.sh` print the
   `bad_input` JSON error line when an unknown option comes before `--json`
   (`upgrade.sh --bogus --json`); they printed plain text, or for `upgrade.sh`
@@ -63,43 +114,24 @@ the stack under another app.
   others) reads an exported `COMPOSE_PROFILES` before `.env`, as compose does;
   it read `.env` only. New `compose_profiles` in `scripts/lib/env.sh` returns
   the effective list.
-- `browser_vault` `enter_code` and `signin_fill` write a one-time code into one-character boxes
-  by the same rule: a run of at least two visible boxes in one form, with no fewer boxes than the
-  code has characters. `enter_code` used to need exactly as many boxes as characters and otherwise
-  wrote the whole code into the first box; it now fills the first run's boxes and leaves extra
-  boxes empty, and with no fitting run answers `no_field` unless the page has another code field.
-  `signin_fill` now skips hidden boxes, and a first box marked `autocomplete=one-time-code` no
-  longer takes the whole code. See `docs/bitwarden.md`.
+- `scripts/doctor.sh`'s `Profiles:` line shows the effective `COMPOSE_PROFILES`
+  (exported variable, else `.env`, else `core`), the list its checks use; it
+  showed `.env`'s value only.
+- `make doctor`'s check for a cron job that can read mail alongside other
+  tools now covers the IMAP email add-on's `email-mcp` server; it knew only
+  `mail-mcp` and `messages-mcp`. The check runs when the `mail` or `messages`
+  add-on is on.
+- An add-on's `settings.env` that exists but can't be read now fails
+  `addon.sh configure` and the detector. It used to count as empty, so
+  `configure` could write the file again with only the settings in that call.
 - The commented rate-limit block in `searxng/settings.yml` no longer opens a second
   `server:` key, which dropped `secret_key` when uncommented. Set `limiter: true` in the
   existing `server:` block and uncomment only `redis:`; `docs/searxng.md` says the same.
-- `coding_continue_task` in opencode-mcp checks for a running task on the session and
-  registers the new task in one lock section. Two continues on one session can no longer
-  both start a prompt.
-- `browser_vault` `create_login` told the model that the site rejected "every generated password" when
-  the user had typed the password the form refused. It now says the typed password does not fit the
-  form and asks for another one.
-- The client gateway's `initialize` lists `tool.generating` in
-  `agentCapabilities._meta["io.github.kaxline.stack"].extensions`
-  (`{"tool.generating": 1}`). It was `{}` although the gateway sends that
-  notification. `compose/client-gateway/ACP.md` describes the field and says a
-  client never sees Hermes `secret`, `sudo` and `vault.*` prompts: the gateway
-  answers them with an empty value. `vault.capture_secret` gets the same answer
-  instead of a "not handled" error; Hermes treats both as a decline.
-- With `STACK_PYTHON=host`, a host `python3` with no CA bundle of its own (the
-  python.org build for macOS before its **Install Certificates** step) failed
-  every `https` request, so `crm.sh key` on a hosted Twenty answered
-  `server_unreachable`. `stack_python` now sets `SSL_CERT_FILE` to the system
-  bundle for that run when it is unset and `SSL_CERT_DIR` is unset too. See
-  `docs/extending.md`.
-- A fresh install could come up without `terminal.ssh_key` in a profile's
-  `config.yaml`. Each `hermes` CLI call in the bootstrap started Hermes'
-  detached default-plugin installer, which rewrote every profile's config
-  while the bootstrap was still setting keys one at a time. Both bootstrap
-  services now set `HERMES_DISABLE_LAZY_INSTALLS=1`; the `hermes` service
-  still installs the default plugins when it starts. The new variable changes
-  the bootstrap's inputs hash, so the first start after the upgrade runs the
-  full bootstrap once, which writes a missing key back.
+- The tool-calling eval now scores a native `web_search` with a query, or a
+  `web_extract` with a URL, as the SearXNG tool it is rewritten to. The old
+  rewrite events carried no eval id, so `web-fact` failed a model that called
+  native `web_search` even when the rewrite worked. The `rewritten` result
+  note is gone.
 
 ## v0.3.24 — 2026-12-15
 
