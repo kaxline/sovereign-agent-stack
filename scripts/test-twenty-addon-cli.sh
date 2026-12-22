@@ -364,6 +364,17 @@ no_keys "remove --delete-data"
 t "remove --delete-data deletes data/addons/twenty" absent "$store"
 t "remove --delete-data deletes data/twenty" absent "${data}/twenty"
 
+# A reinstall keeps both generated secrets, so data restored from a backup
+# still opens. The .env in use was saved after enable generated them.
+secrets_of() { grep -E '^TWENTY_(ENCRYPTION_KEY|DB_PASSWORD)=.' "$1" || true; }
+want_secrets="$(secrets_of "${tmp}/env.saved")"
+t "both secrets were generated before the remove" test "$(printf '%s\n' "$want_secrets" | grep -c .)" = 2
+t "remove --delete-data keeps the generated secrets in .env" test "$(secrets_of "${root}/.env")" = "$want_secrets"
+addon enable twenty --json < /dev/null
+expect_rc "enable after remove --delete-data exits 0" 0
+t "enable after remove --delete-data keeps the generated secrets" test "$(secrets_of "${root}/.env")" = "$want_secrets"
+no_keys "enable after remove --delete-data"
+
 # --- nothing outside the scratch root ----------------------------------------------
 for k in $KEYS; do
   if grep -qF -- "$k" "$STUB_LOG"; then bad "$k in a stub's argv"; fi

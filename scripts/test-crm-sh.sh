@@ -628,6 +628,31 @@ SHIM_INIT='[crm] main: roles: running' SHIM_INIT_RC=1 PATH="$tmp/sbin:$tmp/dbin:
 [ "$rc" = 4 ] || fail "a failed init pass exits 4 ($rc)"
 printf '%s' "$last" | grep -q '"step":"roles"' || fail "a failed init pass names the step that last reported: $last"
 
+# With no owner password stored, init writes a generated one to .env before its
+# first call to Twenty, so a run cut off there signs in as the same owner on the
+# next try. Boundary resumes an interrupted enable by running it again. This
+# python3 records .env's password and the one it was handed, then fails.
+mkdir -p "$tmp/pwbin"
+cat > "$tmp/pwbin/python3" <<EOF
+#!/bin/sh
+case "\$*" in
+  *"twenty_admin.py "*)
+    printf '%s %s\n' "\$(sed -n 's/^TWENTY_PASSWORD=//p' "\$ENV_FILE")" "\$TWENTY_PASSWORD" >> "$tmp/pw.log"
+    exit 1 ;;
+esac
+exec "$real_py" "\$@"
+EOF
+chmod +x "$tmp/pwbin/python3"
+cp "$LOCAL_ON" "$tmp/pw.env"
+for try in first second; do
+  PATH="$tmp/pwbin:$tmp/dbin:$PATH" ENV_FILE="$tmp/pw.env" ASSISTANT_DATA_ROOT="$tmp/data-pw" hook command_failed '' init --json
+  pw="$(sed -n 's/^TWENTY_PASSWORD=//p' "$tmp/pw.env")"
+  [ -n "$pw" ] || fail "the $try cut-off init left no TWENTY_PASSWORD in .env"
+  grep -qF -- "$pw" "$out" "$tmp/err" && fail "the $try cut-off init printed the owner password"
+done
+[ "$(cat "$tmp/pw.log")" = "$(printf '%s %s\n%s %s' "$pw" "$pw" "$pw" "$pw")" ] \
+  || fail "init saves TWENTY_PASSWORD before its first Twenty call and reuses it on the next run"
+
 if run frobnicate; then fail "unknown subcommand must fail"; fi
 
 # --- --json always ends in one done or error line ---

@@ -1695,9 +1695,14 @@ if [ "$(envval AUTOMATION_ENABLED)" = 0 ]; then ok "disable n8n sets AUTOMATION_
 
 # remove --delete-data: the three containers, then the two named volumes, one
 # delete line per volume.
+grep -vE '^N8N_(ENCRYPTION_KEY|USER_MANAGEMENT_JWT_SECRET)=' "${root}/.env" > "${root}/.env.new"
+printf 'N8N_ENCRYPTION_KEY=n8n-key-fixture\nN8N_USER_MANAGEMENT_JWT_SECRET=n8n-jwt-fixture\n' >> "${root}/.env.new"
+mv "${root}/.env.new" "${root}/.env"
 : > "$STUB_LOG"
 addon_json remove n8n --delete-data --json
 expect_rc "remove n8n --delete-data" 0
+# setup.sh generated these; a restored n8n_storage opens only with the same key.
+if [ "$(envval N8N_ENCRYPTION_KEY) $(envval N8N_USER_MANAGEMENT_JWT_SECRET)" = "n8n-key-fixture n8n-jwt-fixture" ]; then ok "remove n8n --delete-data keeps its secrets in .env"; else bad "remove n8n --delete-data keeps its secrets in .env"; fi
 r=0; json_ok "$out" "done" '[l.get("target") for l in lines if l["phase"] == "setup" and l["status"] == "done" and l["step"] == "delete"][:3] == [None, "n8n_storage", "gptr_outputs"]' || r=1
 check "remove n8n prints a delete step for the containers, then one per volume" "$r"
 rm_at="$(grep -n -x 'compose rm -f -s n8n-import n8n gpt-researcher' "$STUB_LOG" | head -1 | cut -d: -f1 || true)"
