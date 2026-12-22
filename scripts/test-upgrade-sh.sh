@@ -752,4 +752,22 @@ grep -q LIGHTRAG_BASE_IMAGE "${stack}/.env" && fail "v0.3.24 left LIGHTRAG_BASE_
 case "$out" in *'LIGHTRAG_BASE_IMAGE=old/lr:1 is gone'*) ;; *) fail "v0.3.24 both image names notice: $out" ;; esac
 [ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.24 core up.sh args: $(cat "${stack}/up.args")"
 
+# --- v0.3.25 -------------------------------------------------------------------
+# Rebuilds follow COMPOSE_PROFILES, Hermes always reloads, .env is untouched and
+# the user has nothing to do.
+new_stack v325
+cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+v325() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.24 --to v0.3.25 --json); }
+v325_args() {
+  printf 'COMPOSE_PROFILES=%s\n' "$1" > "${stack}/.env"
+  cp "${stack}/.env" "${tmp}/env325"
+  out="$(v325)" || fail "v0.3.25 hook failed on $1: $out"
+  [ "$(cat "${stack}/up.args")" = "$2" ] || fail "v0.3.25 up.sh args on $1: $(cat "${stack}/up.args")"
+  cmp -s "${stack}/.env" "${tmp}/env325" || fail "v0.3.25 changed .env: $(cat "${stack}/.env")"
+  case "$out" in *'"hooks":["v0.3.25"],"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.25 done line on $1: $out" ;; esac
+}
+v325_args core,bitwarden,client-gateway,coding,detector,email \
+  "--build client-gateway --build bitwarden-broker --build bitwarden-signin --build opencode-mcp --build detector --reload-hermes"
+v325_args core --reload-hermes
+
 echo "ok upgrade.sh"
