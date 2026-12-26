@@ -67,6 +67,14 @@ scripts/test-twenty-secrets.sh write_bearer_mcp_entry
 scripts/test-twenty-secrets.sh write_mcp_search_keywords
 ' "use registration_harness from scripts/lib/testkit.sh, which stubs and records the bootstrap's writers"
 
+# A sed or awk range from `NAME() {` to `}` cuts a function out of a script,
+# which fn_source and load_fns do, failing when the function is missing.
+cuts="$(git -C "$ROOT" grep -nE '\(\\*\) *\\*\{.*\^\\*\}' -- 'scripts/test-*.sh')" || cuts=""
+if [ -n "$cuts" ]; then
+  bad "functions cut out by hand, use fn_source or load_fns from scripts/lib/testkit.sh:
+${cuts}"
+fi
+
 # Python tests: a def of fail, expect or free_port, or a re.search that cuts a
 # shell function out of a script, is a pasted copy of testkit.py.
 PY_MSG="import fail/expect/free_port/fn_source from testkit (drivers: /stack-lib via the image driver runner)"

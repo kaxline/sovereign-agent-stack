@@ -74,7 +74,7 @@ grep -qF "set_env_if_missing .env TWENTY_MULTIWORKSPACE 0" "$setup" || fail "set
 grep -qF 'sync_twenty_multiworkspace_bool' "$setup" || fail "setup.sh derives TWENTY_MULTIWORKSPACE_BOOL"
 # setup.sh and crm.sh's sync_bool agree on every truthy spelling env_true accepts.
 mw_tmp="$(mktemp -d)"
-sed -n '/^sync_twenty_multiworkspace_bool() {/,/^}/p' "$setup" > "$mw_tmp/fn.sh"
+fn_source "$setup" sync_twenty_multiworkspace_bool > "$mw_tmp/fn.sh"
 for pair in "on:true" "True:true" " yes :true" "1:true" "0:false" "off:false" ":false"; do
   printf 'TWENTY_MULTIWORKSPACE=%s\n' "${pair%%:*}" > "$mw_tmp/.env"
   got="$(cd "$mw_tmp" && bash -c 'set -euo pipefail; source "$1/scripts/lib/env.sh"; source fn.sh

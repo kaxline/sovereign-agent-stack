@@ -160,9 +160,10 @@ rm "${FAKE}/doctor-fails"
 
 # install_help is a copy of env.sh's script_help; the two agree on every
 # script header that uses either.
+help_fn="$(fn_source "${ROOT}/scripts/install.sh" install_help)"
 for s in "${ROOT}/scripts/install.sh" "${ROOT}/scripts/sessions.sh" "${ROOT}/scripts/backup.sh"; do
   a="$(bash -c 'source "$1/scripts/lib/env.sh"; script_help "$2"' _ "$ROOT" "$s")"
-  b="$(bash -c "$(sed -n '/^install_help() {/,/^}/p' "${ROOT}/scripts/install.sh")"'
+  b="$(bash -c "$help_fn"'
     install_help "$1"' _ "$s")"
   [ "$a" = "$b" ] || fail "install_help and script_help differ on $(basename "$s")"
 done

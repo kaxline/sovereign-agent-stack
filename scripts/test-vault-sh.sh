@@ -550,7 +550,7 @@ said "$d/broker-api/api-token" || fail "api-token --print writes the path"
 # before compose reads the mount.
 grep -A1 -E '^ensure-local:' "${ROOT}/Makefile" | grep -q 'scripts/up.sh --prepare' \
   || fail "make ensure-local runs scripts/up.sh --prepare"
-sed -n '/^prepare_local_stack() {/,/^}/p' "${ROOT}/scripts/lib/local-files.sh" | grep -q 'vault.sh api-token' \
+fn_source "${ROOT}/scripts/lib/local-files.sh" prepare_local_stack | grep -q 'vault.sh api-token' \
   || fail "prepare_local_stack runs vault.sh api-token"
 awk '/^prepare_local_stack$/ { a = NR } /PREPARE_ONLY" == 1/ { p = NR } END { exit !(a && p && a < p) }' "${ROOT}/scripts/up.sh" \
   || fail "scripts/up.sh runs prepare_local_stack before --prepare stops"
