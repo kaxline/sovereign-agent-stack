@@ -25,9 +25,7 @@ check() {
 }
 
 stack="${tmp}/stack"
-mkdir -p "${stack}/scripts"
-cp -R "${ROOT}/scripts/lib" "${stack}/scripts/lib"
-cp "${ROOT}/scripts/install-buzz-cli.sh" "${stack}/scripts/"
+testkit_stack "$stack" scripts/install-buzz-cli.sh
 dest="${stack}/data/hermes/.local/bin/buzz"
 bin="${tmp}/bin"
 mkdir -p "$bin"

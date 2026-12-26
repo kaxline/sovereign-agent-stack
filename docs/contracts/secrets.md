@@ -13,7 +13,7 @@ install used it. Its last version is `compose/bitwarden-broker/secrets_sync.py` 
 
 | Location | Written by | Read by |
 |---|---|---|
-| `.env` (generated keys such as `POSTGRES_PASSWORD`, `N8N_ENCRYPTION_KEY`, `LLM_PROXY_ADMIN_TOKEN`) | `scripts/setup.sh` | compose interpolation and `env_file` |
+| `.env` (generated keys such as `DB_ADMIN_PASSWORD`, `N8N_ENCRYPTION_KEY`, `LLM_PROXY_ADMIN_TOKEN`) | `scripts/setup.sh` | compose interpolation and `env_file` |
 | `<data root>/addons/<short id>/secrets/` (files at 0600, directory at 0700), except for the Bitwarden add-on (rows below) | `scripts/addon.sh configure` and `connect`, through `scripts/lib/addon_store.py` | the add-on's services, through `services.<name>.mounts` |
 | `compose/hermes/api-server.env` and `compose/hermes/browser.env` (gitignored; each holds its own generated `API_SERVER_KEY`, and `browser.env` repeats its key as `HERMES_WEBUI_GATEWAY_API_KEY`) | `ensure_hermes_env_files` in `scripts/lib/local-files.sh`, run by `setup.sh`, `make up` and `make ensure-local`; an existing key is kept | `hermes-api-bootstrap` and `hermes-browser-bootstrap`, which copy their file's `API_SERVER_*` values into the profile's `.env` for `hermes`; `hermes-webui` (`browser.env`); API clients of the `api-server` profile (`api-server.env`) |
 | `compose/hermes/worker/ssh/id_ed25519` (gitignored SSH private key, mode 600; not a host `.env` secret) | `ensure_hermes_worker_key` in `scripts/lib/local-files.sh`, run by `setup.sh`, `make up` and `make ensure-local`; an existing key is kept | `hermes` only, mounted read-only when `HERMES_TERMINAL_BACKEND` is `ssh` (the default); `hermes-worker` gets the public key |

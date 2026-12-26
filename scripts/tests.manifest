@@ -91,6 +91,7 @@ scripts/test-compose-tmpfs-options.py           ci docker
 scripts/test-profile-names-fixed.py             ci docker
 scripts/test-cont-init-env.py                   ci docker
 scripts/test-contract-pins.py                   ci
+scripts/test-contract-rows.py                   ci
 scripts/test-corpus-registry.py                 ci
 scripts/test-credentials-sh.sh                  ci
 scripts/test-crm-script.py                      ci

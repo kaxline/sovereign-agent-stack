@@ -327,10 +327,7 @@ upsert_env "${tmp}/link.env" X 2
 
 # --- scripts/env.sh -------------------------------------------------------
 stack="${tmp}/stack"
-mkdir -p "${stack}/scripts/lib"
-cp "${ROOT}/scripts/env.sh" "${stack}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/json-lines.sh" "${ROOT}/scripts/lib/data-root.sh" \
-  "${ROOT}/scripts/lib/stack-lock.sh" "${stack}/scripts/lib/"
+testkit_stack "$stack" scripts/env.sh
 printf 'HERMES_AGENT_IMAGE_TAG=v1\nLLM_PROXY_ADMIN_TOKEN=secret\n' > "${stack}/.env"
 run() { (cd "$stack" && bash scripts/env.sh "$@"); }
 

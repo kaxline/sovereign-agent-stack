@@ -11,9 +11,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir -p "$tmp/stack/scripts" "$tmp/stack/compose/hermes" "$tmp/stack/eval/tool-calling" "$tmp/bin"
-cp -R "$ROOT/scripts/lib" "$ROOT/scripts/tool-eval.sh" "$ROOT/scripts/tool_eval_cases.py" "$tmp/stack/scripts/"
-cp "$ROOT/compose/hermes/tool_eval_trace.py" "$ROOT/compose/hermes/stack_tool_aliases.py" "$tmp/stack/compose/hermes/"
+testkit_stack "$tmp/stack" scripts/tool-eval.sh \
+  compose/hermes/tool_eval_trace.py compose/hermes/stack_tool_aliases.py
+mkdir -p "$tmp/stack/eval/tool-calling" "$tmp/bin"
 printf 'API_SERVER_KEY=synthetic\n' > "$tmp/stack/compose/hermes/browser.env"
 printf 'COMPOSE_PROFILES=core\n' > "$tmp/stack/.env"
 cat > "$tmp/stack/eval/tool-calling/cases.yaml" <<'YAML'

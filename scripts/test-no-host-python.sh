@@ -44,8 +44,8 @@ done
 # sync-profiles.sh reads add-on manifests with awk. A scratch copy of the
 # script gets a manifest with a builtin block and one gate; --table must list both.
 gate_root="$(mktemp -d)"
-mkdir -p "$gate_root/scripts" "$gate_root/addons/demo"
-cp -R scripts/sync-profiles.sh scripts/lib "$gate_root/scripts/"
+testkit_stack "$gate_root" scripts/sync-profiles.sh
+mkdir -p "$gate_root/addons/demo"
 cat > "$gate_root/addons/demo/addon.json" <<'JSON'
 {
   "builtin": {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Hermes Agent and WebUI pins in the contract pages match docker-compose.yml.
+"""The image pins in the contract pages match docker-compose.yml.
 
 The pin is the `${HERMES_AGENT_IMAGE_TAG:-TAG}` / `${HERMES_WEBUI_IMAGE_TAG:-TAG}`
 default in docker-compose.yml. These must name the same tag:
@@ -9,9 +9,12 @@ default in docker-compose.yml. These must name the same tag:
 - "the pinned Hermes tag (`TAG`)" in docs/contracts/agent.md
 - the two bold cells of the "Image pins" table in docs/hermes.md
 
+Every other image a contract page names as "`IMAGE:TAG` (`NAME_IMAGE`)" must be the
+default of `${NAME_IMAGE:-...}` in docker-compose.yml or an add-on's compose.yml.
+
 Other mentions of a version ("since v0.23.6 upstream ...") are history and are
-not read. The test then changes a tag in a copy of upstreams.md and checks
-that the comparison fails, so a pattern that stops matching can't pass.
+not read. The test then changes tags in copies of the pages and checks that
+the comparison fails, so a pattern that stops matching can't pass.
 
     python3 scripts/test-contract-pins.py
 """
@@ -26,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+import compose_text  # noqa: E402
 from testkit import Checks, fail  # noqa: E402
 
 KEYS = ("HERMES_AGENT_IMAGE_TAG", "HERMES_WEBUI_IMAGE_TAG")
@@ -73,10 +77,34 @@ def problems(root: Path) -> list[str]:
     return out
 
 
+def image_problems(pages: dict[str, str]) -> list[str]:
+    """Each "`IMAGE:TAG` (`NAME_IMAGE`)" on a contract page against the compose default."""
+    defaults: dict[str, set[str]] = {}
+    for key, image in re.findall(r"\$\{([A-Z0-9_]+_IMAGE):-([^}]+)\}", compose_text.read_all(ROOT)):
+        defaults.setdefault(key, set()).add(image)
+    out: list[str] = []
+    for page, text in pages.items():
+        for image, key in re.findall(r"`([^`\s]+:[^`\s]+)` \(`([A-Z0-9_]+_IMAGE)`\)", " ".join(text.split())):
+            if defaults.get(key) != {image}:
+                out.append(f"docs/contracts/{page}: names {image} for {key}, the compose files "
+                           f"default to {sorted(defaults.get(key, [])) or 'nothing'}")
+    return out
+
+
 def main() -> int:
     checks = Checks()
     for p in problems(ROOT):
         checks.fail(p)
+
+    pages = {p.name: p.read_text() for p in sorted((ROOT / "docs/contracts").glob("*.md"))}
+    for p in image_problems(pages):
+        checks.fail(p)
+    for page, key in (("storage.md", "DB_IMAGE"), ("search.md", "MCP_SEARXNG_IMAGE")):
+        changed, n = re.subn(r":[^`:]+` \(`" + key + r"`\)", f":0.0.0-changed` (`{key}`)", pages[page])
+        if n != 1:
+            fail(f"self-check: could not find the {key} pin in {page} to change")
+        checks.expect(any(key in p for p in image_problems({**pages, page: changed})),
+                      f"self-check: a changed {key} tag in {page} went unnoticed")
 
     # The comparison must notice a changed tag in upstreams.md.
     with tempfile.TemporaryDirectory() as tmp:

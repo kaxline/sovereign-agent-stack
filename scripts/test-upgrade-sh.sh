@@ -11,13 +11,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+# shipped_hooks: puts the repo's own upgrade hooks, and the libs they source,
+# in $stack.
+shipped_hooks() {
+  # shellcheck disable=SC2046  # hook names have no spaces
+  testkit_stack "$stack" $(cd "$ROOT" && ls upgrades/v*.sh)
+}
+
 new_stack() {
   stack="${tmp}/$1"
-  mkdir -p "${stack}/scripts/lib" "${stack}/upgrades"
-  cp "${ROOT}/scripts/upgrade.sh" "${stack}/scripts/"
-  cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/json-lines.sh" "${ROOT}/scripts/lib/data-root.sh" \
-    "${ROOT}/scripts/lib/python.sh" "${ROOT}/scripts/lib/hermes_profiles.sh" "${stack}/scripts/lib/"
-  cp "${ROOT}/upgrades/lib.sh" "${stack}/upgrades/"
+  testkit_stack "$stack" scripts/upgrade.sh upgrades/lib.sh
   # shellcheck disable=SC2016  # expanded by the stub
   printf '#!/bin/sh\necho "$*" > "$(dirname "$0")/../up.args"\n' > "${stack}/scripts/up.sh"
   chmod +x "${stack}/scripts/up.sh"
@@ -95,7 +98,7 @@ expect_error 4 command_failed --from v0.3.11 --to v0.3.12
 
 # --- the shipped hooks ---------------------------------------------------------
 new_stack shipped
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/data/hermes/profiles/work" "${stack}/compose/caldav-mcp/accounts"
 printf 'A=1\nVIKUNJA_MCP_TOKEN=old\n' > "${stack}/data/hermes/.env"
 printf 'VIKUNJA_MCP_TOKEN=old\nTODOS_KEY=new\n' > "${stack}/data/hermes/profiles/work/.env"
@@ -127,7 +130,7 @@ case "$out" in *'"needs_user":[]'*) ;; *) fail "no-bitwarden needs_user: $out" ;
 # A docker stub: compose config names the project, one bitwarden_signin volume
 # whose options come from $VOL_OPTS.
 new_stack v317
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/bin"
 cat > "${stack}/bin/docker" << 'EOF'
 #!/bin/sh
@@ -161,7 +164,7 @@ cmp -s "${stack}/.env" "${tmp}/env.before" || fail "v0.3.17 not idempotent on .e
 # exists, <service>.running that it runs, n8n_storage that the volume exists.
 # Every call is logged to docker.log; DUMP_FAIL=1 makes pg_dump fail.
 new_stack v318
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes" "${stack}/data/addons/twenty/instances"
 cat > "${stack}/bin/docker" << 'EOF'
 #!/bin/sh
@@ -254,7 +257,7 @@ case "$out" in *'"needs_user":[]'*) ;; *) fail "v0.3.18 without Twenty needs_use
 # uname is stubbed so the Linux notice can be checked on any host. The CA files
 # are made with the host's openssl, named as tls.py names them.
 new_stack v319
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/bin" "${stack}/data/addons/bitwarden/local/tls"
 # shellcheck disable=SC2016  # expanded by the stub
 printf '#!/bin/sh\necho "${UNAME:-Darwin}"\n' > "${stack}/bin/uname"
@@ -312,7 +315,7 @@ case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.19 bare result
 
 # --- v0.3.20 -------------------------------------------------------------------
 new_stack v320
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 v320() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.19 --to v0.3.20 --json); }
 
 # The gateway profile and Actual on, and an override mounting the old key path.
@@ -354,7 +357,7 @@ case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.20 bare result
 
 # --- v0.3.21 -------------------------------------------------------------------
 new_stack v321
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 v321() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.20 --to v0.3.21 --json); }
 
 # Actual and both email add-ons on, three of the four Vikunja keys (no
@@ -404,7 +407,7 @@ case "$out" in *'"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.21 bare result
 # with a notice, and the Hermes home, n8n's volume, the local Twenty database
 # and LightRAG's storage are backed up once.
 new_stack v322
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes" "${stack}/data/rag_storage/kb"
 echo twentycrm/twenty:v2.60.3 > "${stack}/stub/twenty-server.image"
 cp "${tmp}/v318/bin/docker" "${stack}/bin/docker"
@@ -505,7 +508,7 @@ case "$out" in *'"needs_user":[],"notices":[{'*'v0.23.6'*'}]'*) ;; *) fail "v0.3
 # OPENCODE_SERVER_USERNAME leaves .env. The stub's opencode.version is what the
 # image's opencode --version prints; TAR_FAIL=1 makes the tar fail.
 new_stack v323
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/bin" "${stack}/stub"
 cat > "${stack}/bin/docker" << 'EOF'
 #!/bin/sh
@@ -618,7 +621,7 @@ case "$(cat "${stack}/up.args")" in *--reload-hermes) ;; *) fail "v0.3.23 bare: 
 # a notice, and bitwarden-signin and client-gateway are rebuilt.
 v323_docker="${stack}/bin/docker"
 new_stack v323h
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes"
 cp "$v323_docker" "${stack}/bin/docker"
 echo state > "${stack}/data/hermes/state.txt"
@@ -702,7 +705,7 @@ case "$out" in *triage* | *jobs.json*) fail "v0.3.23 no jobs file: $out" ;; esac
 # becomes LIGHTRAG_IMAGE, a TWENTY_<SLUG>_KEY goes only beside its CRM_ twin, a
 # renamed profile is reported, and overrides of hermes' volumes get a notice.
 new_stack v324
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 mkdir -p "${stack}/data/hermes/profiles/browser" "${stack}/data/hermes/profiles/work"
 : > "${stack}/data/hermes/profiles/browser/config.yaml"
 : > "${stack}/data/hermes/profiles/work/config.yaml"
@@ -756,7 +759,7 @@ case "$out" in *'LIGHTRAG_BASE_IMAGE=old/lr:1 is gone'*) ;; *) fail "v0.3.24 bot
 # Rebuilds follow COMPOSE_PROFILES, Hermes always reloads, .env is untouched and
 # the user has nothing to do.
 new_stack v325
-cp "${ROOT}"/upgrades/v*.sh "${stack}/upgrades/"
+shipped_hooks
 v325() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.24 --to v0.3.25 --json); }
 v325_args() {
   printf 'COMPOSE_PROFILES=%s\n' "$1" > "${stack}/.env"

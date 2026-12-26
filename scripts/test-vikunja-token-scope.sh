@@ -1,6 +1,5 @@
 #!/bin/sh
 # shellcheck disable=SC2034  # read by the eval'd bootstrap functions
-# shellcheck disable=SC2218  # the real mkdir runs before the stub below replaces it for the bootstrap functions
 # Which Vikunja token and pins hermes-*-bootstrap hand each profile: the
 # bootstrap's generic mcp.instances registration, run on the host against the
 # real addons/vikunja/addon.json and a synthetic instance store. The read-only
@@ -15,41 +14,20 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "${ROOT}/scripts/lib/testkit.sh"
 bootstrap="${ROOT}/compose/hermes/bootstrap-api-profile.sh"
 
-load_fns "$bootstrap" addon_instances_plan addon_instance_key_env addon_instance_urls \
-  addon_instance_pin_args addon_instances_warn_none register_addon_instance_servers mcp_tool_name \
-  install_instance_key
-
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 # Only Vikunja's manifest.
-ADDONS_DIR="${tmp}/addons"
-mkdir -p "${ADDONS_DIR}/vikunja"
-cp "${ROOT}/addons/vikunja/addon.json" "${ADDONS_DIR}/vikunja/addon.json"
-ADDON_MANIFEST_PY="${ROOT}/scripts/lib/addon_manifest.py"
+REG_KEYWORDS=1
+registration_harness vikunja
+tmp="$REG_TMP"
+trap 'rm -rf "$REG_TMP"' EXIT
+logs=""  # filled by run_instances
 ADDON_DATA_DIR="${tmp}/addon-data"
 store="${ADDON_DATA_DIR}/vikunja"
-# The real mkdir; the stub below only replaces it for the bootstrap functions.
 mkdir -p "${store}/instances" "${store}/secrets"
 
-calls=""
-logs=""
-log() { logs="${logs}$*
-"; }
-profile_env_file() { printf 'env:%s\n' "${1:-default}"; }
-mkdir() { :; }
-upsert_env() { calls="${calls}upsert:${1}:${2}=${3};"; }
-remove_env_key() { calls="${calls}remove:${1}:${2};"; }
-write_bearer_mcp_entry() { calls="${calls}write:${1:-default}:${2}:${3}:${4}:${5}:${6}:${7};"; }
-register_mcp_server() { calls="${calls}register:${1:-default}:${2};"; }
-pin_mcp_tools() { calls="${calls}pin:${1:-default}:${2}:$(shift 2; echo "$*");"; }
-set_mcp_trust() { calls="${calls}trust:${1:-default}:${2}:${3};"; }
-write_mcp_search_keywords() { calls="${calls}kw:${1:-default}:${2}:${3};"; }
-reconcile_addon_instance_servers() { calls="${calls}reconcile:${1:-default}:$(shift; echo "$*");"; }
-
+# run PROFILE: the recorded calls in $calls, each ended by ;, the log in $logs.
 run() {
-  calls=""
-  logs=""
-  register_addon_instance_servers "$1"
+  run_instances "$1"
+  [ -z "$calls" ] || calls="$(printf '%s\n' "$calls" | tr '\n' ';')"
 }
 
 has() {
@@ -77,7 +55,7 @@ export VIKUNJA_LOCAL_ENABLED=1
 for flag in 0 "" false; do
   export VIKUNJA_MCP_ENABLED="$flag"
   run browser
-  if has "write:"; then fail "VIKUNJA_MCP_ENABLED='${flag}' must register nothing ($calls)"; fi
+  if has "bearer:"; then fail "VIKUNJA_MCP_ENABLED='${flag}' must register nothing ($calls)"; fi
 done
 
 export VIKUNJA_MCP_ENABLED=1
@@ -85,14 +63,14 @@ unset VIKUNJA_MCP_TIMEOUT 2>/dev/null || true
 for profile in "" browser; do
   p="${profile:-default}"
   run "$profile"
-  has "upsert:env:${p}:TODOS_MAIN_KEY=rw-secret-main;" || fail "${p}: main gets the read/write token ($calls)"
-  has "write:${p}:todos-main:${URL}:TODOS_MAIN_KEY:60:Authorization:Bearer;" \
+  has "env:${p}:TODOS_MAIN_KEY=rw-secret-main;" || fail "${p}: main gets the read/write token ($calls)"
+  has "bearer:${p}:todos-main:${URL}:TODOS_MAIN_KEY:60:Authorization Bearer;" \
     || fail "${p}: todos-main with a Bearer header from TODOS_MAIN_KEY ($calls)"
   has "kw:${p}:todos-main:${KW};" || fail "${p}: todos-main gets the manifest's keywords ($calls)"
   has "pin:${p}:todos-main:${PIN_RW};" || fail "${p}: todos-main pins the read/write set ($calls)"
   # access read hands out the read-only token even on an interactive profile.
-  has "upsert:env:${p}:TODOS_REMOTE_KEY=ro-secret-remote;" || fail "${p}: remote (access read) gets the read-only token"
-  has "write:${p}:todos-remote:https://todos.example.com/api/v2/mcp:TODOS_REMOTE_KEY:" \
+  has "env:${p}:TODOS_REMOTE_KEY=ro-secret-remote;" || fail "${p}: remote (access read) gets the read-only token"
+  has "bearer:${p}:todos-remote:https://todos.example.com/api/v2/mcp:TODOS_REMOTE_KEY:" \
     || fail "${p}: trailing slash stripped from the remote URL ($calls)"
   has "pin:${p}:todos-remote:${PIN_RO};" || fail "${p}: todos-remote pins the read-only set"
   if has "tools.include"; then fail "no tools.include ($calls)"; fi
@@ -100,7 +78,7 @@ for profile in "" browser; do
 done
 
 run api-server
-has "upsert:env:api-server:TODOS_MAIN_KEY=ro-secret-main;" || fail "api-server: main gets the read-only token ($calls)"
+has "env:api-server:TODOS_MAIN_KEY=ro-secret-main;" || fail "api-server: main gets the read-only token ($calls)"
 has "pin:api-server:todos-main:${PIN_RO};" || fail "api-server: read-only pins ($calls)"
 if has "rw-secret"; then fail "api-server must never receive a read/write token ($calls)"; fi
 
@@ -125,7 +103,7 @@ case "$plan" in *-secret-*) fail "instances-plan output must not contain a token
 # The local gate off: main is skipped, the remote still registers.
 VIKUNJA_LOCAL_ENABLED=0 run browser
 if has "todos-main:"; then fail "VIKUNJA_LOCAL_ENABLED=0 must skip main ($calls)"; fi
-has "write:browser:todos-remote:" || fail "the remote registers without the bundled server ($calls)"
+has "bearer:browser:todos-remote:" || fail "the remote registers without the bundled server ($calls)"
 
 # The bootstrap carries no Vikunja-specific registration.
 grep -q 'register_vikunja_mcp_servers\|VIKUNJA_MCP_TOKEN' "$bootstrap" \

@@ -89,6 +89,18 @@ def fn_source(path: str | Path, name: str) -> str:
     return m.group(0)
 
 
+def testkit_stack(dest: str | Path, *files: str) -> None:
+    """testkit.sh's testkit_stack for Python tests: makes DEST a scratch stack
+    root holding FILES (paths from the repo root) and everything they source,
+    name or import. Scripts a shell file only runs are not followed; list them
+    in FILES. Fails the test when a file is missing."""
+    lib = Path(__file__).resolve().parent
+    out = subprocess.run([sys.executable, "-I", str(lib / "testkit_stack.py"), str(lib.parent.parent),
+                          str(dest), *files], capture_output=True, text=True)
+    if out.returncode != 0:
+        fail(f"testkit_stack: {(out.stdout + out.stderr).strip()}")
+
+
 class Checks:
     """Failures collected over a run; ``finish`` ends the collecting part."""
 

@@ -21,23 +21,10 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from testkit import Checks  # noqa: E402
+from testkit import Checks, testkit_stack  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = (
-    "scripts/coding-root.sh",
-    "scripts/lib/env.sh",
-    "scripts/lib/python.sh",
-    "scripts/lib/roots.sh",
-    "scripts/lib/override_mounts.py",
-    "scripts/lib/json-lines.sh",
-    "scripts/lib/data-root.sh",
-    "scripts/lib/stack-lock.sh",
-    "scripts/lib/coding-roots.sh",
-    "scripts/lib/coding_roots.py",
-    "scripts/lib/live_turns.py",
-    "docker-compose.override.yml.example",
-)
+FILES = ("scripts/coding-root.sh", "docker-compose.override.yml.example")
 UUID = "3f2b8c1e-7d4a-4e9b-9c2f-1a2b3c4d5e6f"
 CPATH = "/Users/you/code/app"
 RECREATE = ["hermes-worker", "hermes", "opencode", "opencode-mcp"]
@@ -69,9 +56,7 @@ checks = Checks()
 
 def checkout(base: Path, env: str) -> Path:
     root = Path(tempfile.mkdtemp(dir=base))
-    for rel in FILES:
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(ROOT / rel, root / rel)
+    testkit_stack(root, *FILES)
     (root / ".env").write_text(env)
     shutil.copy(ROOT / "docker-compose.override.yml.example", root / "docker-compose.override.yml")
     return root

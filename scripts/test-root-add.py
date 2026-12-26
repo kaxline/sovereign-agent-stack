@@ -10,40 +10,23 @@ and that re-adding a root leaves .env and the override alone.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from testkit import Checks  # noqa: E402
+from testkit import Checks, testkit_stack  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = (
-    "scripts/coding-root.sh",
-    "scripts/context-root.sh",
-    "scripts/sync-terminal-backend.sh",
-    "scripts/lib/env.sh",
-    "scripts/lib/python.sh",
-    "scripts/lib/roots.sh",
-    "scripts/lib/override_mounts.py",
-    "scripts/lib/json-lines.sh",
-    "scripts/lib/data-root.sh",
-    "scripts/lib/stack-lock.sh",
-    "scripts/lib/coding-roots.sh",
-    "scripts/lib/coding_roots.py",
-    "docker-compose.override.yml.example",
-)
+FILES = ("scripts/coding-root.sh", "scripts/context-root.sh", "scripts/sync-terminal-backend.sh", "docker-compose.override.yml.example")
 
 checks = Checks()
 
 
 def checkout(base: Path, env: str) -> Path:
     root = Path(tempfile.mkdtemp(dir=base))
-    for rel in FILES:
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(ROOT / rel, root / rel)
+    testkit_stack(root, *FILES)
     (root / ".env").write_text(env)
     return root
 

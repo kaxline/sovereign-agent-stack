@@ -329,21 +329,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, "/signin-src")
 from signer import browser, scrub, server
+from testkit import expect, fail
 
 CANARY = "pa ss&wö\r\nrd/CANARY+1="
 MARKER = "«redacted-vault-secret»"
 PROFILES = "/tmp/bitwarden-signin-*"
-
-
-def fail(msg):
-    sys.stdout.flush()
-    print(f"FAIL {msg}", file=sys.stderr, flush=True)
-    raise SystemExit(1)
-
-
-def expect(cond, msg):
-    if not cond:
-        fail(msg)
 
 
 records = []

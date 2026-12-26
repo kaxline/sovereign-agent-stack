@@ -14,9 +14,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 stack="${tmp}/stack"
-mkdir -p "${stack}/scripts/lib" "${stack}/bin"
-cp "${ROOT}/scripts/hermes-upgrade.sh" "${ROOT}/scripts/check-hermes-standalone.sh" "${stack}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${stack}/scripts/lib/"
+testkit_stack "$stack" scripts/hermes-upgrade.sh scripts/check-hermes-standalone.sh
+mkdir -p "${stack}/bin"
 # docker: records each call; `docker run` (the standalone probe) fails when
 # stub/no-standalone exists.
 # shellcheck disable=SC2016  # expanded by the stubs

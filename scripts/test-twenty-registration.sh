@@ -1,6 +1,5 @@
 #!/bin/sh
 # shellcheck disable=SC2034  # read by the eval'd bootstrap functions
-# shellcheck disable=SC2218  # the real mkdir runs before the stub below replaces it for the bootstrap functions
 # Which Hermes profiles get which Twenty workspace, and with which key: the
 # bootstrap's generic mcp.instances registration, run on the host against the
 # real addons/twenty/addon.json and a synthetic instance store. The YAML
@@ -10,43 +9,20 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/testkit.sh
 . "${ROOT}/scripts/lib/testkit.sh"
-bootstrap="${ROOT}/compose/hermes/bootstrap-api-profile.sh"
 
-load_fns "$bootstrap" addon_instances_plan addon_instance_key_env addon_instance_urls \
-  addon_instance_pin_args addon_instances_warn_none register_addon_instance_servers mcp_tool_name \
-  install_instance_key
-
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 # Only Twenty's manifest: other instance add-ons (Actual) add their own prefixes.
-ADDONS_DIR="${tmp}/addons"
-mkdir -p "${ADDONS_DIR}/twenty"
-cp "${ROOT}/addons/twenty/addon.json" "${ADDONS_DIR}/twenty/addon.json"
-ADDON_MANIFEST_PY="${ROOT}/scripts/lib/addon_manifest.py"
+registration_harness twenty
+tmp="$REG_TMP"
+trap 'rm -rf "$REG_TMP"' EXIT
+logs=""  # filled by run_instances
 ADDON_DATA_DIR="${tmp}/addon-data"
 store="${ADDON_DATA_DIR}/twenty"
-# The real mkdir; the stub below only replaces it for the bootstrap functions.
-# shellcheck disable=SC2218
 mkdir -p "${store}/instances" "${store}/secrets"
 
-calls=""
-logs=""
-log() { logs="${logs}$*
-"; }
-profile_env_file() { printf 'env:%s\n' "${1:-default}"; }
-mkdir() { :; }
-upsert_env() { calls="${calls}upsert:${1}:${2}=${3};"; }
-remove_env_key() { calls="${calls}remove:${1}:${2};"; }
-write_bearer_mcp_entry() { calls="${calls}write:${1:-default}:${2}:${3}:${4}:${5}:${6}:${7};"; }
-pin_mcp_tools() { calls="${calls}pin:${1:-default}:${2}:$(shift 2; echo "$*");"; }
-set_mcp_trust() { calls="${calls}trust:${1:-default}:${2}:${3};"; }
-write_mcp_search_keywords() { :; }
-reconcile_addon_instance_servers() { calls="${calls}reconcile:${1:-default}:$(shift; echo "$*");"; }
-
+# run PROFILE: the recorded calls in $calls, each ended by ;, the log in $logs.
 run() {
-  calls=""
-  logs=""
-  register_addon_instance_servers "$1"
+  run_instances "$1"
+  [ -z "$calls" ] || calls="$(printf '%s\n' "$calls" | tr '\n' ';')"
 }
 
 has() {
@@ -88,20 +64,20 @@ unset TWENTY_MCP_TIMEOUT 2>/dev/null || true
 for profile in "" browser; do
   run "$profile"
   p="${profile:-default}"
-  has "upsert:env:${p}:CRM_MAIN_KEY=rw-secret-main;" || fail "${p}: main gets the read/write key ($calls)"
-  has "write:${p}:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:60:Authorization:Bearer;" \
+  has "env:${p}:CRM_MAIN_KEY=rw-secret-main;" || fail "${p}: main gets the read/write key ($calls)"
+  has "bearer:${p}:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:60:Authorization Bearer;" \
     || fail "${p}: crm-main at twenty-server with a Bearer header from CRM_MAIN_KEY ($calls)"
   has "pin:${p}:crm-main:${PINS};" || fail "${p}: crm-main pins the seven tools"
-  has "upsert:env:${p}:CRM_REMOTE_KEY=rw-secret-remote;" || fail "${p}: remote gets its read/write key"
-  has "write:${p}:crm-remote:https://crm.example.com/mcp?mode=meta:CRM_REMOTE_KEY:" || fail "${p}: trailing slash stripped ($calls)"
-  has "write:${p}:crm-withmcp:https://crm.example.com/mcp?mode=meta:CRM_WITHMCP_KEY:" \
+  has "env:${p}:CRM_REMOTE_KEY=rw-secret-remote;" || fail "${p}: remote gets its read/write key"
+  has "bearer:${p}:crm-remote:https://crm.example.com/mcp?mode=meta:CRM_REMOTE_KEY:" || fail "${p}: trailing slash stripped ($calls)"
+  has "bearer:${p}:crm-withmcp:https://crm.example.com/mcp?mode=meta:CRM_WITHMCP_KEY:" \
     || fail "${p}: a URL already ending in /mcp is used as is ($calls)"
   has "reconcile:${p}:${SPEC} crm-main crm-remote crm-withmcp;" || fail "${p}: reconcile keeps main remote withmcp ($calls)"
 done
 
 run api-server
-has "upsert:env:api-server:CRM_MAIN_KEY=ro-secret-main;" || fail "api-server: main gets the read-only key ($calls)"
-has "write:api-server:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:" || fail "api-server: crm-main registered"
+has "env:api-server:CRM_MAIN_KEY=ro-secret-main;" || fail "api-server: main gets the read-only key ($calls)"
+has "bearer:api-server:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:" || fail "api-server: crm-main registered"
 if has "crm-remote:"; then fail "api-server: remote has no read-only key, so no entry ($calls)"; fi
 if has "rw-secret"; then fail "api-server must never receive a read/write key ($calls)"; fi
 has "reconcile:api-server:${SPEC} crm-main;" || fail "api-server: reconcile keeps only crm-main, dropping any old crm-remote ($calls)"
@@ -118,7 +94,7 @@ instance odd '{"url": "http://twenty-server:3000", "access": "admin", "local": t
 key odd.key_rw rw-secret-odd
 key odd.key_ro ro-secret-odd
 run browser
-has "upsert:env:browser:CRM_LOOKUP_KEY=ro-secret-lookup;" || fail "access read gives browser the read-only key ($calls)"
+has "env:browser:CRM_LOOKUP_KEY=ro-secret-lookup;" || fail "access read gives browser the read-only key ($calls)"
 if has "rw-secret-lookup"; then fail "access read must never hand out the read/write key"; fi
 if has "crm-rdonly:"; then fail "access read with no read-only key gives no entry ($calls)"; fi
 logged "WARNING.*'crm-rdonly'.*key_ro" || fail "the missing read-only key is warned about ($logs)"
@@ -126,7 +102,7 @@ if has "crm-odd:"; then fail "an unknown access gives no entry ($calls)"; fi
 logged "WARNING.*'crm-odd'.*access" || fail "an unknown access is warned about ($logs)"
 case "$logs" in *admin*) fail "the log must not echo the unknown access value" ;; esac
 run api-server
-has "upsert:env:api-server:CRM_LOOKUP_KEY=ro-secret-lookup;" || fail "api-server keeps the read-only key with access read"
+has "env:api-server:CRM_LOOKUP_KEY=ro-secret-lookup;" || fail "api-server keeps the read-only key with access read"
 if has "crm-odd:"; then fail "api-server: an unknown access gives no entry either ($calls)"; fi
 [ "$(addon_instance_urls browser | sort -u | tr '\n' ' ')" = "http://twenty-server:3000/mcp?mode=meta https://crm.example.com/mcp?mode=meta " ] \
   || fail "instance URLs for the parked retry ($(addon_instance_urls browser | tr '\n' ' '))"
@@ -165,12 +141,12 @@ done
 # api-server had only main: nothing registers, and that's expected, not a warning.
 case "$logs" in *"no instance registers"*) fail "local off: no warning when only local instances were skipped ($logs)" ;; esac
 run ""
-has "write:default:crm-remote:" || fail "local off keeps the remote workspace ($calls)"
+has "bearer:default:crm-remote:" || fail "local off keeps the remote workspace ($calls)"
 has "reconcile:default:${SPEC} crm-remote;" || fail "local off: reconcile drops crm-main ($calls)"
 case "$(addon_instance_pin_args "")" in *crm_main*) fail "local off: crm-main is not pinned" ;; esac
 TWENTY_LOCAL_ENABLED=1
 run ""
-has "write:default:crm-main:" || fail "local back on restores crm-main ($calls)"
+has "bearer:default:crm-main:" || fail "local back on restores crm-main ($calls)"
 
 # A remote-only profile that registers nothing warns.
 rm "${store}/secrets/remote.key_rw"
@@ -184,7 +160,7 @@ TWENTY_LOCAL_ENABLED=1
 export TWENTY_MCP_TIMEOUT=90
 run ""
 unset TWENTY_MCP_TIMEOUT
-has "write:default:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:90:" || fail "TWENTY_MCP_TIMEOUT applies ($calls)"
+has "bearer:default:crm-main:http://twenty-server:3000/mcp?mode=meta:CRM_MAIN_KEY:90:" || fail "TWENTY_MCP_TIMEOUT applies ($calls)"
 
 # Disabled: nothing written, every crm-* entry dropped by the reconcile.
 TWENTY_MCP_ENABLED=0
@@ -198,11 +174,11 @@ case "$logs" in *"Skipping Twenty CRM MCP registration (TWENTY_MCP_ENABLED is of
 instance shared-a '{"endpoint": "http://host.docker.internal:45123", "access": "read", "trust": "untrusted"}'
 key shared-a.key_ro ro-secret-shared
 EP="http://host.docker.internal:45123?mode=meta"
-WANT="write:default:crm-shared-a:${EP}:CRM_SHARED_A_KEY:"
+WANT="bearer:default:crm-shared-a:${EP}:CRM_SHARED_A_KEY:"
 # The add-on off: only the endpoint instance is written and kept.
 run ""
 has "$WANT" || fail "add-on off: the endpoint instance is registered ($calls)"
-has "upsert:env:default:CRM_SHARED_A_KEY=ro-secret-shared;" || fail "add-on off: its key lands in the profile env ($calls)"
+has "env:default:CRM_SHARED_A_KEY=ro-secret-shared;" || fail "add-on off: its key lands in the profile env ($calls)"
 has "reconcile:default:${SPEC} crm-shared-a;" || fail "add-on off: reconcile keeps crm-shared-a only ($calls)"
 if has "crm-main:"; then fail "add-on off: an ordinary instance stays unregistered ($calls)"; fi
 if logged "Skipping Twenty CRM MCP registration"; then fail "add-on off: no skip line while a shared instance registers ($logs)"; fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The resolver behind testkit.sh's testkit_stack.
+"""The resolver behind testkit_stack in testkit.sh and testkit.py.
 
     testkit_stack.py REPO DEST FILE...
 
@@ -17,6 +17,10 @@ LIB = "scripts/lib"
 SOURCE = re.compile(r"(?:^|;|&&|\|\||\bthen|\bdo)\s*(?:source|\.)\s+(\S.*)")
 SH_NAME = re.compile(r"/([A-Za-z0-9_.-]+\.sh)\b")
 PY = re.compile(r"/scripts/((?:lib/)?[A-Za-z0-9_-]+\.py)\b")
+# A scripts/lib program run from the stack root: scripts/lib/NAME.py or .awk.
+LIB_PROG = re.compile(r"\bscripts/(lib/[A-Za-z0-9_-]+\.(?:py|awk))\b")
+# The folder of the script itself, as sync-terminal-backend.sh names it.
+OWN_DIR = re.compile(r"\$\{?SCRIPT_DIR\}?/([A-Za-z0-9_./-]+\.(?:sh|py))\b")
 LIB_PY = re.compile(r"/([A-Za-z0-9_]+\.py)\b")
 todo, seen = [], set()
 
@@ -48,14 +52,20 @@ def sources(rel, text):
         m = SOURCE.search(line)
         if m:
             arg, name = m.group(1), SH_NAME.search(m.group(1))
+            own = OWN_DIR.search(arg)
             if name and "scripts/lib/" in arg:
                 need(LIB + "/" + name.group(1), rel)
+            elif own:
+                need(os.path.normpath(os.path.dirname(rel) + "/" + own.group(1)), rel)
             elif name and arg.lstrip("\"").startswith("$(dirname"):
                 need(os.path.dirname(rel) + "/" + name.group(1), rel)
             else:
                 print("%s: cannot resolve source %s" % (rel, arg)); sys.exit(1)
-        for name in PY.findall(line):
+        for name in PY.findall(line) + LIB_PROG.findall(line):
             need("scripts/" + name, rel)
+        for name in OWN_DIR.findall(line):
+            if name.endswith(".py"):
+                need(os.path.normpath(os.path.dirname(rel) + "/" + name), rel)
         if in_lib:
             for name in LIB_PY.findall(line):
                 if os.path.isfile(os.path.join(repo, LIB, name)):

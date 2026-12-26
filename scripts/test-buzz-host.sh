@@ -8,6 +8,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${ROOT}/scripts/lib/testkit.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -24,8 +26,7 @@ check() {
 
 # --- lib/buzz.sh ------------------------------------------------------------
 
-mkdir -p "${tmp}/stack/scripts"
-cp -R "${ROOT}/scripts/lib" "${tmp}/stack/scripts/lib"
+testkit_stack "${tmp}/stack" scripts/lib/env.sh scripts/lib/buzz.sh
 (
   cd "${tmp}/stack"
   # shellcheck source=lib/env.sh
@@ -65,9 +66,8 @@ cp -R "${ROOT}/scripts/lib" "${tmp}/stack/scripts/lib"
 
 stack="${tmp}/admin-stack"
 buzz="${tmp}/buzz"
-mkdir -p "${stack}/scripts" "${buzz}/crates/buzz-admin" "${buzz}/target/release"
-cp -R "${ROOT}/scripts/lib" "${stack}/scripts/lib"
-cp "${ROOT}/scripts/buzz-admin.sh" "${stack}/scripts/"
+testkit_stack "$stack" scripts/buzz-admin.sh
+mkdir -p "${buzz}/crates/buzz-admin" "${buzz}/target/release"
 : > "${buzz}/Cargo.toml"
 cat > "${buzz}/target/release/buzz-admin" <<'EOF'
 #!/bin/sh
@@ -126,15 +126,8 @@ printf '%s\n' "$@" > "$PSQL_LOG"
 printf 'env PGPASSWORD=%s\n' "${PGPASSWORD:-}" >> "$PSQL_LOG"
 EOF
 chmod +x "${tmp}/bin/docker" "${tmp}/bin/psql"
-fns=""
-for name in is_uuid hermes_buzz dburl_part resolve_channel_id; do
-  fn="$(awk -v n="$name" '$0 ~ "^" n "\\(\\) \\{" { on = 1 } on { print } on && /^\}/ { exit }' \
-    "${ROOT}/scripts/agent-attach-buzz.sh")"
-  [[ -n "$fn" ]] || { echo "FAIL: ${name} not found in agent-attach-buzz.sh"; failed=1; }
-  fns+="${fn}"$'\n'
-done
 (
-  eval "$fns"
+  load_fns "${ROOT}/scripts/agent-attach-buzz.sh" is_uuid hermes_buzz dburl_part resolve_channel_id
   key="nsec1stubagentkeynotreal"
   export DOCKER_LOG="${tmp}/docker.log" PSQL_LOG="${tmp}/psql.log"
   PATH="${tmp}/bin:${PATH}"
@@ -208,15 +201,8 @@ check "proxy has no upstream probe" "$(grep -c 'create_connection' "$proxy_run" 
 # --- agent-attach-buzz.sh: failed ACL add or channel join return 1 ---------
 # The caller turns a 1 into the "NOT ready" summary instead of "ready".
 
-fns=""
-for name in is_hex64 add_relay_member join_default_channel; do
-  fn="$(awk -v n="$name" '$0 ~ "^" n "\\(\\) \\{" { on = 1 } on { print } on && /^\}/ { exit }' \
-    "${ROOT}/scripts/agent-attach-buzz.sh")"
-  [[ -n "$fn" ]] || { echo "FAIL: ${name} not found in agent-attach-buzz.sh"; failed=1; }
-  fns+="${fn}"$'\n'
-done
 (
-  eval "$fns"
+  load_fns "${ROOT}/scripts/agent-attach-buzz.sh" is_hex64 add_relay_member join_default_channel
   # shellcheck disable=SC2329  # called by the extracted functions
   log() { :; }
   # shellcheck disable=SC2329  # called by the extracted functions

@@ -34,11 +34,7 @@ chmod +x "${tmp}/bin/docker"
 # release VERSION CODE [HOOK] [UP_FAILS]: a synthetic release source.
 release() {
   src="${tmp}/src-$1"
-  mkdir -p "${src}/scripts/lib" "${src}/upgrades"
-  cp "${ROOT}/scripts/backup.sh" "${ROOT}/scripts/upgrade.sh" "${src}/scripts/"
-  cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/data-root.sh" "${ROOT}/scripts/lib/python.sh" "${ROOT}/scripts/lib/json-lines.sh" \
-    "${src}/scripts/lib/"
-  cp "${ROOT}/upgrades/lib.sh" "${src}/upgrades/"
+  testkit_stack "$src" scripts/backup.sh scripts/upgrade.sh upgrades/lib.sh
   printf '%s\n' "$2" > "${src}/code.txt"
   # shellcheck disable=SC2016  # expanded by the stubs
   {
@@ -160,11 +156,32 @@ rm "${FAKE}/doctor-fails"
 
 # install_help is a copy of env.sh's script_help; the two agree on every
 # script header that uses either.
+help_fn="$(fn_source "${ROOT}/scripts/install.sh" install_help)"
 for s in "${ROOT}/scripts/install.sh" "${ROOT}/scripts/sessions.sh" "${ROOT}/scripts/backup.sh"; do
   a="$(bash -c 'source "$1/scripts/lib/env.sh"; script_help "$2"' _ "$ROOT" "$s")"
-  b="$(bash -c "$(sed -n '/^install_help() {/,/^}/p' "${ROOT}/scripts/install.sh")"'
+  b="$(bash -c "$help_fn"'
     install_help "$1"' _ "$s")"
   [ "$a" = "$b" ] || fail "install_help and script_help differ on $(basename "$s")"
 done
+
+# install.sh's jstr_raw and jtail are copies of json-lines.sh's jl_str and
+# jl_tail, which it can't source: both give the same JSON, here and in a log.
+json_fns="$(fn_source "${ROOT}/scripts/install.sh" jstr_raw)
+$(fn_source "${ROOT}/scripts/install.sh" jtail)"
+long="$(printf 'x%.0s' {1..499})é tail"
+printf '%s\n' plain $'tab\there' 'say "hi"' 'back\slash' 'naïve 日本 🙂' $'bell\a cr\r' "$long" > "${tmp}/json.log"
+printf 'no newline at the end' >> "${tmp}/json.log"
+seq 30 > "${tmp}/long.log"
+: > "${tmp}/empty.log"
+both() { # COPY ORIGINAL ARG: fails unless both print the same JSON
+  a="$(bash -c "$json_fns"'
+    "$1" "$2"' _ "$1" "$3")"
+  b="$(bash -c 'source "$1/scripts/lib/json-lines.sh"; "$2" "$3"' _ "$ROOT" "$2" "$3")"
+  [ "$a" = "$b" ] || fail "install.sh's $1 and json-lines.sh's $2 differ: [$a] and [$b]"
+  printf '%s' "$a" | python3 -c 'import json,sys; json.load(sys.stdin)' || fail "$1 output is not JSON: $a"
+}
+while IFS= read -r line || [ -n "$line" ]; do both jstr_raw jl_str "$line"; done < "${tmp}/json.log"
+both jstr_raw jl_str $'two\nlines'
+for f in json.log long.log empty.log missing.log; do both jtail jl_tail "${tmp}/${f}"; done
 
 echo "ok install.sh"

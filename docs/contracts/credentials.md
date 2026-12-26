@@ -96,9 +96,8 @@ session filled out of the snapshots it returns. The handover writes the item's c
 tab's origin (`handover_refused` otherwise).
 
 Error codes from `/fill`, `/release` and the `/signin` routes, from `post_fill` and `post_release`
-in `server.py`, `signin.STATUS` and `bwcli.READ_STATUS`. Every route can also answer
-`bad_request` (400) and `unauthorized` (401). Codes the signer returns pass through the `/signin` routes unchanged, so
-those rows list `/signin/*`.
+in `server.py`, `signin.STATUS` and `bwcli.READ_STATUS`. Codes the signer returns pass through the
+`/signin` routes unchanged, so those rows list `/signin/*`.
 
 | Code | Status | Routes | Meaning |
 |---|---|---|---|
@@ -124,11 +123,25 @@ A `/fill` that reached the page answers 200 with `filled` and an `error` that is
 `target_not_found`, `origin_mismatch`, `no_field`, `write_unconfirmed`, `page_error` and
 `cdp_unavailable` (from `cdp.py`).
 
+`POST /requests` refuses a request with `invalid_site` (400), `invalid_reason` (400),
+`unknown_account` (400) or, when too many requests are pending, `too_many` (429).
+
+Any route can also answer `bad_request` (400), `unauthorized` (401),
+`origin_refused` (403) for a request with an `Origin` header, `not_found` (404) for an unknown path,
+`method_not_allowed` (405, or 501 for a method the server doesn't know), `too_large` (413 for the body,
+414 for the URL, 431 for the headers) and `unsupported_media_type` (415) for a POST that isn't
+`application/json`. `internal` (500) is an unexpected failure. The Unix socket below checks no
+token, `Origin` or content type, so it never answers `unauthorized`, `origin_refused` or
+`unsupported_media_type`.
+
 Bodies are JSON objects of at most 64 KiB with no unknown or duplicate keys, and an error body is
 `{"error": "<code>"}` with a fixed code (`already_saved` adds the existing item's `handle`). The access log records method, route, status and handle,
 never bodies, item names or sites. `POST /unlock` and `POST /lock`, for accounts in `manual`
 unlock mode, are served only on the Unix socket at `BITWARDEN_SYNC_SOCKET`, which is mode 600 and
-not reachable from the `hermes` side (`python3 -m broker.unlock`).
+not reachable from the `hermes` side (`python3 -m broker.unlock`). Both answer `unknown_account` (404)
+for a slug that isn't a `manual` account. `/unlock` answers `wrong_password` (401), which leaves the
+account locked, `login_failed` (503) when `bw` could not log in, and `unavailable` (503) when the
+unlock failed for another reason.
 
 `POST /save-login` is also served only there. It takes `{slug, origin, identifier, label, password,
 replace?}` and stores a login item (username, password, the origin as its URI) in the account's

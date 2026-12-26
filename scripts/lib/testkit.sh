@@ -115,9 +115,10 @@ assert_json_lines() {
 }
 
 # registration_harness [ADDON...]: sets up a test of the bootstrap's add-on MCP
-# registration. It loads register_addon_mcp_servers and the plan functions it
-# calls from compose/hermes/bootstrap-api-profile.sh, and stubs every writer
-# they reach. ADDONS_DIR is a temp folder holding only the named add-ons'
+# registration. It loads register_addon_mcp_servers,
+# register_addon_instance_servers and the plan functions they call from
+# compose/hermes/bootstrap-api-profile.sh, and stubs every writer they reach.
+# scripts/test-testkit-use.sh fails on a test that stubs a writer itself. ADDONS_DIR is a temp folder holding only the named add-ons'
 # manifests, or the repo's addons/ when none is named. REG_TMP is the temp
 # folder; the test removes it in its own EXIT trap.
 #
@@ -132,7 +133,10 @@ assert_json_lines() {
 #   trust:PROFILE:KEY:VALUE  reconcile:PROFILE:ARGS
 #   kw:PROFILE:KEY:JSON                 (only with REG_KEYWORDS=1)
 #
-# `run PROFILE` calls register_addon_mcp_servers. `got [ERE]` puts the lines
+# `run PROFILE` calls register_addon_mcp_servers. `run_instances PROFILE` calls
+# register_addon_instance_servers on the store in ADDON_DATA_DIR, which the test
+# sets, and leaves what it recorded in $calls and what it logged in $logs, one
+# message a line. `got [ERE]` puts the lines
 # recorded since the last `got` in $calls, keeping only lines matching ERE
 # when given. The stubs write to a file because the bootstrap reads its plan
 # in a pipeline, whose subshell can't set the test's variables.
@@ -151,9 +155,13 @@ registration_harness() {
   fi
   : > "${REG_TMP}/record"
   load_fns "${ROOT}/compose/hermes/bootstrap-api-profile.sh" \
-    addon_mcp_plan addon_mcp_pin_args register_addon_mcp_servers mcp_tool_name
+    addon_mcp_plan addon_mcp_pin_args register_addon_mcp_servers mcp_tool_name \
+    addon_instances_plan addon_instance_key_env addon_instance_urls addon_instance_pin_args \
+    addon_instances_warn_none register_addon_instance_servers install_instance_key
 
-  log() { :; }
+  logs=""
+  log() { logs="${logs}$*
+"; }
   _tk_rec() { printf '%s\n' "$1" >> "${REG_TMP}/record"; }
   profile_env_file() { printf '%s/env/%s.env\n' "$REG_TMP" "${1:-default}"; }
   caldav_profile_env_file() { profile_env_file "$@"; }
@@ -178,6 +186,12 @@ registration_harness() {
     _tk_rec "kw:${1:-default}:$2:$3"
   }
   run() { register_addon_mcp_servers "$1" > /dev/null; }
+  run_instances() {
+    : > "${REG_TMP}/record"
+    logs=""
+    register_addon_instance_servers "$1"
+    got
+  }
   got() {
     calls="$(cat "${REG_TMP}/record")"
     : > "${REG_TMP}/record"
@@ -203,9 +217,9 @@ expect_calls() {
 # testkit_stack DIR SCRIPT [EXTRA...]: makes DIR a scratch stack root that
 # holds SCRIPT (a path from the repo root, such as scripts/addon.sh) and each
 # EXTRA (a file or folder, also from the repo root), with what they need in
-# turn: every file a shell file sources, every .../scripts/*.py or
-# .../scripts/lib/*.py path it names (a scripts/lib file may name a sibling
-# as /NAME.py), and every scripts/lib module a Python file imports. Scripts a
+# turn: every file a shell file sources, every .../scripts/*.py,
+# scripts/lib/*.py or scripts/lib/*.awk path it names (a scripts/lib file may
+# name a sibling as /NAME.py, any script one as $SCRIPT_DIR/NAME.py), and every scripts/lib module a Python file imports. Scripts a
 # shell file only runs are not followed; pass them as EXTRA. Everything keeps
 # its path. Fails when a file is missing or a source line can't be resolved.
 # The repo root is $REPO, else $ROOT. Uses the host python3

@@ -1526,17 +1526,7 @@ sys.path.insert(0, "/work/compose/bitwarden-broker")
 sys.path.insert(0, "/signin-src")
 from broker import cdp
 from signer import browser
-
-
-def fail(msg):
-    sys.stdout.flush()
-    print(f"FAIL {msg}", file=sys.stderr, flush=True)
-    raise SystemExit(1)
-
-
-def expect(cond, msg):
-    if not cond:
-        fail(msg)
+from testkit import expect, fail
 
 
 APP = """<html><body><p id=s>%s</p></body></html>"""

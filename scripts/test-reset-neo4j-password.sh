@@ -15,8 +15,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 fn="${tmp}/cypher_string.sh"
-awk '/^cypher_string\(\) \{/,/^}/' "${ROOT}/scripts/reset-neo4j-password.sh" > "$fn"
-[ -s "$fn" ] || fail "cypher_string not found in reset-neo4j-password.sh"
+fn_source "${ROOT}/scripts/reset-neo4j-password.sh" cypher_string > "$fn"
 
 shells="bash"
 [ -x /bin/bash ] && shells="${shells} /bin/bash"

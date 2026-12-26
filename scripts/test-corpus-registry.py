@@ -8,7 +8,6 @@ corpus.sh create and list run against it in a stack copy with synthetic data.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
-from testkit import expect  # noqa: E402
+from testkit import expect, testkit_stack  # noqa: E402
 
 LIB = ROOT / "scripts" / "lib" / "corpus_registry.py"
 
@@ -109,11 +108,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # corpus.sh in a stack copy (its data root comes from ROOT/.env).
     stack = t / "stack"
-    (stack / "scripts" / "lib").mkdir(parents=True)
-    shutil.copy(ROOT / "scripts" / "corpus.sh", stack / "scripts")
-    for f in ("env.sh", "data-root.sh", "corpus_registry.py", "atomic_write.py"):
-        shutil.copy(ROOT / "scripts" / "lib" / f, stack / "scripts" / "lib")
-    shutil.copytree(ROOT / "scripts" / "seed", stack / "scripts" / "seed")
+    testkit_stack(stack, "scripts/corpus.sh", "scripts/seed")
     sdata = t / "sdata"
     (sdata / "inputs" / "hot").mkdir(parents=True)
     (stack / ".env").write_text(f"ASSISTANT_DATA_ROOT={sdata}\nWORKSPACE=hot\nEMBEDDING_MODEL=syn-embed\nEMBEDDING_DIM=768\n")

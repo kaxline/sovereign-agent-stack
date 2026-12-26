@@ -12,9 +12,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 stack="$tmp/stack"
-mkdir -p "$stack/scripts" "$stack/compose/hermes" "$stack/data/hermes/profiles" "$tmp/bin" "$tmp/image/hermes_cli"
-cp -R "$ROOT/scripts/lib" "$ROOT/scripts/agent-create.sh" "$stack/scripts/"
-cp "$ROOT/compose/hermes/agent-soul.template.md" "$stack/compose/hermes/"
+testkit_stack "$stack" scripts/agent-create.sh compose/hermes/agent-soul.template.md
+mkdir -p "$stack/data/hermes/profiles" "$tmp/bin" "$tmp/image/hermes_cli"
 printf 'COMPOSE_PROFILES=core\n' > "$stack/.env"
 : > "$tmp/image/hermes_cli/__init__.py"
 cat > "$tmp/image/hermes_cli/default_soul.py" <<'PY'

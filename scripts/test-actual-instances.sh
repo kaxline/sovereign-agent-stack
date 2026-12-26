@@ -99,14 +99,11 @@ echo "ok: cron fence"
 # --- register_addon_instance_servers with stubbed writers ----------------------
 registration_harness
 trap 'rm -rf "$tmp" "$REG_TMP"' EXIT
-load_fns "$bootstrap" addon_instances_plan register_addon_instance_servers addon_instances_warn_none \
-  install_instance_key
 ADDON_DATA_DIR="$data"
 ACTUAL_MCP_ENABLED=1
 TWENTY_MCP_ENABLED=0
 export ACTUAL_MCP_ENABLED TWENTY_MCP_ENABLED
-register_addon_instance_servers ""
-got
+run_instances ""
 case "$calls" in *bearer:*|*headers:*|*env:*) fail "a keyless entry writes a bearer header or a key ($calls)" ;; esac
 case "$calls" in *"reconcile:default:"*" budget-home budget-main budget-solo") ;; *) fail "reconcile keeps the registered names ($calls)" ;; esac
 # budget-bad's bind leaves default out, so it registers nothing.

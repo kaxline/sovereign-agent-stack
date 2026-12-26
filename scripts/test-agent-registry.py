@@ -9,7 +9,6 @@ parse is left untouched and the command fails.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
-from testkit import expect  # noqa: E402
+from testkit import expect, testkit_stack  # noqa: E402
 
 LIB = ROOT / "scripts" / "lib" / "agent_registry.py"
 
@@ -72,9 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Sibling blocks, through the shell wrappers as agent-create.sh calls them.
     stack = t / "stack"
-    (stack / "scripts" / "lib").mkdir(parents=True)
-    for lib in [*(ROOT / "scripts" / "lib").glob("*.sh"), LIB, LIB.with_name("atomic_write.py")]:
-        shutil.copy(lib, stack / "scripts" / "lib" / lib.name)
+    testkit_stack(stack, "scripts/lib/agent-registry.sh")
     profiles = stack / "data" / "hermes" / "profiles"
     for name in ("ada", "bob"):
         (profiles / name).mkdir(parents=True)

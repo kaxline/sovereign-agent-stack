@@ -12,10 +12,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 stack="${tmp}/stack"
-mkdir -p "${stack}/scripts/lib" "${tmp}/bin"
-cp "${ROOT}/scripts/backup.sh" "${stack}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/data-root.sh" \
-  "${ROOT}/scripts/lib/python.sh" "${ROOT}/scripts/lib/json-lines.sh" "${stack}/scripts/lib/"
+mkdir -p "${tmp}/bin"
+testkit_stack "$stack" scripts/backup.sh
 
 # Synthetic data: a Hermes state file, a Postgres dir, things create leaves
 # out, a data root and a *DATA_DIR outside the stack.

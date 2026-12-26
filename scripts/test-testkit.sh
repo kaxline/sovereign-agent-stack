@@ -52,6 +52,19 @@ printf 'x\n' > "${tmp}/repo/scripts/extras/one.txt"
 cat > "${tmp}/repo/scripts/broken.sh" <<'EOF'
 source "${ROOT}/scripts/lib/gone.sh"
 EOF
+# own.sh names files by its own folder and scripts/lib programs from the root.
+cat > "${tmp}/repo/scripts/own.sh" <<'EOF'
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/unused.sh"
+python3 - < "${SCRIPT_DIR}/lib/sib.py"
+stack_python scripts/lib/n.py || awk -f scripts/lib/p.awk
+EOF
+printf '' > "${tmp}/repo/scripts/lib/p.awk"
+own_want="./scripts/lib/n.py
+./scripts/lib/p.awk
+./scripts/lib/sib.py
+./scripts/lib/unused.sh
+./scripts/own.sh"
 printf 'source ./elsewhere.sh\n' > "${tmp}/repo/scripts/odd.sh"
 stack_want="./scripts/extra.txt
 ./scripts/extras/one.txt
@@ -104,6 +117,9 @@ next" ] || bad "$sh: finish returns 0 with no bad (rc=$rc, out=$out)"
   run "$sh" "REPO='${tmp}/repo'; testkit_stack '${tmp}/stack-${sh}' scripts/main.sh scripts/extra.txt scripts/extras; cd '${tmp}/stack-${sh}' && find . -type f | sort"
   [ "$rc" = 0 ] && [ "$out" = "$stack_want" ] || bad "$sh: testkit_stack copies the script, its sources and imports, and the extras (rc=$rc, out=$out)"
 
+  run "$sh" "REPO='${tmp}/repo'; testkit_stack '${tmp}/own-${sh}' scripts/own.sh; cd '${tmp}/own-${sh}' && find . -type f | sort"
+  [ "$rc" = 0 ] && [ "$out" = "$own_want" ] || bad "$sh: testkit_stack follows \$SCRIPT_DIR and scripts/lib programs (rc=$rc, out=$out)"
+
   run "$sh" "ROOT='${tmp}/repo'; testkit_stack '${tmp}/stack2-${sh}' scripts/broken.sh; echo after"
   [ "$rc" = 1 ] && [ "$out" = "FAIL testkit_stack: scripts/lib/gone.sh not found (needed by scripts/broken.sh)" ] \
     || bad "$sh: testkit_stack fails on a missing sourced file (rc=$rc, out=$out)"
@@ -127,6 +143,12 @@ py "tk.expect(True, 'x'); print('after')"
 [ "$rc" = 0 ] && [ "$out" = after ] || bad "py: expect passes a true condition (rc=$rc, out=$out)"
 py "tk.expect(0, 'zero'); print('after')"
 [ "$rc" = 1 ] && [ "$out" = "FAIL zero" ] || bad "py: expect fails a false condition and stops (rc=$rc, out=$out)"
+py "tk.testkit_stack('${tmp}/py-stack', 'scripts/lib/corpus_registry.py'); print('after')"
+[ "$rc" = 0 ] && [ "$out" = after ] && [ -f "${tmp}/py-stack/scripts/lib/atomic_write.py" ] \
+  || bad "py: testkit_stack copies a file and its imports (rc=$rc, out=$out)"
+py "tk.testkit_stack('${tmp}/py-stack', 'scripts/gone.sh'); print('after')"
+[ "$rc" = 1 ] && [ "$out" = "FAIL testkit_stack: scripts/gone.sh not found (needed by the test)" ] \
+  || bad "py: testkit_stack fails on a missing file (rc=$rc, out=$out)"
 py "import io; sys.stderr = io.StringIO(); tk.fail('loud')"
 [ "$rc" = 1 ] && [ "$out" = "FAIL loud" ] || bad "py: fail reaches the terminal while stderr is captured (rc=$rc, out=$out)"
 py "c = tk.Checks(); c.expect(1, 'a'); c.finish('all good'); print('next part')"
