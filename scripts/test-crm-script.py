@@ -530,9 +530,9 @@ class CrmInit(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn("SECRET", proc.stdout + proc.stderr)
         self.assertEqual([json.loads(line) for line in proc.stdout.splitlines()], [
-            {"slug": "hosted", "local": False, "access": "read", "url": "https://crm.example.com",
+            {"slug": "hosted", "local": False, "shared": False, "access": "read", "url": "https://crm.example.com",
              "workspace_url": "", "workspace_id": "", "key_ro": True, "key_rw": False},
-            {"slug": "main", "local": True, "access": "write", "url": "http://twenty-server:3000",
+            {"slug": "main", "local": True, "shared": False, "access": "write", "url": "http://twenty-server:3000",
              "workspace_url": "http://localhost:3000/", "workspace_id": "ws1", "key_ro": True, "key_rw": True},
         ])
 
