@@ -115,6 +115,7 @@ The same port exposes the OpenAPI server for programmatic use (e.g. future n8n w
 | `POST /api/session/{id}/prompt` | Send a prompt; returns at once |
 | `GET /api/session/{id}/message` | Messages, newest first with `order=desc` |
 | `GET /api/session/active` | Sessions running now |
+| `POST /api/session/{id}/interrupt` | Stop one session's current turn; its subagents keep running |
 
 Replies wrap their payload in `{"data": ...}`. Inside the compose network, use `http://opencode:4096` with HTTP basic auth, user `opencode`.
 
@@ -136,7 +137,7 @@ With the `coding` profile, Hermes can run coding jobs through OpenCode without o
 
 `coding_wait_for_task` and `coding_get_task_status` report a task as running until OpenCode has finished with it. Since OpenCode 2.3 a subagent runs in the background: the session replies that it started one, goes idle, and is woken again when the subagent's result arrives. So `opencode-mcp` counts a task as done only when the session's newest message is `idle`, the session is not in `GET /api/session/active`, and none of its child sessions (three levels down) is running, and that has held for five seconds. A child session created before the prompt counts only while OpenCode lists it as active. Subagents stay allowed. `coding_continue_task` refuses while another task still runs on the same session.
 
-A completed task carries `outcome`: `succeeded`, `failed` or `interrupted` as OpenCode reports it, or `timed_out` when it ran past `OPENCODE_MCP_TASK_TIMEOUT` (default 600 seconds). A `failed` outcome comes with OpenCode's `error` message. `coding_get_task_result` returns the session's file diffs, followed by those of its subagents, whose edits OpenCode keeps in their own sessions; each of those entries has `subagent_session_id`, and a patch the parent already lists is not repeated.
+A completed task carries `outcome`: `succeeded`, `failed` or `interrupted` as OpenCode reports it, or `timed_out` when it ran past `OPENCODE_MCP_TASK_TIMEOUT` (default 600 seconds). At that limit `opencode-mcp` stops the session and its subagents through `POST /api/session/{id}/interrupt`, repeating it when a stopped subagent's result wakes the session again, and the task counts as running until nothing has run for five seconds. Edits made so far stay. If OpenCode can't be stopped within 30 seconds, the task ends anyway with an `error` saying it may still be working. A task that timed out before any reply text ends as `failed` instead, after the same stop. A `failed` outcome comes with OpenCode's `error` message. `coding_get_task_result` returns the session's file diffs, followed by those of its subagents, whose edits OpenCode keeps in their own sessions; each of those entries has `subagent_session_id`, and a patch the parent already lists is not repeated.
 
 ### Coding roots
 

@@ -53,6 +53,11 @@ SUBAGENT_DEPTH = 3
 # its task counts as done: a finished subagent's result can take a moment to
 # wake the parent.
 IDLE_SETTLE_SEC = float(os.environ.get("TASK_IDLE_SETTLE_SEC", "5"))
+# Longest a task past its time limit is held while OpenCode is being stopped,
+# so a session that can't be stopped doesn't block coding_continue_task and
+# coding-root.sh --apply for good.
+STOP_WAIT_SEC = float(os.environ.get("TASK_STOP_WAIT_SEC", "30"))
+STOP_REQUEST_TIMEOUT_SEC = 10.0
 
 mcp = FastMCP(name="OpenCode Coding")
 
@@ -285,6 +290,54 @@ def _subagents_running(
     return False
 
 
+def _running_sessions(client: httpx.Client, session_id: str, since: float) -> Optional[List[str]]:
+    """Ids of the session and its subagents that run now, or None when unknown."""
+    active = _active_sessions(client)
+    if active is None:
+        return None
+    running = [session_id] if session_id in active else []
+    level = [session_id]
+    for _ in range(SUBAGENT_DEPTH):
+        kids: List[Dict[str, Any]] = []
+        for parent in level:
+            found = _children(client, parent)
+            if found is None:
+                return None
+            kids += [k for k in found if k.get("id")]
+        running += [k["id"] for k in kids if _session_running(k, active, since)]
+        level = [k["id"] for k in kids]
+    return running
+
+
+def _stop_session(client: httpx.Client, session_id: str, since: float) -> bool:
+    """Interrupt the session and its subagents; True once all of them are idle.
+
+    An interrupt stops one session and none of its subagents, and the result
+    of a stopped subagent wakes its parent for another turn. So whatever runs
+    is interrupted again until nothing has run for IDLE_SETTLE_SEC. Gives up
+    after STOP_WAIT_SEC.
+    """
+    deadline = time.time() + STOP_WAIT_SEC
+    quiet_since: Optional[float] = None
+    while True:
+        running = _running_sessions(client, session_id, since)
+        now = time.time()
+        if running == []:
+            quiet_since = now if quiet_since is None else quiet_since
+            if now - quiet_since >= IDLE_SETTLE_SEC:
+                return True
+        else:
+            quiet_since = None
+            for sid in [session_id] if running is None else running:
+                try:
+                    client.post(f"/api/session/{sid}/interrupt").raise_for_status()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("interrupt failed: %s", exc)
+        if now >= deadline:
+            return False
+        time.sleep(POLL_INTERVAL_SEC)
+
+
 def _since(messages: List[Dict[str, Any]], before_id: Optional[str]) -> List[Dict[str, Any]]:
     """Messages newer than before_id, newest first (all of them when it is not seen)."""
     out = []
@@ -340,7 +393,9 @@ def _run_prompt(
 
     The same idle message has to be seen on two polls in a row and for at
     least IDLE_SETTLE_SEC, which covers a subagent that has just ended but
-    whose result has not woken the parent yet.
+    whose result has not woken the parent yet. Past the time limit OpenCode is
+    stopped before this returns or raises, so the task counts as running until
+    then.
     """
     previous = _list_messages(client, session_id, strict=True)
     before_id = previous[0].get("id") if previous else None
@@ -374,12 +429,28 @@ def _run_prompt(
             candidate_at = time.time()
         time.sleep(POLL_INTERVAL_SEC)
 
+    # Read before stopping: a stopped subagent can wake the parent, whose cut-off
+    # turn would then be the newest text.
     text = _reply_text(_since(_list_messages(client, session_id), before_id))
+    with _tasks_lock:
+        if task_id in _tasks:
+            _tasks[task_id]["progress"] = "Time limit reached; stopping OpenCode…"
+    usual_timeout = getattr(client, "timeout", None)
+    client.timeout = STOP_REQUEST_TIMEOUT_SEC
+    stopped = _stop_session(client, session_id, since)
+    client.timeout = usual_timeout
+    note = "" if stopped else (
+        f"OpenCode did not stop within {STOP_WAIT_SEC:g}s and may still be working in this session"
+    )
     if not text:
         raise TimeoutError(
             f"OpenCode task timed out after {TASK_DEFAULT_TIMEOUT}s without a final reply"
+            + (f". {note}" if note else "")
         )
-    return {"text": text, "outcome": "timed_out"}
+    out = {"text": text, "outcome": "timed_out"}
+    if note:
+        out["error"] = note
+    return out
 
 
 def _session_diff(client: httpx.Client, session_id: str) -> Optional[List[Any]]:
@@ -605,7 +676,9 @@ def coding_get_task_status(
     """Return status of a coding task: pending, running, completed, or failed.
 
     A completed task also has an outcome: succeeded, failed or interrupted as
-    OpenCode reports it, or timed_out when the task ran past its time limit.
+    OpenCode reports it, or timed_out when the task ran past its time limit
+    and was stopped; its work so far is kept. An error on a timed_out task
+    means OpenCode could not be stopped and may still be editing files.
     A task that started subagents counts as running until they have finished
     and OpenCode has replied to their results.
     """

@@ -259,11 +259,16 @@ class FakeOpenCode:
     Each GET of the message list moves to the next of *frames* (the first is
     the session before the prompt), then stays on the last one. The active map
     and child lists answer from the frame the last message list came from.
+
+    Interrupting a session takes it out of that frame, and as in 2.5.1 the
+    result of a stopped subagent wakes its parent, which has to be stopped
+    again. With interrupt_code set, interrupts fail and stop nothing.
     """
 
-    def __init__(self, frames, prompt_code=200):
+    def __init__(self, frames, prompt_code=200, interrupt_code=200):
         self.frames = list(frames)
         self.prompt_code = prompt_code
+        self.interrupt_code = interrupt_code
         self.calls: list[tuple] = []
         self.listed = 0
         self.current = self.frames[0]
@@ -304,6 +309,19 @@ class FakeOpenCode:
         self.calls.append(("POST", path, params, json))
         if path == "/api/session":
             return FakeResponse(200, {"data": {"id": "ses_new", "location": json["location"]}})
+        if path.endswith("/interrupt"):
+            if self.interrupt_code != 200:
+                return FakeResponse(self.interrupt_code)
+            sid = path.split("/")[3]
+            stopped = sid in self.current["active"]
+            active, children = set(self.current["active"]) - {sid}, {}
+            for parent, kids in self.current["children"].items():
+                children[parent] = [child(k["id"], False) if k["id"] == sid else k for k in kids]
+                if stopped and sid in [k["id"] for k in kids]:
+                    active.add(parent)
+            self.current = dict(self.current, active=active, children=children)
+            self.frames = self.frames[:self.listed] + [self.current]
+            return FakeResponse(200, {"interrupted": stopped})
         return FakeResponse(self.prompt_code, {"data": {"id": "msg_u", "type": "user"}})
 
     def __enter__(self):
@@ -513,15 +531,38 @@ def check_completion(mod) -> None:
     checks.expect("OpenCode session busy…" in seen, f"busy progress: {seen}")
 
     # Timeout: the latest assistant text since the prompt, else TimeoutError.
+    # Either way OpenCode is stopped first, with its subagents, and stopped
+    # again when a stopped subagent's result wakes the parent.
     mod.TASK_DEFAULT_TIMEOUT = 0.05
-    out = run_prompt(mod, FakeOpenCode([frame(old), frame([assistant("a1", "partial work"), user()] + old,
-                                                          active={"ses"})]))
+    mod.IDLE_SETTLE_SEC = 0.02
+    mod.STOP_WAIT_SEC = 2
+    busy = {"active": {"ses", "ses_kid", "ses_gk"},
+            "children": {"ses": [child("ses_kid", True)], "ses_kid": [child("ses_gk", True)]}}
+    fake = FakeOpenCode([frame(old), frame([assistant("a1", "partial work"), user()] + old, **busy)])
+    out = run_prompt(mod, fake)
     checks.expect(out == {"text": "partial work", "outcome": "timed_out"}, f"timeout with text: {out}")
+    checks.expect(fake.current["active"] == set(), f"still running after the timeout: {fake.current['active']}")
+    fake = FakeOpenCode([frame(old), frame([user()] + old, **busy)])
     try:
-        out = run_prompt(mod, FakeOpenCode([frame(old), frame([user()] + old, active={"ses"})]))
+        out = run_prompt(mod, fake)
         checks.fail(f"timeout with no reply returned {out}")
     except TimeoutError as exc:
-        checks.expect("timed out" in str(exc), f"timeout message: {exc}")
+        checks.expect("timed out" in str(exc) and "still be working" not in str(exc), f"timeout message: {exc}")
+    checks.expect(fake.current["active"] == set(), f"no reply, still running: {fake.current['active']}")
+
+    # A session that can't be stopped, or whose state can't be read, holds the
+    # task for STOP_WAIT_SEC at most, and the result says so.
+    mod.STOP_WAIT_SEC = 0.2
+    for name, kwargs, state in (("interrupt refused", {"interrupt_code": 500}, busy),
+                                ("state unreadable", {}, {"active": RuntimeError("down")}),
+                                ("subagents unreadable", {}, {"children": {"ses": RuntimeError("down")}})):
+        fake = FakeOpenCode([frame(old), frame([assistant("a1", "partial"), user()] + old, **state)], **kwargs)
+        started = time.time()
+        out = run_prompt(mod, fake)
+        took = time.time() - started
+        checks.expect(out["outcome"] == "timed_out" and "still be working" in out.get("error", "")
+                      and 0.2 <= took < 1.5, f"{name}: {took:.2f}s {out}")
+    mod.IDLE_SETTLE_SEC = 0
     mod.TASK_DEFAULT_TIMEOUT = 5
 
 
@@ -558,6 +599,31 @@ def check_worker(mod) -> None:
     checks.expect(got == [("ses_new.py", None), ("shared.py", None),
                           ("ses_kid.py", "ses_kid"), ("ses_gk.py", "ses_gk")],
                   f"subagent diffs: {got}")
+
+    # Past its time limit a task stays listed, and its session refuses a
+    # second prompt, until OpenCode has been stopped.
+    mod.TASK_DEFAULT_TIMEOUT = 0.05
+    mod.STOP_WAIT_SEC = 2
+    fake = FakeOpenCode([frame([]), frame([assistant("a1", "partial"), user()], active={"ses_new"})])
+    mod._client = lambda: fake
+    task_id = mod.coding_start_task("/Users/you/code/app", "fix it")["task_id"]
+    during: list = []
+    post = fake.post
+
+    def spy_post(path, params=None, json=None):
+        if path.endswith("/interrupt"):
+            during.append(([t["task_id"] for t in asyncio.run(mod.tasks(None))["tasks"]],
+                           mod.coding_continue_task(task_id, "more").get("ok")))
+        return post(path, params, json)
+    fake.post = spy_post
+    mod._worker(task_id)
+    checks.expect(during and all(d == ([task_id], False) for d in during), f"while stopping: {during}")
+    checks.expect(asyncio.run(mod.tasks(None))["tasks"] == [] and fake.current["active"] == set(),
+                  f"after stopping: {asyncio.run(mod.tasks(None))} {fake.current['active']}")
+    result = mod.coding_get_task_result(task_id)
+    checks.expect(result.get("outcome") == "timed_out" and result.get("summary") == "partial"
+                  and "error" not in result, f"timed-out result: {result}")
+    mod.TASK_DEFAULT_TIMEOUT = 5
 
     # A failed turn still completes, with outcome and error in the result.
     fake = FakeOpenCode([frame([]), frame([idle("i1", "failed", "no model"), user()])])

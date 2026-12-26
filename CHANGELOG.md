@@ -58,6 +58,11 @@ the stack under another app.
   oldest first, with a new `more` key.
 - Removing the newest indexed message moved the mail watermark back and woke
   the triage job for nothing. The watermark no longer goes down.
+- A coding task that ran past `OPENCODE_MCP_TASK_TIMEOUT` was reported finished
+  while OpenCode kept editing, so a follow-up prompt could reach a busy session
+  and `coding-root.sh --apply` could recreate the container under it.
+  `opencode-mcp` now stops the session and its subagents first and lists the
+  task as running until they are idle, for 30 seconds at most.
 
 ## v0.3.25 — 2026-12-21
 
