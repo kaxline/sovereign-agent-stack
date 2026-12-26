@@ -123,6 +123,7 @@ def test_new_mail(tmp: Path, index: Path) -> None:
         expect(mq.watermark(db) == mq.watermark(db), "watermark is stable while nothing changes")
         newer = set(ids(mq.search(db, "", after_id=before, limit=50)))
         expect(newer == {1204, 106, 201, 202}, f"after_id keeps only mail indexed since: {sorted(newer)}")
+        mark = mq.watermark(db)
         newest = mq.status(db)["newest_id"]
         expect(ids(mq.search(db, "", after_id=newest)) == [], "nothing after the newest id")
         expect(ids(mq.search(db, "garl", after_id=before)) == [1204], "after_id combines with a query")
@@ -134,6 +135,21 @@ def test_new_mail(tmp: Path, index: Path) -> None:
             fail(f"bad after_id accepted: {bad!r}")
     finally:
         db.close()
+    # Removing the newest mail isn't new mail.
+    scope(["INBOX"], work=False)
+    db = mq.connect(small)
+    expect(mq.status(db)["newest_id"] == before, "status reports the newest message still indexed")
+    expect(mq.watermark(db) == mark, f"watermark stays when the newest mail is removed: {mq.watermark(db)!r} {mark!r}")
+    db.close()
+    # Schema 1 numbered rows itself, so there's no sqlite_sequence table.
+    old = tmp / "schema-1.sqlite"
+    db = sqlite3.connect(old)
+    db.executescript("CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('schema_version', '1');"
+                     "CREATE TABLE messages (rowid INTEGER PRIMARY KEY); INSERT INTO messages VALUES (41);")
+    db.close()
+    db = mq.connect(old)
+    expect(mq.watermark(db) == "newest_id=41\n", f"schema 1 watermark: {mq.watermark(db)!r}")
+    db.close()
     for spec in sm.SPECS:
         expect(spec.subject not in mark and spec.sender[1] not in mark, "watermark holds no content")
     empty = tmp / "empty" / "index.sqlite"
@@ -193,6 +209,13 @@ def test_get_and_thread(index: Path) -> None:
                "max_chars truncates")
         t = [int(x["reply_ref"]["source_id"]) for x in mq.get_thread(db, I(db, 102))["thread"]]
         expect(t == [101, 102, 103], f"thread oldest first: {t}")
+        full = mq.get_thread(db, I(db, 102))
+        expect(full["more"] is False, "a whole thread has no more")
+        cut = mq.get_thread(db, I(db, 101), limit=2)
+        t = [int(x["reply_ref"]["source_id"]) for x in cut["thread"]]
+        expect(t == [102, 103] and cut["more"] is True, f"a cut thread keeps the newest, oldest first: {t}")
+        alone = mq.get_thread(db, I(db, 1204))
+        expect(len(alone["thread"]) == 1 and alone["more"] is False, "a message on its own")
         for bad in (999999, "101"):
             try:
                 mq.get_message(db, bad)

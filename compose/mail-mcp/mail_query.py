@@ -150,10 +150,15 @@ def watermark(db: sqlite3.Connection) -> str:
     For schedulers that skip work while it's unchanged (the triage job's
     monitor script). Holds no message content, because a scheduler may paste
     it straight into a prompt. Ids are the index's own and count up as mail
-    is indexed, across every account.
+    is indexed, across every account. This is the highest id ever given out, so
+    it doesn't move back when that message is removed, as `newest_id` in
+    status() does.
     """
-    newest_id = db.execute("SELECT MAX(rowid) FROM messages").fetchone()[0]
-    return f"newest_id={newest_id or 0}\n"
+    try:
+        row = db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'messages'").fetchone()
+    except sqlite3.OperationalError:  # schema 1 has no AUTOINCREMENT, so no such table
+        row = db.execute("SELECT MAX(rowid) FROM messages").fetchone()
+    return f"newest_id={row[0] or 0 if row else 0}\n"
 
 
 def search(db: sqlite3.Connection, query: str = "", *, sender: str | None = None,
@@ -232,6 +237,7 @@ def get_thread(db: sqlite3.Connection, message_id: int, *, limit: int = 50) -> d
     if not isinstance(message_id, int):
         raise BadRequest("id must be an integer from a search result")
     limit = _limit(limit, MAX_LIMIT)
+    more = False
     row = db.execute("SELECT thread_id FROM messages WHERE rowid = ?", (message_id,)).fetchone()
     if row is None:
         raise BadRequest(f"no indexed message with id {message_id}")
@@ -239,5 +245,7 @@ def get_thread(db: sqlite3.Connection, message_id: int, *, limit: int = 50) -> d
         rows = db.execute("SELECT * FROM messages WHERE rowid = ?", (message_id,)).fetchall()
     else:
         rows = db.execute("SELECT * FROM messages WHERE thread_id = ?"
-                          " ORDER BY date_received, rowid LIMIT ?", (row["thread_id"], limit)).fetchall()
-    return {"notice": UNTRUSTED_NOTICE, "thread": [_summary(r) for r in rows]}
+                          " ORDER BY date_received DESC, rowid DESC LIMIT ?", (row["thread_id"], limit + 1)).fetchall()
+        more = len(rows) > limit
+        rows = rows[:limit][::-1]
+    return {"notice": UNTRUSTED_NOTICE, "thread": [_summary(r) for r in rows], "more": more}

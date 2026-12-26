@@ -997,7 +997,7 @@ at `http://mail-mcp:8000/mcp`, compose-internal only). The query logic in
 | `mail_status` | Message count, date range, last index run, whether bodies are searchable, `newest_id`, each account/mailbox with total and unread counts, and `failed_accounts`: the accounts the last pass couldn't read, with code 4 (password) or 5 (server) |
 | `mail_search` | Up to 50 summaries, newest first: id, date, sender, subject, account, mailbox, read/flagged, attachment count, a `reply_ref` for drafts, and a snippet when the query matched. Filters: `query` (every word must match, as a prefix), `sender`, `mailbox`, `since`/`until` (inclusive dates), `unread_only`, `flagged_only`, `limit`, `offset`, and `after_id` (only mail indexed after that id, such as a `newest_id` from an earlier `mail_status`) |
 | `mail_get` | One message by id: recipients, Message-ID, thread id, attachment names, and the body (up to `max_chars`, default 20,000) |
-| `mail_thread` | Every indexed message in the same conversation, oldest first |
+| `mail_thread` | The newest messages in the same conversation, up to `limit` (50 by default and at most), oldest first; `more` is true when older ones were left out |
 
 There are no tools that send, move, delete or flag mail, and the index is
 opened read-only on a read-only mount.
@@ -1031,7 +1031,8 @@ Re-run it (or schedule it) to pick up new mail. `mail_status` reports the last
 run.
 
 **Watermark.** `GET http://mail-mcp:8000/watermark` returns one line,
-`newest_id=<n>`, which changes only when newer mail is indexed, or answers
+`newest_id=<n>`, which changes only when newer mail is indexed (removing the
+newest message doesn't lower it, as it does `newest_id` in `mail_status`), or answers
 503 when the index can't be opened, and Hermes then skips the tick. Schedulers
 that skip work while a source is unchanged can poll it. It never includes
 message content, because a scheduler may paste it into a prompt as is.

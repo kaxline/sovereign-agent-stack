@@ -53,6 +53,11 @@ the stack under another app.
 - Turning the email `attachments` setting on or off had no effect on messages
   already indexed. The first pass after turning it on reads each of them once
   more; turning it off clears the stored names.
+- `mail_thread` returned the oldest 50 messages of a longer conversation and
+  didn't say that newer ones existed. It returns the newest `limit`, still
+  oldest first, with a new `more` key.
+- Removing the newest indexed message moved the mail watermark back and woke
+  the triage job for nothing. The watermark no longer goes down.
 
 ## v0.3.25 — 2026-12-21
 

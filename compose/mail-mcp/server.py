@@ -88,8 +88,10 @@ def mail_get(id: int, max_chars: int = mq.DEFAULT_BODY_CHARS) -> dict:
 
 @mcp.tool()
 def mail_thread(id: int, limit: int = 50) -> dict:
-    """All indexed messages in the same conversation as `id`, oldest first,
-    as summaries. Use mail_get for a body."""
+    """The indexed messages in the same conversation as `id`, oldest first, as
+    summaries: the newest `limit` of them (at most 50). `more` is true when
+    older ones were left out; mail_search on the subject with `until` finds
+    those. Use mail_get for a body."""
     return _call(mq.get_thread, id, limit=limit)
 
 
