@@ -367,17 +367,15 @@ From inside the Hermes container, other stack services are reachable by compose 
 
 ### Automatically registered MCP servers
 
-The `hermes-api-bootstrap` service registers these for you. Each one sets individual keys instead of replacing the whole `mcp_servers` mapping, so servers you added by hand survive.
+The bootstrap registers the stack's MCP servers in the profiles below. It sets individual keys instead of replacing the whole `mcp_servers` mapping, so servers you added by hand survive. One server is on `core`:
 
 | Server | Profiles | Tools exposed | Gate |
 |---|---|---|---|
-| `lightrag` | default + `api-server` / `browser` | `query_document`, `get_documents`, `get_pipeline_status`, `get_graph_labels`, `check_lightrag_health` | `LIGHTRAG_MCP_ENABLED=1` (`rag` profile; setup `--rag`) |
-| `searxng` | default + `api-server` / `browser` | `searxng_web_search`, `web_url_read` | Always (on `core`) |
-| `caldav-<slug>` | default / `browser` | All 14 | `CALDAV_MCP_ENABLED=1` and a connected account (`calendar` profile; setup `--calendar`) |
-| `sql` | default + `api-server` / `browser` | `list_schemas`, `list_objects`, `get_object_details`, `execute_sql`, `explain_query`. `sql-mcp-ro` (`agent_ro`) on `api-server`, `sql-mcp-rw` (`agent_rw`) elsewhere | `SQL_MCP_ENABLED=1` (`db` profile; setup `--db`) |
-| `opencode` | default + `browser` only | `coding_list_roots`, `coding_start_task`, `coding_get_task_status`, `coding_wait_for_task`, `coding_get_task_result`, `coding_continue_task` | `OPENCODE_MCP_ENABLED=1` (`coding` profile; on by default) |
+| `searxng` | default + `api-server` / `browser` | `searxng_web_search`, `web_url_read` | Always |
 
-These filters serve different purposes. LightRAG's on `api-server` is a **safety boundary**: mutating tools do not belong in unattended n8n sessions. OpenCode coding tools are also mutating and are **never** registered on `api-server`. The `sql` entry draws its boundary in Postgres instead: the same five tools everywhere, but `api-server` connects as a role that can only read (see [Shared database](database.md)). The web filters just keep the tool count down, since both of those servers are read-only against the public internet.
+The rest come from add-ons. The `mcp` block of `addons/<name>/addon.json` gives each server's name, tools and profiles, and `builtin.flag`, or the entry's own `when.gate`, names the `.env` flag that registers it. [The docs index](README.md) links each add-on's page.
+
+These filters serve different purposes. LightRAG's on `api-server` is a **safety boundary**: mutating tools do not belong in unattended n8n sessions. OpenCode coding tools are also mutating and are **never** registered on `api-server`. The `sql` entry draws its boundary in Postgres instead: the same five tools everywhere, but `api-server` connects as a role that can only read (see [Shared database](database.md)). The `searxng` filter only keeps the tool count down, since that server is read-only against the public internet.
 
 CalDAV accounts are instances of the `caldav` add-on, connected with `scripts/addon.sh connect caldav`. Bootstrap registers each against the shared `caldav-mcp` sidecar. URL and username stay in the MCP headers. The password header is `${CALDAV_<SLUG>_PASSWORD}`, and the secret is copied into that profile's `.env` for Hermes to expand at connect time. Calendar is personal data, so `api-server` and cron jobs get no CalDAV entry. See [Calendar](calendar.md).
 
@@ -399,12 +397,11 @@ Add further servers to `config.yaml` in `data/hermes/` (or `data/hermes/profiles
 
 ```yaml
 mcp_servers:
-  gptr:
-    url: "http://gptr-mcp:8000/sse"
-    transport: sse
-    timeout: 300
+  recipes:
+    url: "http://host.docker.internal:8765/mcp"
+    timeout: 60
     tools:
-      include: [deep_research, quick_search, write_report, get_research_sources]
+      include: [search_recipes, get_recipe]
 ```
 
 Leave out `connect_timeout`: Hermes v1.0.0 deprecated it, logs a warning for each server that sets it, and connects within its built-in 60 s. The bootstrap removes it from the entries it writes.

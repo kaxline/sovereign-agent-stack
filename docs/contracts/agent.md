@@ -62,8 +62,11 @@ Each profile has its own `config.yaml` (`data/hermes/config.yaml` for default,
 for keys. The bootstrap sets individual keys rather than replacing the
 mapping, so servers added by hand survive. After registering an add-on entry
 it drops any other entry at the same URL, because profiles are created by
-cloning and can carry an unfiltered copy. Registered servers per profile are
-listed in [hermes.md](../hermes.md#automatically-registered-mcp-servers).
+cloning and can carry an unfiltered copy. The default, `api-server` and `browser`
+profiles all get the core `searxng` server
+([hermes.md](../hermes.md#automatically-registered-mcp-servers)). The others come
+from add-on manifests, each on the profiles its `mcp.profiles` names
+([tools.md](tools.md)).
 
 ### Identities
 
