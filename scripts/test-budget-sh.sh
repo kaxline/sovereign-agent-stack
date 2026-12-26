@@ -629,7 +629,21 @@ access_run nope write --json
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = not_found ] || fail "access nope write is not_found"
 access_run Bad_Slug write --json
 [ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_slug ] || fail "access bad slug"
+# A budget another stack shares: api-server stays out of the bind unless the
+# stored bind names it, and a read-only share refuses write.
+printf '{"endpoint":"http://host.docker.internal:45123","access":"read","trust":"trusted"}' > "$idir/shared.json"
+access_run shared write --json
+[ "$brc" = 2 ] && [ "$(jget 1 error)" = bad_input ] || fail "write on a read-only share is bad_input ($(cat "$tmp/jout"))"
 [ ! -s "$STUB/addon.argv" ] || fail "refused access calls addon.sh not at all"
+: > "$STUB/addon.stdin"
+access_run shared read --json
+[ "$brc" = 0 ] && grep -qx '{"bind":{"default":"ro","browser":"ro"}}' "$STUB/addon.stdin" \
+  || fail "access read on a share leaves api-server out ($(cat "$STUB/addon.stdin"))"
+printf '{\n  "endpoint": "http://host.docker.internal:45123",\n  "access": "write",\n  "bind": {\n    "default": "ro",\n    "api-server": "ro"\n  }\n}\n' > "$idir/shared.json"
+: > "$STUB/addon.stdin"
+access_run shared write --json
+[ "$brc" = 0 ] && grep -qx '{"bind":{"default":"rw","browser":"rw","api-server":"ro"}}' "$STUB/addon.stdin" \
+  || fail "access write on a write share keeps the api-server bind it had ($(cat "$STUB/addon.stdin"))"
 touch "$STUB/addon_fail"
 access_run main write --json
 [ "$brc" = 4 ] && [ "$(jget 1 phase)" = error ] || fail "a configure failure is an error line ($(cat "$tmp/jout"))"

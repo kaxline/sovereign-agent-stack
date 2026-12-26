@@ -232,6 +232,7 @@
       "session_token": {
         "type": "secret",
         "optional": true,
+        "connectWrites": true,
         "label": "Session token"
       },
       "password": {

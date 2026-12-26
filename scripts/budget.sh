@@ -732,6 +732,8 @@ unreachable() { jl_fail server_unreachable "" "$1"; }
 
 # access SLUG read|write [--json]: one connected budget's bind. read binds
 # every profile ro; write binds default and browser rw (api-server stays ro).
+# On a budget another stack shares, naming api-server in the bind is what lets
+# unattended sessions reach it, so there api-server stays as the bind has it.
 # addon.sh configure stores the bind but doesn't reload Hermes, so this runs
 # configure_reload (lib/addon-human.sh), which reloads it.
 cmd_access() {
@@ -757,9 +759,14 @@ cmd_access() {
   esac
   instances_dir
   [[ -f "${idir}/${slug}.json" ]] || jl_fail not_found "" "no budget connected as ${slug}"
-  local rw=ro
+  local rw=ro api=',"api-server":"ro"' f="${idir}/${slug}.json"
   [[ "$want" == write ]] && rw=rw
-  configure_reload actual "$slug" "{\"bind\":{\"default\":\"${rw}\",\"browser\":\"${rw}\",\"api-server\":\"ro\"}}" \
+  if [[ -n "$(jl_get "$f" endpoint)" ]]; then
+    [[ "$want" == read || "$(jl_get "$f" access)" == write ]] \
+      || jl_fail bad_input "" "${slug} is shared with this stack read-only; its owner has to share it with write access"
+    [[ -n "$(jl_line_get "$(jl_get "$f" bind)" api-server)" ]] || api=""
+  fi
+  configure_reload actual "$slug" "{\"bind\":{\"default\":\"${rw}\",\"browser\":\"${rw}\"${api}}}" \
     unreachable "couldn't save the access" "saved the access"
   jl_log "Set access ${want} for ${slug}"
   jl_done "\"mcp\":[$(jl_value "budget-${slug}")]"

@@ -442,12 +442,15 @@ def apply_instance(manifest: dict, data_root: Path, slug: str, values: dict,
     """Write VALUES into instance SLUG, merged over what it holds. With
     REPLACE (connect --force) the instance is VALUES alone: settings left out
     fall back to their defaults and this slug's stored secrets left out are
-    deleted. VALUES may carry `bind`, `trust` and `share` (_split_stack_fields), stored
-    beside the settings."""
+    deleted, apart from a `connectWrites` one: the connect hook has written it
+    by then. An endpoint instance's credentials are deleted too. VALUES may
+    carry `bind`, `trust` and `share` (_split_stack_fields), stored beside the
+    settings."""
     slug = _slug(slug)
     schema = instance_schema(manifest)
     d = addon_dir(data_root, manifest)
-    if not replace and isinstance(values, dict) and am.is_endpoint(instance_values(d, slug)) \
+    was_endpoint = am.is_endpoint(instance_values(d, slug))
+    if not replace and isinstance(values, dict) and was_endpoint \
             and not set(values) <= {"trust", "bind", "share"}:
         raise InputError("an endpoint instance takes only trust and bind; "
                          "change the rest with connect --endpoint --force", "slug")
@@ -466,12 +469,22 @@ def apply_instance(manifest: dict, data_root: Path, slug: str, values: dict,
         if schema[name]["type"] == "secret" and not schema[name].get("transient"):
             _write(d / "secrets" / f"{slug}.{name}", value, 0o600)
     if replace:
-        for name, spec in schema.items():
-            if spec["type"] == "secret" and name not in clean:
-                try:
-                    (d / "secrets" / f"{slug}.{name}").unlink()
-                except FileNotFoundError:
-                    pass
+        left_out = {name for name, spec in schema.items()
+                    if spec["type"] == "secret" and not spec.get("connectWrites")}
+        if was_endpoint:
+            left_out |= set(_endpoint_secret_names(manifest).values())
+        for name in left_out - set(clean):
+            (d / "secrets" / f"{slug}.{name}").unlink(missing_ok=True)
+
+
+def _endpoint_secret_names(manifest: dict) -> dict:
+    """The secret name of each credential level (ro, rw) of an endpoint instance."""
+    names = {}
+    for e in am.mcp_entries(manifest):
+        auth = am.endpoint_auth(manifest, e["instances"]) if "instances" in e else None
+        if auth is not None:
+            names.update(auth["secret"])
+    return names
 
 
 def _checked_endpoint(endpoint) -> str:
@@ -512,12 +525,7 @@ def apply_endpoint_instance(manifest: dict, data_root: Path, slug: str, endpoint
         raise InputError(f"access must be {' or '.join(sorted(share['levels']))}", "access")
     if not isinstance(credentials, dict):
         raise InputError("credentials must be an object", "credentials")
-    entries = [e for e in am.mcp_entries(manifest) if "instances" in e]
-    secret_names = {}
-    for e in entries:
-        auth = am.endpoint_auth(manifest, e["instances"])
-        if auth is not None:
-            secret_names.update(auth["secret"])
+    secret_names = _endpoint_secret_names(manifest)
     fields = {}
     if bind is not None:
         _rest, fields = _split_stack_fields(manifest, {"bind": bind})

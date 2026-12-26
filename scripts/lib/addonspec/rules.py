@@ -58,7 +58,7 @@ MCP_FIELDS = {"title", "when", "service", "path", "name", "instances", "transpor
               "connectTimeout", "tools", "pin", "writeTools", "keywords", "profiles", "env",
               # removed; _validate_mcp names the replacement
               "auth", "unmanaged"}
-SETTING_FIELDS = {"type", "label", "optional", "options", "default", "transient", "flag", "min"}
+SETTING_FIELDS = {"type", "label", "optional", "options", "default", "transient", "connectWrites", "flag", "min"}
 # `host`: a part that runs on the host instead of in Docker. Nothing installs it;
 # addon.sh list --json reports its platform.
 HOST_FIELDS = {"platform", "install", "uninstall", "grants", "grantTarget", "check"}

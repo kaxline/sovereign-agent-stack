@@ -855,6 +855,16 @@ def _validate_settings(settings: dict, *, reads: bool, flags: set[str],
                     err(f"{at}.transient is for secret settings inside instances.settings only")
                 elif not has_connect:
                     err(f"{at}.transient needs instances.connect, which receives the value")
+        if "connectWrites" in s:
+            if not isinstance(s["connectWrites"], bool):
+                err(f"{at}.connectWrites must be true or false")
+            elif s["connectWrites"]:
+                if not in_instance or t != "secret":
+                    err(f"{at}.connectWrites is for secret settings inside instances.settings only")
+                elif not has_connect:
+                    err(f"{at}.connectWrites needs instances.connect, which writes the value")
+                elif s.get("transient") is True:
+                    err(f"{at}.connectWrites is refused on a transient setting, which is never stored")
         if "default" in s and t != "choice" and not value_fits_type(t, s["default"]):
             err(f"{at}.default does not match type {t}")
         if "flag" in s:

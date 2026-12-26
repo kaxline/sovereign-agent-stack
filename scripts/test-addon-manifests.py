@@ -1509,6 +1509,24 @@ life_refused("transient on a top-level setting fails",
 nb_inst = copy.deepcopy(TRANSIENT_INST)
 nb_inst["settings"]["password"]["transient"] = "yes"
 life_refused("transient must be a bool", life(instances=nb_inst), "instances.settings.password.transient")
+# connectWrites: a stored instance secret the connect hook writes itself
+cw_inst = copy.deepcopy(TRANSIENT_INST)
+cw_inst["settings"]["tok"] = {"type": "secret", "connectWrites": True}
+check("a connectWrites instance secret with a connect hook is valid",
+      life_errors(life(instances=cw_inst)) == [], str(life_errors(life(instances=cw_inst))))
+for label, change in (("on a string setting", {"type": "url", "connectWrites": True}),
+                      ("on a transient secret", {"type": "secret", "transient": True, "connectWrites": True}),
+                      ("that is not a bool", {"type": "secret", "connectWrites": "yes"})):
+    bad_inst = copy.deepcopy(cw_inst)
+    bad_inst["settings"]["tok"] = change
+    life_refused(f"connectWrites {label} fails", life(instances=bad_inst), "instances.settings.tok.connectWrites")
+cw_no_hook = copy.deepcopy(cw_inst)
+del cw_no_hook["connect"], cw_no_hook["disconnect"], cw_no_hook["settings"]["password"]
+life_refused("connectWrites without instances.connect fails", life(instances=cw_no_hook),
+             "instances.settings.tok.connectWrites")
+life_refused("connectWrites on a top-level setting fails",
+             life(settings={"tok": {"type": "secret", "connectWrites": True}}, instances=TRANSIENT_INST),
+             "settings.tok.connectWrites")
 opt = {"name": "w", "settings": {"url": {"type": "url"}}, "optional": True}
 check("instances.optional true is valid", life_errors(life(instances=opt)) == [], str(life_errors(life(instances=opt))))
 life_refused("instances.optional must be a bool",

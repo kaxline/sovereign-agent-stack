@@ -375,11 +375,16 @@ def cmd_secret(args) -> None:
     d = store.addon_dir(args.data_root, manifest)
     if slug not in store.slugs(d):
         raise Fail(f"{args.sid} has no instance {slug}")
+    entry = next(e for e in am.mcp_entries(manifest) if "instances" in e)
+    values = store.instance_values(d, slug)
+    if am.is_endpoint(values):
+        # The credential for the other stack's listener, never this stack's token.
+        auth = am.endpoint_auth(manifest, entry["instances"]) or {"secret": {}}
+        _write_key(d, slug, auth["secret"].get(args.level), args.level)
+        return
     token_path = (manifest["share"].get("auth") or {}).get("tokens", {}).get(args.level)
     if token_path is not None:
         # A token-file add-on: the level must be served for this instance.
-        entry = next(e for e in am.mcp_entries(manifest) if "instances" in e)
-        values = store.instance_values(d, slug)
         if args.level == "rw" and not addon_view.rw_served(values, entry["profiles"]):
             raise Fail(f"instance {slug} is not served at rw")
         try:
@@ -394,9 +399,14 @@ def cmd_secret(args) -> None:
     name = (am.share_auth_secrets(am.mcp_entries(manifest)) or {}).get(args.level)
     if name is None:
         raise Fail(f"{args.sid} names no key for {args.level}")
+    _write_key(d, slug, name, args.level)
+
+
+def _write_key(d: Path, slug: str, name: str | None, level: str) -> None:
+    """Print secrets/<slug>.<name>, the instance's LEVEL key, or fail."""
     path = d / "secrets" / f"{slug}.{name}"
-    if am.key_problem(path):
-        raise Fail(f"instance {slug} has no {args.level} key")
+    if name is None or am.key_problem(path):
+        raise Fail(f"instance {slug} has no {level} key")
     sys.stdout.write(path.read_text(encoding="utf-8"))
     sys.stdout.flush()
 

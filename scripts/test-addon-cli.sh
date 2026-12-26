@@ -1998,6 +1998,14 @@ no_staging "connect actual --endpoint"
 plan="$(python3 "${REPO}/scripts/lib/addon_manifest.py" instances-plan "${root}/addons" "${root}/data/addons" default 2>&1 || true)"
 r=0; printf '%s\n' "$plan" | grep -q '^budget-shared-a|[^|]*|1|http://host.docker.internal:45123|BUDGET_SHARED_A_KEY|[^|]*shared-a.endpoint_ro|.*|Authorization|Bearer|.*|untrusted$' || r=1
 check "the plan registers budget-shared-a at the endpoint with Bearer and untrusted" "$r"
+# secret on a shared budget prints its own credential, never this stack's token.
+mkdir -p "${AC_STORE}/share"
+printf 'synthetic-own-token' > "${AC_STORE}/share/ro.token"
+sec_run actual --instance shared-a --level ro
+if [ "$rc" = 0 ] && [ "$(cat "${tmp}/sec.out")" = synthetic-ep-ro ]; then ok "secret actual on a shared budget prints its own ro credential"; else bad "secret actual on a shared budget prints its own ro credential: rc=$rc"; fi
+sec_run actual --instance shared-a --level rw
+if [ "$rc" = 2 ] && [ ! -s "${tmp}/sec.out" ]; then ok "secret actual on a read-only share has no rw key"; else bad "secret actual on a read-only share has no rw key: rc=$rc"; fi
+rm -rf "${AC_STORE}/share"
 addon_json_in '{"access":"write","ro":"synthetic-ep-ro"}' connect actual --instance shared-b --endpoint http://host.docker.internal:45124 --json
 expect_rc "connect actual --endpoint write without rw exits 2" 2
 r=0; json_ok "$out" error 'last["error"] == "bad_input"' || r=1

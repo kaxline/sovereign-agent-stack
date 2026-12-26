@@ -654,6 +654,16 @@ with tempfile.TemporaryDirectory() as tmp:
     pj = json.loads((d / "instances" / "plain.json").read_text())
     check("replace drops url", "url" not in pj and pj["endpoint"] == ep, str(pj))
     check("replace drops the old key_rw", not (d / "secrets" / "plain.key_rw").exists())
+    # and back: an ordinary replace over an Actual endpoint instance drops its
+    # credentials, and keeps the session token the connect hook has written.
+    actual = json.loads((ROOT / "addons" / "actual" / "addon.json").read_text())
+    st.apply_endpoint_instance(actual, root, "bud", ep, "write", "trusted", {"ro": "a", "rw": "b"}, False)
+    sec = st.addon_dir(root, actual) / "secrets"
+    (sec / "bud.session_token").write_text("from-the-hook")
+    (sec / "bud.encryption_password").write_text("old")
+    st.apply_instance(actual, root, "bud", {"server": "local", "sync_id": "s", "password": "p"}, replace=True)
+    check("replace keeps only the hook's secret", sorted(p.name for p in sec.glob("bud.*")) == ["bud.session_token"],
+          str(sorted(p.name for p in sec.glob("bud.*"))))
 
 # connect-endpoint through the CLI
 import subprocess  # noqa: E402
