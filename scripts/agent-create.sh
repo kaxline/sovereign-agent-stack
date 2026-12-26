@@ -48,12 +48,27 @@ if ! svc_running hermes; then
   die "hermes container is not running — make up first"
 fi
 
+# soul_is_seeded FILE: whether FILE is still a default Hermes wrote itself, as
+# after a run that stopped between creating the profile and seeding it. Asks
+# the running image, which knows its own text and the older ones. Fails, so the
+# file is kept, when the image can't say.
+soul_is_seeded() {
+  docker compose exec -T -u hermes -w /opt/hermes hermes /opt/hermes/.venv/bin/python -c '
+import sys
+from hermes_cli.default_soul import DEFAULT_SOUL_MD, is_legacy_template_soul
+text = sys.stdin.buffer.read().decode("utf-8")
+sys.exit(0 if text.strip() == DEFAULT_SOUL_MD.strip() or is_legacy_template_soul(text) else 1)
+' < "$1" 2> /dev/null
+}
+
 profile_dir="data/hermes/profiles/${NAME}"
+created=0
 if [[ -d "$profile_dir" ]]; then
   log "Profile directory already exists: ${profile_dir}"
 else
   log "Creating Hermes profile '${NAME}'"
   docker compose exec -T hermes hermes profile create "$NAME"
+  created=1
 fi
 
 [[ -d "$profile_dir" ]] || die "expected ${profile_dir} after profile create"
@@ -64,7 +79,7 @@ mkdir -p "${profile_dir}/memories"
 template="${ROOT}/compose/hermes/agent-soul.template.md"
 soul="${profile_dir}/SOUL.md"
 if [[ -f "$template" ]]; then
-  if [[ ! -f "$soul" ]] || grep -q 'Hermes Agent' "$soul" 2>/dev/null; then
+  if [[ "$created" -eq 1 || ! -f "$soul" ]] || soul_is_seeded "$soul"; then
     # Escape sed replacement delimiters for display/role text.
     _esc() { printf '%s' "$1" | sed -e 's/[\/&]/\\&/g'; }
     sed -e "s/{{DISPLAY_NAME}}/$(_esc "$DISPLAY_NAME")/g" \

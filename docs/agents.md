@@ -59,6 +59,8 @@ browser or fenced add-on unless a job names them
 ([cron-fence.md](cron-fence.md)).
 
 Edit `data/hermes/profiles/<name>/SOUL.md` after create to refine the role.
+Running `make agent-create` again for the same name keeps an edited `SOUL.md`;
+only a missing one, or the default Hermes seeds, is replaced by the template.
 Content **outside** the sibling markers is yours; sync only rewrites the marker
 block.
 

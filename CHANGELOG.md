@@ -63,6 +63,11 @@ the stack under another app.
   and `coding-root.sh --apply` could recreate the container under it.
   `opencode-mcp` now stops the session and its subagents first and lists the
   task as running until they are idle, for 30 seconds at most.
+- `make agent-create` run again for an existing agent, as when adding
+  `WITH=buzz`, replaced an edited `SOUL.md` that mentions "Hermes Agent" with
+  the template. It now replaces only a missing file or the default Hermes seeds.
+- `scripts/tool-eval.sh run all` stopped after the first case that ran and
+  still reported a finished run.
 
 ## v0.3.25 — 2026-12-21
 

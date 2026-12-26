@@ -175,7 +175,8 @@ run_one() {
   local expect_file
   expect_file="$(case_field "$cid" expect_file)"
   if [[ -n "$expect_file" ]]; then
-    docker compose exec -T hermes rm -f "$expect_file"
+    # exec -T still forwards stdin, which here is cmd_run's list of cases.
+    docker compose exec -T hermes rm -f "$expect_file" < /dev/null
   fi
 
   echo "=== run ${cid} ==="
@@ -200,7 +201,7 @@ PY
       -H 'Content-Type: application/json' \
       -d @/tmp/tool-eval-payload.json \
       http://127.0.0.1:${BROWSER_PORT}/v1/chat/completions
-  ")" || {
+  " < /dev/null)" || {
     echo "curl failed for ${cid}" >&2
     return 1
   }
