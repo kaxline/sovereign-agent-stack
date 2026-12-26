@@ -26,8 +26,7 @@ check() {
 
 # --- lib/buzz.sh ------------------------------------------------------------
 
-mkdir -p "${tmp}/stack/scripts"
-cp -R "${ROOT}/scripts/lib" "${tmp}/stack/scripts/lib"
+testkit_stack "${tmp}/stack" scripts/lib/env.sh scripts/lib/buzz.sh
 (
   cd "${tmp}/stack"
   # shellcheck source=lib/env.sh
@@ -67,9 +66,8 @@ cp -R "${ROOT}/scripts/lib" "${tmp}/stack/scripts/lib"
 
 stack="${tmp}/admin-stack"
 buzz="${tmp}/buzz"
-mkdir -p "${stack}/scripts" "${buzz}/crates/buzz-admin" "${buzz}/target/release"
-cp -R "${ROOT}/scripts/lib" "${stack}/scripts/lib"
-cp "${ROOT}/scripts/buzz-admin.sh" "${stack}/scripts/"
+testkit_stack "$stack" scripts/buzz-admin.sh
+mkdir -p "${buzz}/crates/buzz-admin" "${buzz}/target/release"
 : > "${buzz}/Cargo.toml"
 cat > "${buzz}/target/release/buzz-admin" <<'EOF'
 #!/bin/sh

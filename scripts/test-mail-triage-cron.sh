@@ -12,9 +12,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "${ROOT}/scripts/lib/testkit.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "${tmp}/scripts/lib"
-cp "${ROOT}/scripts/mail-triage-cron.sh" "${ROOT}/scripts/messages-triage-cron.sh" "${tmp}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/triage-cron.sh" "${tmp}/scripts/lib/"
+testkit_stack "$tmp" scripts/mail-triage-cron.sh scripts/messages-triage-cron.sh
 
 create() {
   printf '%s_MCP_ENABLED=%s\n' "${2:-MAIL}" "$1" > "${tmp}/.env"

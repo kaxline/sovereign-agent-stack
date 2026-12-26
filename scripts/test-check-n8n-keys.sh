@@ -10,9 +10,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "${ROOT}/scripts/lib/testkit.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "${tmp}/scripts/lib" "${tmp}/bin"
-cp "${ROOT}/scripts/check-n8n-keys.sh" "${tmp}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${tmp}/scripts/lib/"
+mkdir -p "${tmp}/bin"
+testkit_stack "$tmp" scripts/check-n8n-keys.sh
 # docker and node stubs log any call: the check must run neither.
 for stub in docker node; do
   # shellcheck disable=SC2016 # ${STUB_LOG} expands when the stub runs

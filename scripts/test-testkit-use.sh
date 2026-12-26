@@ -75,6 +75,16 @@ if [ -n "$cuts" ]; then
 ${cuts}"
 fi
 
+# A fake stack root is built with testkit_stack, which follows what a script
+# sources: a hand-picked list of scripts/lib files breaks when a lib starts
+# sourcing another. Copying a whole scripts/ or addons/ folder is fine.
+lists="$(git -C "$ROOT" grep -nE -e '^ *cp .*scripts/lib(["/ ]|$)' -e '^ +"scripts/lib/[a-z_-]+\.sh",$' \
+  -e 'shutil\.copy.*"lib"' -- 'scripts/test-*.sh' 'scripts/test-*.py')" || lists=""
+if [ -n "$lists" ]; then
+  bad "scripts/lib files copied by hand, use testkit_stack from scripts/lib/testkit.sh or testkit.py:
+${lists}"
+fi
+
 # Python tests: a def of fail, expect or free_port, or a re.search that cuts a
 # shell function out of a script, is a pasted copy of testkit.py.
 PY_MSG="import fail/expect/free_port/fn_source from testkit (drivers: /stack-lib via the image driver runner)"

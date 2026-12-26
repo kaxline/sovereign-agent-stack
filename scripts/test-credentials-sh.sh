@@ -4,15 +4,15 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${ROOT}/scripts/lib/testkit.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 stack="${tmp}/stack"
-mkdir -p "${stack}/scripts/lib" "${stack}/compose/hermes"
-cp "${ROOT}/scripts/credentials.sh" "${stack}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/json-lines.sh" "${stack}/scripts/lib/"
+testkit_stack "$stack" scripts/credentials.sh
+mkdir -p "${stack}/compose/hermes"
 
-fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 run() { bash "${stack}/scripts/credentials.sh" "$@"; }
 field() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(repr('"$1"'))'; }
 

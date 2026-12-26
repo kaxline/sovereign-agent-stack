@@ -4,11 +4,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/testkit.sh
+. "${ROOT}/scripts/lib/testkit.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "${tmp}/scripts/lib"
-cp "${ROOT}/scripts/sync-profiles.sh" "${tmp}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${tmp}/scripts/lib/"
+testkit_stack "$tmp" scripts/sync-profiles.sh
 cp -R "${ROOT}/addons" "${tmp}/addons"
 
 fail=0

@@ -12,13 +12,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 stack="${tmp}/stack"
-mkdir -p "${stack}/scripts/lib" "${tmp}/bin"
-cp "${ROOT}/scripts/status.sh" "${stack}/scripts/"
-cp "${ROOT}/scripts/lib/env.sh" "${ROOT}/scripts/lib/python.sh" \
-  "${ROOT}/scripts/lib/stack_status.py" "${ROOT}/scripts/lib/stack_status.awk" \
-  "${ROOT}/scripts/lib/engine.sh" \
-  "${stack}/scripts/lib/"
-cp "${ROOT}/docker-compose.yml" "${stack}/"
+mkdir -p "${tmp}/bin"
+testkit_stack "$stack" scripts/status.sh docker-compose.yml
 printf 'HERMES_AGENT_IMAGE_TAG=v9.9.9\n' > "${stack}/.env"
 
 # The fake docker answers from files under $FAKE. `info --format` prints the

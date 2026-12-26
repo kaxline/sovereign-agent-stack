@@ -217,9 +217,9 @@ expect_calls() {
 # testkit_stack DIR SCRIPT [EXTRA...]: makes DIR a scratch stack root that
 # holds SCRIPT (a path from the repo root, such as scripts/addon.sh) and each
 # EXTRA (a file or folder, also from the repo root), with what they need in
-# turn: every file a shell file sources, every .../scripts/*.py or
-# .../scripts/lib/*.py path it names (a scripts/lib file may name a sibling
-# as /NAME.py), and every scripts/lib module a Python file imports. Scripts a
+# turn: every file a shell file sources, every .../scripts/*.py,
+# scripts/lib/*.py or scripts/lib/*.awk path it names (a scripts/lib file may
+# name a sibling as /NAME.py, any script one as $SCRIPT_DIR/NAME.py), and every scripts/lib module a Python file imports. Scripts a
 # shell file only runs are not followed; pass them as EXTRA. Everything keeps
 # its path. Fails when a file is missing or a source line can't be resolved.
 # The repo root is $REPO, else $ROOT. Uses the host python3
