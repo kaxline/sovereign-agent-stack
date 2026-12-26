@@ -154,4 +154,5 @@ skill — not a second LLM on the LM Studio slot.
 ## Related
 
 - [Hermes WebUI](hermes-webui.md) — browser profile, intent-ack
-- [Hermes Agent](hermes.md#model-suitability-agentic-tool-use) — model suitability and overlays
+- [Hermes Agent](hermes.md#model-suitability-agentic-tool-use) — model suitability
+- [Stack overlays](hermes.md#stack-overlays) — how the patches apply, with the full list in [Upstreams](contracts/upstreams.md#hermes)
