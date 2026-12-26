@@ -5,9 +5,10 @@ Two clients, each with its own token and its own rules:
 - ``stack`` is the agent runtime (Hermes' driver and its dialog supervisor). It
   gets the contract's refused list: whole-jar cookie reads and writes, the
   storage domains, ``Fetch`` except the dialog-bridge pattern, ``IO.read`` and
-  the ``Target`` methods that would carry calls past these rules. Everything
-  else passes, so a Hermes release that calls a new method is not broken by this
-  file.
+  the ``Target`` methods that would carry calls past these rules. It is also
+  refused the methods that open a file by path, because the browser runs as the
+  same user as this gateway and can read every client's token. Everything else
+  passes, so a Hermes release that calls a new method is not broken by this file.
 
   The rules read only the outer method, so every session the agent opens must be
   flat: its calls then arrive here one by one with a ``sessionId``. A non-flat
@@ -53,8 +54,9 @@ ANSWERED = {"Browser.close"}
 # to that host.
 DIALOG_BRIDGE_PREFIX = "http://hermes-dialog-bridge.invalid/"
 
-# Whole domains the agent client cannot reach.
-_AGENT_REFUSED_DOMAINS = {"DOMStorage", "IndexedDB", "CacheStorage"}
+# Whole domains the agent client cannot reach. PWA and Extensions install or
+# open things from a path on the provider's filesystem.
+_AGENT_REFUSED_DOMAINS = {"DOMStorage", "IndexedDB", "CacheStorage", "PWA", "Extensions"}
 
 # Named methods the agent client cannot reach.
 _AGENT_REFUSED = {
@@ -65,6 +67,10 @@ _AGENT_REFUSED = {
     "IO.read",
     "Target.exposeDevToolsProtocol", "Target.attachToBrowserTarget",
     "Target.sendMessageToTarget",
+    # These hand a page files by path, and Chromium can read the token files
+    # and its own profile. dispatchDragEvent is refused with or without
+    # ``data.files``; a drag made of Input.dispatchMouseEvent calls passes.
+    "DOM.setFileInputFiles", "Page.handleFileChooser", "Input.dispatchDragEvent",
 }
 
 # Methods that open sessions, which the agent client must open flat. CDP's

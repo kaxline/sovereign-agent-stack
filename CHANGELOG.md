@@ -21,6 +21,18 @@ the stack under another app.
   Vikunja instance instead of only `main`, and Actual's host ports: the
   `budget-share` profile, both fronts and their token files.
 
+### Security
+
+- The `web-browser` service's agent client could attach any file in the
+  browser's container to a page and read it back, including the viewer
+  password, the credential client's token and Chromium's profile. The gateway
+  now refuses `DOM.setFileInputFiles`, `Page.handleFileChooser`,
+  `Input.dispatchDragEvent`, `PWA.*` and `Extensions.*` for that client, so the
+  agent can't upload files through this browser. The service is off by default.
+  If you run it, rebuild it: `docker compose up -d --build web-browser`. The
+  [browser contract](docs/contracts/browser.md) lists these methods, so another
+  browser provider has to refuse them too.
+
 ### Fixed
 
 - `budget.sh access <slug> read|write` on a shared budget put `api-server` in

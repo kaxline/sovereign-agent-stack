@@ -38,7 +38,8 @@ def host_checks(checks: Checks) -> None:
 
     # --- the agent client: the contract's refused list, everything else through
     for method in ("Runtime.evaluate", "Page.enable", "DOM.getDocument",
-                   "Network.enable", "Network.getResponseBody", "IO.close", "Input.dispatchKeyEvent"):
+                   "Network.enable", "Network.getResponseBody", "IO.close", "Input.dispatchKeyEvent",
+                   "Input.dispatchMouseEvent", "Page.setInterceptFileChooserDialog"):
         checks.expect(verdict(rules.AGENT, method) == rules.ALLOW, f"agent may call {method}")
     for method in ("Network.getAllCookies", "Network.getCookies", "Network.setCookie",
                    "Network.setCookies", "Network.deleteCookies", "Network.clearBrowserCookies",
@@ -48,6 +49,18 @@ def host_checks(checks: Checks) -> None:
                    "Target.exposeDevToolsProtocol", "Target.attachToBrowserTarget",
                    "Target.sendMessageToTarget"):
         checks.expect(verdict(rules.AGENT, method) == rules.REFUSE, f"agent may not call {method}")
+
+    # Methods that take a path would read the browser container's own files: the
+    # other clients' tokens and Chromium's profile.
+    for method, params in (("DOM.setFileInputFiles", {"files": ["/run/secrets/viewer"], "nodeId": 1}),
+                           ("Page.handleFileChooser", {"action": "accept", "paths": ["/run/secrets/viewer"]}),
+                           ("Input.dispatchDragEvent", {"type": "drop", "x": 1, "y": 1, "data": {
+                               "items": [], "files": ["/run/secrets/viewer"], "dragOperationsMask": 1}}),
+                           ("Extensions.loadUnpacked", {"path": "/profile"}),
+                           ("PWA.install", {"manifestId": "x", "installUrlOrBundleUrl": "file:///profile/x.swbn"}),
+                           ("PWA.launchFilesInApp", {"manifestId": "x", "files": ["/run/secrets/viewer"]})):
+        for role in (rules.AGENT, rules.CREDENTIALS):
+            checks.expect(verdict(role, method, params) == rules.REFUSE, f"{role} may not call {method}")
 
     # Non-flat sessions: a refused call wrapped in Target.sendMessageToTarget
     # never reaches the browser, and no session opens without flatten.
