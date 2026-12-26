@@ -193,6 +193,8 @@ cmd_prepare() {
 }
 
 cmd_open() {
+  env_true VIKUNJA_LOCAL_ENABLED \
+    || jl_die "open is for the bundled server, and VIKUNJA_LOCAL_ENABLED is off; open a remote server's web app at its own URL" bad_input
   local url
   url="http://localhost:$(env_get VIKUNJA_PORT 3456)/login-local"
   if command -v open >/dev/null 2>&1; then
@@ -547,16 +549,18 @@ cmd_key() {
   key_parse todo.sh main username "$@"
   local action="$KEY_ACTION" slug="$KEY_SLUG" owner_stdin="$KEY_OWNER_STDIN"
   local args=("$action" --slug "$slug" "${KEY_ARGS[@]}")
-  local info is_local=0 line_name line_value found=""
+  local info is_local=0 is_shared=0 line_name line_value found=""
   info="$(store_py instance-info "$slug")" || jl_die "couldn't read the Vikunja add-on's store"
   while IFS="$(printf '\t')" read -r line_name line_value; do
     case "$line_name" in
       local) found=1; is_local="$line_value" ;;
+      shared) is_shared="$line_value" ;;
     esac
   done <<EOF
 $info
 EOF
   [[ -n "$found" ]] || jl_die "no Vikunja instance '${slug}'" not_found
+  [[ "$is_shared" == 0 ]] || jl_die "'${slug}' is shared by another stack; manage its keys there" bad_input
   local base opts=()
   if [[ "$is_local" == 1 ]]; then
     [[ -z "$owner_stdin" ]] || jl_die "instance '${slug}' is the bundled server and signs in with its stored account; drop --owner-stdin" bad_input

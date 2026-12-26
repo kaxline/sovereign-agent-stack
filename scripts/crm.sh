@@ -606,10 +606,26 @@ default_slug() {
     printf 'main'
     return
   fi
-  local all
+  [[ -n "$ROWS" ]] || jl_die "no workspaces; make crm-init or make crm-add" not_found
+  local all line names=""
   all="$(local_slugs)"
-  [[ "$(printf '%s' "$all" | grep -c .)" -eq 1 ]] || jl_die "several workspaces; pass SLUG=name" bad_input
-  printf '%s' "$all"
+  case "$(printf '%s' "$all" | grep -c .)" in
+    1) printf '%s' "$all" ;;
+    0)
+      while IFS= read -r line; do
+        names="${names:+${names}, }$(jl_line_get "$line" slug)"
+      done <<< "$ROWS"
+      jl_die "no workspace on the local instance; pass SLUG=name (stored: ${names})" bad_input
+      ;;
+    *) jl_die "several workspaces; pass SLUG=name" bad_input ;;
+  esac
+}
+
+# Stops for a workspace another stack shares with this one: there is no
+# Twenty here to open or sign in to, only the owner's MCP endpoint.
+refuse_shared() {
+  [[ "$(row_get "$1" shared)" != true ]] \
+    || jl_die "'$1' is shared by another stack; open it or manage its keys there" bad_input
 }
 
 # Prints a URL that signs a browser in to a local workspace as the owner, and
@@ -628,6 +644,7 @@ cmd_login_link() {
   [[ -n "$slug" ]] || slug="$(default_slug)"
   jl_need_slug "$slug"
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init" not_found
+  refuse_shared "$slug"
   is_local_slug "$slug" || jl_die "'${slug}' isn't on the local instance; sign in on its own Twenty" bad_input
   require_running >&2
 
@@ -648,6 +665,7 @@ cmd_key() {
   load_rows
   [[ -n "$slug" ]] || slug="$(default_slug)"
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init or make crm-add" not_found
+  refuse_shared "$slug"
   args=(key "$action" --slug "$slug" "${args[@]}")
 
   local out rc=0
@@ -687,6 +705,7 @@ cmd_open() {
   [[ -n "$slug" ]] || slug="$(default_slug)"
   local url
   has_row "$slug" || jl_die "no workspace '${slug}' — make crm-init or make crm-add" not_found
+  refuse_shared "$slug"
   url="$(row_get "$slug" url)"
   [[ -n "$url" ]] || url="http://localhost:$(env_get TWENTY_PORT 3000)/"
   if is_local_slug "$slug"; then

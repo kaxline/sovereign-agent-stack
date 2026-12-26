@@ -504,6 +504,11 @@ usage_text="$("$todo" --help)"
 for w in prepare ensure init migrate connect disconnect open; do
   printf '%s' "$usage_text" | grep -q "$w" || fail "usage names $w"
 done
+# open is for the bundled server.
+reset_env VIKUNJA_LOCAL_ENABLED=0
+rc=0; "$todo" open < /dev/null > "$out" 2> "$err" || rc=$?
+# shellcheck disable=SC2015  # fail never returns
+[ "$rc" = 2 ] && grep -q 'VIKUNJA_LOCAL_ENABLED is off' "$err" || fail "open with the bundled server off is refused ($rc $(cat "$out" "$err"))"
 # --json on a command without one, an unknown option and a missing value are
 # one bad_input line, exit 2; no command prints usage, exit 2.
 for args in "open --json" "ensure --json" "init --bogus --json" "connect --bogus --slug a --json" "connect --json --slug"; do

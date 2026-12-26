@@ -7,7 +7,7 @@ through stack_python, so the host needs no python3.
     vikunja_store.py main-complete      exit 0 when main is the bundled server with
                                         both tokens and the account password stored
     vikunja_store.py connect-values DIR read connect's values on stdin
-    vikunja_store.py instance-info SLUG print "none", or local (1/0) and url
+    vikunja_store.py instance-info SLUG print "none", or local (1/0), shared (1/0) and url
 
 Values never travel on argv. DIR is a 0600 temp directory the caller made:
 show-main puts the stored account password there as account_password;
@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import addon_store  # noqa: E402
+from addon_manifest import is_endpoint  # noqa: E402
 from atomic_write import write_atomic  # noqa: E402
 
 LOCAL_URL = "http://vikunja:3456"
@@ -219,6 +220,7 @@ def cmd_instance_info(slug: str) -> int:
         return 0
     values = addon_store.instance_values(d, slug)
     print("local\t" + ("1" if values.get("local") is True else "0"))
+    print("shared\t" + ("1" if is_endpoint(values) else "0"))
     url = values.get("url")
     safe = (isinstance(url, str) and URL_SAFE_RE.fullmatch(url)
             and not re.match(r"^[A-Za-z]+://[^/?#]*@", url))

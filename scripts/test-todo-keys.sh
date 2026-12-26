@@ -298,6 +298,11 @@ quiet
 # A remote instance without --owner-stdin is bad_input, exit 2.
 run "" create --name carol --access write --slug team; fails bad_input
 run "" list --name carol --slug team; fails bad_input
+# An instance another stack shares is refused before a login is asked for.
+printf '{"endpoint":"http://host.docker.internal:45123","access":"read","trust":"trusted"}' > "$store/instances/lent.json"
+run "" list --name carol --slug lent; fails bad_input
+grep -q 'shared by another stack' "$out" || fail "the shared refusal says why ($(cat "$out"))"
+rm -f "$store/instances/lent.json"
 run "not json" create --name carol --access write --slug team --owner-stdin; fails bad_input
 run '{"username":"owner"}' create --name carol --access write --slug team --owner-stdin; fails bad_input
 run '{"username":"owner","password":"wrong-SECRET"}' create --name carol --access write --slug team --owner-stdin; fails login_refused

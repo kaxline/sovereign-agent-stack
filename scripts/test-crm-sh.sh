@@ -590,6 +590,36 @@ ENV_FILE="$kenv" ASSISTANT_DATA_ROOT="$d5" PATH="$tmp/dbin:$PATH" "$crm" login-l
 [ "$rc" = 2 ] && [ ! -s "$out" ] && [ "$(grep -c 'ERROR' "$tmp/err")" = 1 ] && grep -q 'several workspaces' "$tmp/err" \
   || fail "a failure in a captured helper is one error and exit 2 ($rc $(cat "$out" "$tmp/err"))"
 
+# crm_in DATA ARGS...: crm.sh ARGS on the store under DATA.
+crm_in() {
+  local d="$1"; shift
+  ENV_FILE="$kenv" ASSISTANT_DATA_ROOT="$d" PATH="$tmp/dbin:$PATH" "$crm" "$@" < /dev/null > "$out" 2> "$tmp/err" && rc=0 || rc=$?
+}
+# No workspace at all, then none on the local instance.
+mkdir -p "$tmp/data-none"
+crm_in "$tmp/data-none" key list --name Ada --json
+[ "$rc" = 2 ] || fail "key with no workspaces exits 2 ($rc)"
+error_is "$out" not_found
+grep -q 'no workspaces; make crm-init' "$out" || fail "key with no workspaces says how to add one ($(cat "$out"))"
+dh="$tmp/data-hosted-only"
+seed "$dh" acme https://crm.example.com write ro-SECRET rw-SECRET
+seed "$dh" beta https://crm.example.com write ro-SECRET rw-SECRET
+crm_in "$dh" key list --name Ada --json
+error_is "$out" bad_input
+grep -q 'pass SLUG=name (stored: acme, beta)' "$out" || fail "key with only hosted workspaces lists them ($(cat "$out"))"
+# A workspace another stack shares has no web app or keys here.
+printf '{"endpoint":"http://host.docker.internal:45123","access":"read","trust":"trusted"}' > "$dh/addons/twenty/instances/lent.json"
+printf 'ro-SECRET' > "$dh/addons/twenty/secrets/lent.key_ro"
+crm_in "$dh" key list --name Ada --slug lent --json
+[ "$rc" = 2 ] || fail "key on a shared workspace exits 2 ($rc)"
+error_is "$out" bad_input
+grep -q 'shared by another stack' "$out" || fail "key on a shared workspace says so ($(cat "$out"))"
+for c in open login-link; do
+  crm_in "$dh" "$c" --slug lent
+  # shellcheck disable=SC2015  # fail never returns
+  [ "$rc" = 2 ] && [ ! -s "$out" ] && grep -q 'shared by another stack' "$tmp/err" || fail "$c on a shared workspace is refused ($rc $(cat "$out" "$tmp/err"))"
+done
+
 # init --json: stdout holds only protocol lines and every setup line has a step.
 d6="$tmp/data-steps"
 seed "$d6" main http://twenty-server:3000 write ro-SECRET rw-SECRET

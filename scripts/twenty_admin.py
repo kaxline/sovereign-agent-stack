@@ -48,7 +48,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "lib"))
 import addon_store  # noqa: E402
-from addon_manifest import truthy  # noqa: E402
+from addon_manifest import is_endpoint, truthy  # noqa: E402
 from key_protocol import KeyFailure, emit, fail, untrusted_certificate  # noqa: E402
 
 LOCAL_URL = "http://twenty-server:3000"
@@ -792,14 +792,15 @@ def _field(value: object) -> str:
 
 def cmd_list(_args: argparse.Namespace) -> int:
     """One compact JSON object per workspace for crm.sh, which reads it with
-    jl_line_get: slug, local, access, url, workspace_url, workspace_id, and
+    jl_line_get: slug, local, shared (another stack's, by endpoint), access, url, workspace_url, workspace_id, and
     key_ro and key_rw saying whether that key is stored. No key value is
     printed."""
     store = Workspaces(os.environ)
     for slug in store.slugs():
         v = store.get(slug) or {}
         print(json.dumps({
-            "slug": slug, "local": v.get("local") is True, "access": _field(v.get("access")),
+            "slug": slug, "local": v.get("local") is True, "shared": is_endpoint(v),
+            "access": _field(v.get("access")),
             "url": _field(v.get("url")), "workspace_url": _field(v.get("workspace_url")),
             "workspace_id": _field(v.get("workspace_id")),
             "key_ro": bool(v.get("key_ro")), "key_rw": bool(v.get("key_rw")),
