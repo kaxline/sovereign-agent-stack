@@ -30,12 +30,13 @@ twenty_key_problem() {
 }
 
 doctor_twenty() {
-  local twenty_local twenty_mcp twenty_port store f slug pair
+  local twenty_local twenty_mcp twenty_shared=0 twenty_port store f slug pair
   if env_true TWENTY_LOCAL_ENABLED; then twenty_local=1; else twenty_local=0; fi
   if env_true TWENTY_MCP_ENABLED; then twenty_mcp=1; else twenty_mcp=0; fi
   store="${DATA_ROOT}/addons/twenty"
+  if has_shared_instances twenty; then twenty_shared=1; fi
 
-  if has_profile crm || [[ "$twenty_local" -eq 1 || "$twenty_mcp" -eq 1 ]]; then
+  if has_profile crm || [[ "$twenty_local" -eq 1 || "$twenty_mcp" -eq 1 || "$twenty_shared" -eq 1 ]]; then
     echo
     echo "--- CRM (Twenty) ---"
   else
@@ -73,7 +74,7 @@ doctor_twenty() {
 
   if [[ "$twenty_mcp" -eq 1 ]]; then
     ok "TWENTY_MCP_ENABLED=1"
-    local twenty_count=0 endpoint url access local_ rw_f has_ro has_rw why kind k base probe code label missing env_key rw
+    local twenty_count=0 url access local_ rw_f has_ro has_rw why kind k base probe code label missing env_key rw
     local tools listed py=host
     # The tool list's Python follows doctor's choice (doctor_py): the host's
     # python3 unless doctor settled on the Hermes image.
@@ -82,6 +83,8 @@ doctor_twenty() {
       [[ -f "$f" ]] || continue
       slug="$(basename "$f" .json)"
       twenty_count=$((twenty_count + 1))
+      # check_shared_instances reports these, below.
+      if instance_is_shared "$f"; then continue; fi
       url="$(jl_get "$f" url)"
       # As instances-plan reads it: a missing access is the manifest's
       # default (read), and one that isn't a string is refused.
@@ -126,16 +129,6 @@ doctor_twenty() {
         continue
       fi
       ok "crm-${slug}: access ${access}, keys present: $([[ $has_ro -eq 1 ]] && echo ro)$([[ $has_ro -eq 1 && $has_rw -eq 1 ]] && echo ' ')$([[ $has_rw -eq 1 ]] && echo rw)"
-      # A shared instance is another stack's workspace behind a loopback
-      # listener; it has no url to probe here.
-      endpoint="$(jl_get "$f" endpoint)"
-      if [[ -n "$endpoint" ]]; then
-        ok "crm-${slug}: shared instance at ${endpoint}"
-        if [[ -f data/hermes/config.yaml ]] && ! grep -qE "^  crm-${slug}:" data/hermes/config.yaml; then
-          warn "Hermes default profile has no crm-${slug} entry — run make hermes-reload"
-        fi
-        continue
-      fi
       # The local instance is checked through its host port; the key alone
       # selects the workspace, whatever the hostname.
       base="${url%/}"
@@ -191,6 +184,11 @@ doctor_twenty() {
       warn "no workspaces in ${store}/instances — make crm-init (local) or make crm-add (remote)"
     fi
   elif [[ "$twenty_local" -eq 1 ]]; then
-    warn "crm profile on but TWENTY_MCP_ENABLED is not 1 — Hermes will not get the CRM tools"
+    if [[ "$twenty_shared" -eq 1 ]]; then
+      warn "crm profile on but TWENTY_MCP_ENABLED is not 1 — Hermes gets the CRM tools for shared workspaces only"
+    else
+      warn "crm profile on but TWENTY_MCP_ENABLED is not 1 — Hermes will not get the CRM tools"
+    fi
   fi
+  check_shared_instances twenty crm- key_rw
 }

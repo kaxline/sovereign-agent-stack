@@ -864,7 +864,8 @@ fi
 source "${ROOT}/scripts/lib/doctor-todo.sh"
 if env_true VIKUNJA_MCP_ENABLED; then vikunja_mcp=1; else vikunja_mcp=0; fi
 if env_true VIKUNJA_LOCAL_ENABLED; then vikunja_local=1; else vikunja_local=0; fi
-if has_profile todo || has_profile todo-mcp || [[ "$vikunja_mcp" -eq 1 || "$vikunja_local" -eq 1 ]]; then
+if has_profile todo || has_profile todo-mcp || [[ "$vikunja_mcp" -eq 1 || "$vikunja_local" -eq 1 ]] \
+  || has_shared_instances vikunja; then
   echo
   echo "--- Todo lists (Vikunja) ---"
   todo_flag_checks

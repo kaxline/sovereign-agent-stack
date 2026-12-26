@@ -179,6 +179,33 @@ doctor
 has "endpoint instance is reported as shared" "crm-shared-a: shared instance at http://host.docker.internal:45123"
 hasnt "no probe warning for an endpoint instance" "no answer from"
 [[ ! -s "$STUB_LOG" ]] || fail "an endpoint instance is not probed ($(cat "$STUB_LOG"))"
+hasnt "api-server has no entry by design" "Hermes api-server profile has no crm-shared-a"
+# Its entry is checked in every profile, also with the add-on off, and so is
+# the key api-server holds.
+H="$tmp/work/data/hermes"
+mkdir -p "$H/profiles/browser"
+for p in "$H" "$H/profiles/browser" "$H/profiles/api-server"; do printf 'mcp_servers: {}\n' > "$p/config.yaml"; done
+printf 'COMPOSE_PROFILES=core\nTWENTY_MCP_ENABLED=0\nASSISTANT_DATA_ROOT=%s\n' "$tmp/data" > "$tmp/work/.env"
+doctor
+has "a shared instance is checked with the add-on off" "crm-shared-a: shared instance at"
+has "missing in default" "WARN Hermes default profile has no crm-shared-a entry"
+has "missing in browser" "WARN Hermes browser profile has no crm-shared-a entry"
+hasnt "api-server needs none" "Hermes api-server profile has no crm-shared-a"
+for p in "$H" "$H/profiles/api-server"; do printf 'mcp_servers:\n  crm-shared-a:\n    url: x\n' > "$p/config.yaml"; done
+printf '{"endpoint": "http://host.docker.internal:45123", "access": "write"}\n' > "$store/instances/shared-a.json"
+setkeys shared-a "$KEY_RO" "$KEY_RW"
+printf 'CRM_SHARED_A_KEY=%s\n' "$KEY_RW" > "$H/profiles/api-server/.env"
+doctor
+has "registered in default" "OK  Hermes default profile registers crm-shared-a"
+has "a leftover api-server entry warns" "WARN Hermes api-server profile still registers crm-shared-a"
+has "api-server holding a shared rw key" "FAIL api-server holds crm-shared-a's read/write key"
+setkeys shared-a "$KEY_RO" ""
+doctor
+has "a write share without its key" "FAIL crm-shared-a: key key_rw is missing"
+STACK_PYTHON=image doctor
+has "without python the registrations are left out, with a warning" "WARN can't work out which add-on instances"
+rm -rf "$H/config.yaml" "$H/profiles/browser" "$H/profiles/api-server/config.yaml" "$H/profiles/api-server/.env"
+setenv
 rm -f "$store/instances/shared-a.json" "$store/secrets/shared-a.key_ro"
 instance main write https://crm.example.com
 setkeys main "$KEY_RO" "$KEY_RW"

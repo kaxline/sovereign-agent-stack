@@ -68,19 +68,13 @@ todo_entry_block() {
 # todo_profile_checks: for each Hermes profile with a config.yaml, every
 # todos-* entry must have an Authorization header that references its
 # <NAME>_KEY (TODOS_MAIN_KEY for todos-main) and the profile's .env must
-# set that key. A leftover pre-0.3.21 `todos` entry warns. Instance main must
-# be registered where its token exists. api-server fails when it holds the
-# read/write token of any stored instance.
+# set that key. A leftover pre-0.3.21 `todos` entry warns. Every stored
+# instance must be registered where instances-plan puts it, the ones other
+# stacks share whatever VIKUNJA_MCP_ENABLED says. api-server fails when it
+# holds the read/write token of any stored instance.
 todo_profile_checks() {
-  local pair label cfg envfile name keyenv block slug f main_on=0
+  local pair label cfg envfile name keyenv block slug f
   local store="${DATA_ROOT}/addons/vikunja"
-  if [[ -f "${store}/instances/main.json" ]] && env_true VIKUNJA_MCP_ENABLED; then
-    if [[ "$(jl_get --json "${store}/instances/main.json" local)" == true ]] && ! env_true VIKUNJA_LOCAL_ENABLED; then
-      main_on=0
-    else
-      main_on=1
-    fi
-  fi
   for pair in "default:data/hermes/config.yaml:data/hermes/.env" \
     "api-server:data/hermes/profiles/api-server/config.yaml:data/hermes/profiles/api-server/.env" \
     "browser:data/hermes/profiles/browser/config.yaml:data/hermes/profiles/browser/.env"; do
@@ -100,18 +94,22 @@ todo_profile_checks() {
     if grep -qE '^  todos:' "$cfg"; then
       warn "Hermes ${label} profile still has the pre-0.3.21 todos entry — run make hermes-reload (it becomes todos-main)"
     fi
-    if [[ "$main_on" -eq 1 ]] && ! grep -qE '^  todos-main:' "$cfg"; then
-      # api-server only gets an entry when instance main has a read-only token.
-      if [[ "$label" != api-server || -s "${store}/secrets/main.token_ro" ]]; then
-        warn "Hermes ${label} profile has no todos-main entry — run make hermes-reload"
-      fi
-    fi
   done
+  check_shared_instances vikunja todos- token_rw no-ok
   # The read/write token of an instance must not be one api-server holds.
   local rw
   for f in "${store}/instances"/*.json; do
     [[ -f "$f" ]] || continue
+    if instance_is_shared "$f"; then continue; fi
     slug="$(basename "$f" .json)"
+    if env_true VIKUNJA_MCP_ENABLED; then
+      # todo_account_checks reports what instance main lacks.
+      if [[ "$slug" == main ]]; then
+        check_instance_registered todos-main missing-only
+      else
+        check_instance_registered "todos-${slug}" no-ok
+      fi
+    fi
     [[ -s "${store}/secrets/${slug}.token_rw" ]] || continue
     keyenv="$(printf 'todos-%s_KEY' "$slug" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9_\n' '_')"
     rw="$(cat "${store}/secrets/${slug}.token_rw")"

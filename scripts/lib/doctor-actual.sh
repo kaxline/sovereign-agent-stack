@@ -42,20 +42,25 @@ actual_has_rows() {
   validate_data_root_path "$DATA_ROOT" 2>/dev/null || return 1
   for f in "${DATA_ROOT}/addons/actual/instances/"*.json; do
     [[ -e "$f" ]] || continue
-    [[ -n "$(jl_get --json "$f" endpoint)" ]] || return 0
+    instance_is_shared "$f" || return 0
   done
   return 1
 }
 
 doctor_actual() {
-  env_true ACTUAL_MCP_ENABLED || return 0
-  local local_on=0
+  local local_on=0 mcp_on=0
+  env_true ACTUAL_MCP_ENABLED && mcp_on=1
+  [[ "$mcp_on" -eq 1 ]] || has_shared_instances actual || return 0
   env_true ACTUAL_LOCAL_ENABLED && local_on=1
   echo
   echo "--- Budget (Actual) ---"
 
+  check_shared_instances actual budget- endpoint_rw
+  [[ "$mcp_on" -eq 1 ]] || return 0
+
   check_flag_profile ACTUAL_MCP_ENABLED budget
   [[ "$local_on" -eq 0 ]] || check_flag_profile ACTUAL_LOCAL_ENABLED budget-local
+  if env_true ACTUAL_HOST_PORTS_ENABLED; then actual_share_checks; fi
   if [[ "$(uname -s)" == Linux && "$(id -u)" != 1000 ]] && actual_has_rows; then
     bad "on Linux the MCP containers read the connected budgets' secret files as uid 1000 (the image's node user), and this host runs as uid $(id -u); at mode 600 they can't open them"
   fi
@@ -65,10 +70,25 @@ doctor_actual() {
   actual_budget_rows
 }
 
+# The host ports other stacks and host clients reach the budgets at: their
+# compose profile, and the bearer token each front requires.
+actual_share_checks() {
+  local level
+  check_flag_profile ACTUAL_HOST_PORTS_ENABLED budget-share
+  for level in ro rw; do
+    if [[ -s "${DATA_ROOT}/addons/actual/share/${level}.token" ]]; then
+      ok "actual-mcp-${level}-share has its token"
+    else
+      bad "${DATA_ROOT}/addons/actual/share/${level}.token is missing or empty, so actual-mcp-${level}-share can't serve — run scripts/budget.sh prepare"
+    fi
+  done
+}
+
 # The containers' health.
 actual_services() {
   local svc services="actual-mcp-rw actual-mcp-ro"
   [[ "$local_on" -eq 1 ]] && services="actual-server ${services}"
+  env_true ACTUAL_HOST_PORTS_ENABLED && services="${services} actual-mcp-ro-share actual-mcp-rw-share"
   for svc in $services; do
     check_service_health "$svc"
   done

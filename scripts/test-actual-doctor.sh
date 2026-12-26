@@ -213,6 +213,32 @@ printf 'COMPOSE_PROFILES=core,budget\nACTUAL_MCP_ENABLED=1\nACTUAL_LOCAL_ENABLED
 doctor
 has "a missing budget-local profile fails" "'budget-local' not in COMPOSE_PROFILES"
 
+# A budget another stack shares is reported with the add-on off, and nothing else is.
+printf '{"endpoint":"http://host.docker.internal:45123","access":"read"}' > "$inst/lent.json"
+printf 'tok-good' > "$sec/lent.endpoint_ro"
+mkdir -p "$tmp/work/data/hermes"
+printf 'mcp_servers: {}\n' > "$tmp/work/data/hermes/config.yaml"
+printf 'COMPOSE_PROFILES=core\nACTUAL_MCP_ENABLED=0\n' > "$tmp/work/.env"
+doctor
+has "a shared budget is named" "OK  budget-lent: shared instance at http://host.docker.internal:45123, access read"
+has "a shared budget Hermes lacks warns" "WARN Hermes default profile has no budget-lent entry"
+hasnt "the servers aren't checked with the add-on off" "actual-mcp-rw"
+rm -rf "$inst/lent.json" "$sec/lent.endpoint_ro" "$tmp/work/data"
+
+# Host ports: the profile, both fronts and their tokens.
+printf 'COMPOSE_PROFILES=core,budget\nACTUAL_MCP_ENABLED=1\nACTUAL_HOST_PORTS_ENABLED=1\n' > "$tmp/work/.env"
+mkdir -p "$tmp/data/addons/actual/share"
+printf 'tok-good' > "$tmp/data/addons/actual/share/ro.token"
+: > "$tmp/data/addons/actual/share/rw.token"
+touch "$STUB/running-actual-mcp-ro-share"
+doctor
+has "a missing budget-share profile fails" "'budget-share' not in COMPOSE_PROFILES"
+has "a front is checked" "actual-mcp-ro-share is healthy"
+has "a stopped front warns" "actual-mcp-rw-share not running"
+has "a stored token passes" "OK  actual-mcp-ro-share has its token"
+has "an empty token fails" "share/rw.token is missing or empty"
+rm -f "$STUB/running-actual-mcp-ro-share"
+
 # No token in any output.
 for s in tok-bad tok-good; do
   if grep -qF -- "$s" "$all"; then fail "doctor output contains a token"; fi

@@ -205,6 +205,33 @@ printf 'mcp_servers: {}\n' > "$h/profiles/api-server/config.yaml"
 doctor todo_profile_checks
 hasnt "api-server needs no entry without a read-only token" "Hermes api-server profile has no todos-main entry"
 
+printf 'tok-ro' > "$store/secrets/main.token_ro"
+for d in "$h" "$h/profiles/api-server" "$h/profiles/browser"; do config "$d"; done
+
+# Every stored instance is checked, not only main; one another stack shares
+# also with the add-on off.
+printf '{"url": "https://todos.example.com", "local": false, "access": "write"}\n' > "$store/instances/team.json"
+doctor todo_profile_checks
+has "a remote instance without its token fails" "FAIL todos-team: key token_rw is missing"
+printf 'tok-rw-team' > "$store/secrets/team.token_rw"
+doctor todo_profile_checks
+has "a remote instance no profile registers warns" "WARN Hermes default profile has no todos-team entry"
+hasnt "api-server needs none without a read-only token" "Hermes api-server profile has no todos-team entry"
+rm "$store/instances/team.json" "$store/secrets/team.token_rw"
+printf '{"endpoint": "http://host.docker.internal:45123", "access": "write"}\n' > "$store/instances/lent.json"
+printf 'tok-ro-lent' > "$store/secrets/lent.token_ro"
+printf 'tok-rw-lent' > "$store/secrets/lent.token_rw"
+printf 'TODOS_MAIN_KEY=tok-ro\nTODOS_LENT_KEY=tok-rw-lent\n' > "$h/profiles/api-server/.env"
+env_file COMPOSE_PROFILES= VIKUNJA_MCP_ENABLED=0 VIKUNJA_LOCAL_ENABLED=0
+doctor todo_profile_checks
+has "a shared instance is named" "OK  todos-lent: shared instance at http://host.docker.internal:45123, access write"
+has "a shared instance is checked with the add-on off" "WARN Hermes browser profile has no todos-lent entry"
+[[ "$(grep -c "FAIL api-server holds todos-lent's read/write key" "$out")" == 1 ]] || fail "one line for a shared rw key ($(cat "$out"))"
+rm "$store/instances/lent.json" "$store/secrets"/lent.*
+printf 'TODOS_MAIN_KEY=tok-ro\n' > "$h/profiles/api-server/.env"
+env_file COMPOSE_PROFILES=todo,todo-mcp VIKUNJA_MCP_ENABLED=1 VIKUNJA_LOCAL_ENABLED=1
+ok "stored and shared instances are checked against the plan"
+
 rm "$h/profiles/browser/config.yaml"
 doctor todo_profile_checks
 hasnt "a profile without config.yaml is skipped" "browser"

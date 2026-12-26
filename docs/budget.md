@@ -349,7 +349,9 @@ It registers `budget-<slug>` at that URL with `Authorization: Bearer <key>`,
 whether or not the add-on is enabled, and `disconnect` removes it. As for the
 owner's own budgets, a profile gets the `rw` key and the write tools only when
 `bind` gives it `rw`, and `access` `read` caps every profile at `ro`;
-`budget.sh access <slug> write` sets that `bind` later. The keys are stored in
+`budget.sh access <slug> write` sets that `bind` later, and is refused for a
+budget shared read-only. It never adds `api-server` to the bind, which would
+open the budget to unattended sessions. The keys are stored in
 `secrets/<slug>.endpoint_ro` and `endpoint_rw`. The MCP launcher serves no
 shared budget and `budget.sh status` lists none. See [Endpoint
 instances](extending.md#endpoint-instances).

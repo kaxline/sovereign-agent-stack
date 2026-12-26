@@ -8,6 +8,41 @@ the stack under another app.
 
 ## Unreleased
 
+### Added
+
+- An instance's `secret` setting in an add-on manifest may be
+  `"connectWrites": true`: the `instances.connect` hook writes that secret
+  itself, so `addon.sh connect --force` keeps it. Actual's `session_token` is
+  marked, and `addon.sh list --json` shows the field in the schema.
+- `make doctor` checks the instances other stacks share with this one
+  (`connect --endpoint`) for Actual, Twenty and Vikunja, whether or not the
+  add-on is enabled: the entry in each Hermes profile, the stored credential,
+  and that api-server doesn't hold the read/write one. It also checks every
+  Vikunja instance instead of only `main`, and Actual's host ports: the
+  `budget-share` profile, both fronts and their token files.
+
+### Fixed
+
+- `budget.sh access <slug> read|write` on a shared budget put `api-server` in
+  its bind, which registered the budget for unattended sessions. It now leaves
+  `api-server` as the stored bind has it, and refuses `write` for a budget
+  shared read-only (`bad_input`). A budget whose access was already changed
+  this way keeps the entry: disconnect it and connect it again, or send a
+  `bind` without `api-server` with `addon.sh configure`.
+- `addon.sh secret actual` for a shared budget printed this stack's own server
+  token. It prints the credential the budget was connected with.
+- `addon.sh connect actual --force` deleted the session token that the connect
+  check had just stored, so the budget couldn't sign in. Replacing a shared
+  instance with an ordinary one now also deletes the shared one's credentials.
+- `crm.sh open`, `login-link` and `key`, and `todo.sh key`, refuse a workspace
+  shared by another stack with `bad_input` and say so. `open` went to
+  `localhost` and `key` asked for an owner login that could not work.
+- `crm.sh key` without `--slug` answers `not_found` when no workspace is
+  stored, and lists the stored ones when none is local. Both cases said
+  "several workspaces" (`bad_input`).
+- `todo.sh open` stops when `VIKUNJA_LOCAL_ENABLED` is off, as `budget.sh open`
+  does.
+
 ## v0.3.25 — 2026-12-21
 
 ### Upgrade steps
