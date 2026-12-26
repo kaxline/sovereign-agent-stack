@@ -303,6 +303,82 @@ def fake_msg(n: int, who: str) -> tuple[str, bytes]:
     return "01-Oct-2026 10:00:00 +0000", raw.encode()
 
 
+class FakeDraftsImap:
+    """A DraftsImap stand-in: replies to one original, given as raw headers, and
+    keeps what's appended. `fail` is raised by the next APPEND only."""
+
+    def __init__(self, original: bytes = b"") -> None:
+        self.original, self.saved = original, []
+        self.fail: Exception | None = None
+
+    def __call__(self, _account_id, _settings):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        pass
+
+    def drafts_box(self):
+        return "Drafts"
+
+    def reply_headers(self, _mailbox, _source_id):
+        return email.message_from_bytes(self.original, policy=email.policy.default)
+
+    def append_draft(self, _box, msg) -> None:
+        if self.fail is not None:
+            exc, self.fail = self.fail, None
+            raise exc
+        self.saved.append(email.message_from_bytes(msg.as_bytes(), policy=email.policy.default))
+
+
+def test_bad_draft_does_not_block() -> None:
+    """A draft that fails in a way nobody planned for is recorded as failed,
+    without its text, and the drafts behind it are saved."""
+    import mail_drafts
+
+    accounts = {"HOME": ("home", {"addresses": ["me@example.com"]})}
+    note = {"to": ["alex@example.com"], "subject": "Second", "body": "x"}
+
+    def queue(root: Path, *requests: dict) -> list[str]:
+        ids = [mail_drafts.drafts.enqueue(root, r) for r in requests]
+        for i, rid in enumerate(ids):  # keep the queue in this order
+            os.utime(root / "queue" / f"{rid}.json", (1000 + i, 1000 + i))
+        return ids
+
+    for exc, reason in ((imaplib.IMAP4.error("APPEND command error: BAD secret words"), "imap_unreachable"),
+                        (imaplib.IMAP4.abort("secret words"), "imap_unreachable"),
+                        (ConnectionResetError("secret words"), "imap_unreachable"),
+                        (KeyError("secret words"), "KeyError")):
+        with tempfile.TemporaryDirectory() as d:
+            root, server = Path(d), FakeDraftsImap()
+            server.fail = exc
+            first, second = queue(root, {**note, "subject": "First"}, note)
+            helper = mail_drafts.Helper(root, imap_accounts=accounts, mail_app=False, imap_connect=server)
+            stats = helper.process()
+            got = mail_drafts.drafts.read_status(root, first)
+            expect(got["state"] == "failed" and got["reason"] == reason, f"{type(exc).__name__} on APPEND: {got}")
+            expect((stats.failed, stats.created) == (1, 1)
+                   and mail_drafts.drafts.read_status(root, second)["state"] == "created",
+                   f"the draft behind it is saved: {stats}")
+            expect(not mail_drafts.drafts.pending(root), "the failed draft leaves the queue")
+
+    # The original's sender controls its Subject: every separator splitlines()
+    # knows is refused by EmailMessage, not only CR and LF.
+    for encoded in ("a=0D=0Ab", "a=0Ab", "a=C2=85b", "a=E2=80=A8b", "a=0Bb"):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            server = FakeDraftsImap(f"From: Alex <alex@example.com>\r\nMessage-ID: <1@example.com>\r\n"
+                                    f"Subject: =?utf-8?q?{encoded}?=\r\n\r\n".encode())
+            reply, _ = queue(root, {"reply_to": {"account": "home", "mailbox": "INBOX", "source_id": "7.1"},
+                                    "body": "x"}, note)
+            mail_drafts.Helper(root, imap_accounts=accounts, mail_app=False, imap_connect=server).process()
+            got = mail_drafts.drafts.read_status(root, reply)
+            expect(got["state"] == "created" and [str(m["Subject"]) for m in server.saved] == ["Re: a b", "Second"],
+                   f"a reply to a Subject holding {encoded}: {got} {[str(m['Subject']) for m in server.saved]}")
+
+
 class TwoAccounts:
     """A two-account imap config (home, work) over FakeReader, in directory d."""
 
@@ -426,6 +502,12 @@ def test_every_account_failed() -> None:
         status = t.status()
         expect(status["failed_accounts"] == {"home": 4, "work": 4} and status["messages"] == 3,
                f"mail_status lists both failed accounts and the kept rows: {status}")
+        # An account removed from the config leaves the index on the next pass,
+        # even when every account that's left fails; those keep their rows.
+        t.config.accounts = [a for a in t.config.accounts if a.id == "work"]
+        stats = t.run()
+        expect(t.accounts() == {"work": 1} and stats.removed == 2 and t.last_run() == "1000",
+               f"a removed account is pruned when the rest fail: {t.accounts()} {stats}")
 
 
 def load_cli():
@@ -1057,6 +1139,7 @@ def main() -> int:
     test_credentials_dir_traversal()
     test_one_failed_account_keeps_the_others()
     test_every_account_failed()
+    test_bad_draft_does_not_block()
     test_drop_during_fetch()
     test_error_names()
     test_addon_status()

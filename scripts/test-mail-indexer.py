@@ -189,6 +189,32 @@ def test_headers_bodies_and_search(env: Env) -> None:
     expect(search(cfg, "garlic") == set(), "turning bodies off clears body search")
 
 
+def test_attachments_setting(env: Env) -> None:
+    """Turning `attachments` on or off reaches messages indexed before."""
+    store, _ = env.store()
+    boxes = {PERSONAL: ["INBOX", "Archive"]}
+    off = mi.load_config(env.config(store, boxes, bodies=True))
+    on = mi.load_config(env.config(store, boxes, bodies=True, attachments=True, index=off.index))
+    mi.run(off)
+    before = indexed(off)
+    expect(all(r["attachments"] is None for r in before.values()), "attachments off: no names stored")
+
+    stats = mi.run(on)
+    rows = indexed(on)
+    expect(stats.added == 0 and stats.updated == len(rows), f"turning attachments on re-reads messages: {stats}")
+    expect(json.loads(rows[1205]["attachments"])[0]["name"] == "lease.pdf" and rows[101]["attachments"] == "[]",
+           "names of messages indexed before")
+    expect({k: r["rowid"] for k, r in rows.items()} == {k: r["rowid"] for k, r in before.items()}, "ids are kept")
+    again = mi.run(on)
+    expect(again.updated == 0, f"messages without attachments aren't read again: {again}")
+
+    stats = mi.run(off)
+    rows = indexed(off)
+    expect(all(r["attachments"] is None for r in rows.values()), "turning attachments off clears the names")
+    expect(b"lease.pdf" not in file_bytes(off.index), "and they're gone from the file")
+    expect(stats.updated == len(rows) and search(off, "garlic") == {1204}, f"bodies stay: {stats}")
+
+
 def test_incremental(env: Env) -> None:
     store, _ = env.store()
     cfg = mi.load_config(env.config(store, {PERSONAL: ["INBOX"]}))
@@ -533,6 +559,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         env = Env(Path(d))
         for test in (test_config_validation, test_scope, test_since, test_headers_bodies_and_search,
+                     test_attachments_setting,
                      test_incremental, test_reads_uncheckpointed_wal, test_missing_file_keeps_metadata,
                      test_unrecognised_layout, test_cli_prints_counts_only, test_deleted_text_is_gone,
                      test_resumes_after_interruption, test_ids_count_up, test_schema_1_rejected,

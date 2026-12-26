@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -247,6 +248,58 @@ with tempfile.TemporaryDirectory() as tmp:
           proc.returncode == 0 and "mail-index:" in proc.stderr and "synthetic" not in proc.stdout + proc.stderr
           and len(lines) == 2 and all(x.get("error") in ("4", "5") for x in lines),
           f"rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}")
+
+    # Removing an account takes its mail out of the index on the next pass, also
+    # when it was the last one. One left out for a bad setting keeps its rows.
+    index = root / "data" / "index" / "index.sqlite"
+
+    def add_row(name: str) -> None:
+        db = mi.open_index(index)
+        rowid = db.execute("INSERT INTO messages (source_id, account, mailbox, date_received, subject, flags,"
+                           " is_read, is_flagged) VALUES ('7.1', ?, 'INBOX', 1, 'zebra', 0, 0, 0)", (name,)).lastrowid
+        db.execute("INSERT INTO messages_fts (rowid, subject) VALUES (?, 'zebra')", (rowid,))
+        db.commit()
+        db.close()
+
+    def index_state() -> tuple:
+        db = sqlite3.connect(index)
+        try:
+            return ([r[0] for r in db.execute("SELECT account FROM messages")],
+                    db.execute("SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'zebra'").fetchone()[0],
+                    db.execute("SELECT value FROM meta WHERE key = 'failed_accounts'").fetchone())
+        finally:
+            db.close()
+
+    def index_pass() -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-I", "-B",
+                               str(ROOT / "compose" / "email-imap" / "lib" / "email_addon.py"), "index", "--passes", "1"],
+                              env=env, capture_output=True, text=True, timeout=60)
+
+    add_row("work")
+    add_row("gone")
+    instance_file = run / "instances" / "work.json"
+    good = instance_file.read_text()
+    instance_file.write_text(json.dumps({k: v for k, v in json.loads(good).items() if k != "mailboxes"}))
+    proc = index_pass()
+    check("with every account skipped, a removed account's rows go and the skipped one's stay",
+          proc.returncode == 0 and index_state()[:2] == (["work"], 1) and not proc.stdout.strip(),
+          f"rc={proc.returncode} {index_state()} out={proc.stdout!r} err={proc.stderr!r}")
+    instance_file.unlink()
+    proc = index_pass()
+    check("removing the last account empties the index, its search words and failed_accounts",
+          proc.returncode == 0 and index_state() == ([], 0, None) and not proc.stdout.strip(),
+          f"rc={proc.returncode} {index_state()} out={proc.stdout!r} err={proc.stderr!r}")
+    index.unlink()
+    proc = index_pass()
+    check("a pass with no accounts creates no index", proc.returncode == 0 and not index.exists(),
+          f"rc={proc.returncode} err={proc.stderr!r}")
+    index.write_bytes(b"not a database, longer than a header" * 40)
+    proc = index_pass()
+    check("an index that can't be opened doesn't end the loop", proc.returncode == 0
+          and "email-indexer: " in proc.stderr and "Traceback" not in proc.stderr and not proc.stdout.strip(),
+          f"rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}")
+    index.unlink()
+    instance_file.write_text(good)
 
     # outbox with nothing configured logs, sleeps and never fails.
     (run / "instances" / "work.json").unlink()

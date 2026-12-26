@@ -77,6 +77,12 @@ def _ids(value) -> list[str]:
     return re.findall(r"<[^<>\s]+>", str(value or ""))
 
 
+def _one_line(value) -> str:
+    """A header of the original on one line. Its sender chose it, and an encoded
+    word can hold any separator splitlines() knows, all of which EmailMessage refuses."""
+    return " ".join(str(value or "").splitlines())
+
+
 def build_draft(request: dict, sender: str, original: EmailMessage | None) -> EmailMessage:
     """The draft as RFC 5322. `request` is already validated (drafts.validate)."""
     msg = EmailMessage(policy=POLICY)
@@ -84,10 +90,10 @@ def build_draft(request: dict, sender: str, original: EmailMessage | None) -> Em
     to = list(request["to"])
     subject = request["subject"]
     if original is not None:
-        reply_to = getaddresses([str(original.get("Reply-To") or original.get("From") or "")])
+        reply_to = getaddresses([_one_line(original.get("Reply-To") or original.get("From"))])
         to = [addr for _, addr in reply_to if addr] + [a for a in to if a not in {x for _, x in reply_to}]
         if not subject:
-            subject = str(original.get("Subject") or "")
+            subject = _one_line(original.get("Subject"))
             if not re.match(r"(?i)re:", subject):
                 subject = f"Re: {subject}".strip()
         parent = _ids(original.get("Message-ID"))

@@ -35,6 +35,7 @@ if _LIB not in sys.path:  # python -I leaves the script's directory off the path
     sys.path.insert(0, _LIB)
 
 import mail_imap_conn  # noqa: E402
+import mail_index  # noqa: E402
 
 INSTANCE_KEYS = ("host", "port", "security", "user", "address", "addresses", "mailboxes", "drafts_mailbox")
 
@@ -271,6 +272,13 @@ def run_index(lay: dict, passes: int | None) -> int:
             return 2
         if not has_accounts:
             print("email-indexer: no accounts configured", file=sys.stderr, flush=True)
+            # No pass runs to remove a deleted account's mail, so do it here. An
+            # account left out for a bad setting is still configured, and stays.
+            keep = {p.stem for p in Path(lay["instances"]).glob("*.json")}
+            try:
+                mail_index.forget_accounts(Path(lay["index"]), keep)
+            except (OSError, ValueError, sqlite3.Error, mail_index.LayoutError) as exc:
+                print(f"email-indexer: can't remove deleted accounts' mail: {exc}", file=sys.stderr, flush=True)
         else:
             # One pass per call, so the config is rendered again before each.
             code = sup.finish(sup.start(_python(lay["scripts"] / "mail-index.py", "--config", str(lay["out"]),

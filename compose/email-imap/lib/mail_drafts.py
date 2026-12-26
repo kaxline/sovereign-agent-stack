@@ -17,6 +17,7 @@ the draft's text or recipients.
 
 from __future__ import annotations
 
+import imaplib
 import json
 import time
 from dataclasses import dataclass
@@ -112,10 +113,29 @@ class Helper:
             return str(exc)
         except Exception as exc:
             reason = IMAP_REASONS.get(mail_errors.failure_kind(exc) or "")
-            if reason is None:
-                raise
-            return reason
+            if reason:
+                return reason
+            if isinstance(exc, (imaplib.IMAP4.error, OSError)):
+                return "imap_unreachable"  # after login these arrive as they are, not as mail_imap_conn's errors
+            raise
         return None
+
+    def _save(self, outbox: tuple[str, str | None], request: dict) -> str | None:
+        """None when saved, else a short reason. Only AutomationDenied gets out:
+        any other error belongs to this request, and must not keep the ones
+        behind it from running. An error nobody planned for is named by its type
+        alone, since its text can quote the message."""
+        try:
+            if outbox[0] == "imap":
+                return self._save_imap(outbox[1], request)
+            reply = self.runner({"command": "draft", "request": for_mail_app(request), "open": self.open_windows})
+            return None if reply.get("ok") else str(reply.get("reason", "unknown"))
+        except jxa.AutomationDenied:
+            raise
+        except jxa.ScriptError as exc:
+            return str(exc)
+        except Exception as exc:
+            return type(exc).__name__
 
     def _created_since(self, since: float) -> int:
         _, status = drafts.dirs(self.root)
@@ -172,24 +192,13 @@ class Helper:
                 path.unlink(missing_ok=True)
                 stats.rejected += 1
                 continue
-            if outbox[0] == "imap":
-                reason = self._save_imap(outbox[1], clean)
-                reply = {"ok": True} if reason is None else {"ok": False, "reason": reason}
-            else:
-                try:
-                    reply = self.runner({"command": "draft", "request": for_mail_app(clean),
-                                         "open": self.open_windows})
-                except jxa.ScriptError as exc:
-                    drafts.write_status(self.root, request_id, "failed", str(exc), now=now)
-                    path.unlink(missing_ok=True)
-                    stats.failed += 1
-                    continue
-            if reply.get("ok"):
+            reason = self._save(outbox, clean)
+            if reason is None:
                 drafts.write_status(self.root, request_id, "created", now=now)
                 stats.created += 1
                 budget -= 1
             else:
-                drafts.write_status(self.root, request_id, "failed", str(reply.get("reason", "unknown")), now=now)
+                drafts.write_status(self.root, request_id, "failed", reason, now=now)
                 stats.failed += 1
             path.unlink(missing_ok=True)
         return stats

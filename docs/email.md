@@ -81,7 +81,7 @@ Settings go to `data/addons/email/config/settings.env`:
 |---|---|---|
 | `since` | none, required | Index mail received on or after this date (`YYYY-MM-DD`) |
 | `bodies` | `false` | Index message bodies |
-| `attachments` | `false` | Index attachment text |
+| `attachments` | `false` | Index attachment names, types and sizes, never contents |
 | `max_body_chars` | `100000` | Characters kept from each body |
 | `interval` | `900` | Seconds between index passes; at least 300 |
 | `drafts` | `false` | Turns on `EMAIL_DRAFTS_ENABLED`, which starts `email-drafts-mcp` and `email-outbox` |
@@ -160,7 +160,8 @@ The order Boundary uses, which you can follow by hand:
 To change `drafts` later, run `configure` and then `enable` again: a gate
 change takes effect at the next `enable`. `configure --instance <slug>
 --remove` deletes an account and its secrets; its messages leave the index
-on the next pass. On Linux, `HERMES_UID` and `HERMES_GID` in `.env` must equal
+on the next pass, also when it was the last account or every other account
+fails. On Linux, `HERMES_UID` and `HERMES_GID` in `.env` must equal
 the user running `addon.sh`, or `enable` stops with `bad_input`. The contract
 for these commands is in [Add-ons: scripts/addon.sh](extending.md#add-ons-scriptsaddonsh).
 
@@ -186,8 +187,9 @@ it creates an empty one to hold them.
 An account with no `mailboxes`, or with a setting the indexer would refuse
 (such as `security = "plain"` on another host), is left out of each index and
 outbox pass with one `email-indexer: <slug>: <reason>` or `email-outbox:
-<slug>: <reason>` line. The other accounts run. When every account is left
-out, the pass behaves as with no accounts.
+<slug>: <reason>` line. The other accounts run, and that pass removes the
+left-out account's messages. When every account is left out, no pass runs and
+their messages stay in the index.
 
 ### Status
 
@@ -880,7 +882,9 @@ With the **store source** (`source = "store"`):
    is missing or unreadable, the message is still indexed from the database.
 5. Updates the index incrementally. New messages are added. Messages that
    left scope or the store are removed. A flag change updates the row without
-   re-reading the file. Turning `bodies` on or off re-reads every file once.
+   re-reading the file. Turning `bodies` on or off, or `attachments` on,
+   re-reads every message once. Turning `attachments` off clears the stored
+   names without re-reading.
 
 `run` prints counts as JSON (`in_scope`, `added`, `updated`, `removed`,
 `missing_files`, `unreadable`, `accounts_missing`, `mailboxes_missing`,
@@ -1168,7 +1172,10 @@ and goes to its Reply-To or From address with `Re:` before the subject. The
 original isn't marked read or answered. The password comes from the
 Keychain as for the [IMAP source](#imap-source). IMAP failures are recorded
 as `failed` with `imap_login_refused`, `imap_password_missing`,
-`imap_unreachable`, `drafts_mailbox_not_found` or `reply_message_not_found`.
+`imap_unreachable` (also when the connection drops or the server refuses a
+command after login), `drafts_mailbox_not_found` or `reply_message_not_found`.
+A draft that fails for any other reason is recorded as `failed` with the
+error's type, such as `ValueError`, and the drafts behind it are still saved.
 
 **The host helper** (`scripts/mail-drafts.py`) has no access to the mail
 index, and `compose/email-imap/lib/mail_drafts.js` reads no message content. A test fails

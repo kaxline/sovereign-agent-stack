@@ -42,6 +42,17 @@ the stack under another app.
   "several workspaces" (`bad_input`).
 - `todo.sh open` stops when `VIKUNJA_LOCAL_ENABLED` is off, as `budget.sh open`
   does.
+- One email draft that hit an unexpected error stopped the outbox and blocked
+  every draft behind it. It is now recorded as `failed` with a short reason,
+  and the rest are saved. A reply to a message whose Subject decodes to more
+  than one line, which was one such error, is saved with the Subject on one
+  line.
+- Removing the last email account, or one account while every other account was
+  failing, left its messages in the index and in `email-mcp`'s answers. They
+  leave on the next pass.
+- Turning the email `attachments` setting on or off had no effect on messages
+  already indexed. The first pass after turning it on reads each of them once
+  more; turning it off clears the stored names.
 
 ## v0.3.25 — 2026-12-21
 

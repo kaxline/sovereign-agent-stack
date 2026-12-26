@@ -764,6 +764,36 @@ def _record_failures(db: sqlite3.Connection, failed: dict[str, int]) -> None:
         db.execute("DELETE FROM meta WHERE key = 'failed_accounts'")
 
 
+def _forget_accounts(db: sqlite3.Connection, keep: set[str]) -> int:
+    """Delete every row, and any recorded failure, of accounts not in keep
+    (upper case). Returns the number of messages removed; commits."""
+    gone = [a for (a,) in db.execute("SELECT DISTINCT account FROM messages") if a.upper() not in keep]
+    removed = 0
+    fts_secure = fts_secure_delete(db)
+    for account in gone:
+        db.execute("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE account = ?)", (account,))
+        removed += db.execute("DELETE FROM messages WHERE account = ?", (account,)).rowcount
+    recorded = db.execute("SELECT value FROM meta WHERE key = 'failed_accounts'").fetchone()
+    if recorded:
+        _record_failures(db, {k: v for k, v in json.loads(recorded[0]).items() if k.upper() in keep})
+    db.commit()
+    if removed and not fts_secure:
+        compact(db, fts_secure=False)
+    return removed
+
+
+def forget_accounts(index: Path, keep: set[str]) -> int:
+    """Remove accounts that are no longer configured when there's no account
+    left to run a pass for. Never creates an index."""
+    if not index.is_file():
+        return 0
+    db = open_index(index)
+    try:
+        return _forget_accounts(db, {name.upper() for name in keep})
+    finally:
+        db.close()
+
+
 def run(config: Config, *, now: float | None = None, source=None, sources: list | None = None) -> RunStats:
     """Bring the index up to date with every configured account.
 
@@ -792,9 +822,11 @@ def run(config: Config, *, now: float | None = None, source=None, sources: list 
         # Nothing was read: don't move last_run, which would read as "indexed
         # just now, no new mail". Only the failures are recorded, in a new empty
         # index when there's none yet, so a first pass with a refused password
-        # still shows up in mail_status and `email_addon.py status`.
+        # still shows up in mail_status and `email_addon.py status`. Accounts
+        # that left the config still go; the failed ones keep their rows.
         db = open_index(config.index)
         try:
+            stats.removed = _forget_accounts(db, {a.id.upper() for a in config.accounts})
             _record_failures(db, stats.failed)
             db.commit()
         finally:
@@ -830,8 +862,9 @@ def run(config: Config, *, now: float | None = None, source=None, sources: list 
         # of wiping its own progress next time.
         db.execute("INSERT OR REPLACE INTO meta VALUES ('sources', ?)", (json.dumps(now_from, sort_keys=True),))
 
-        existing = {(r[1], r[2], r[3]): (r[0], r[4], r[5]) for r in
-                    db.execute("SELECT rowid, account, mailbox, source_id, flags, body_indexed FROM messages")}
+        existing = {(r[1], r[2], r[3]): (r[0], r[4], r[5], r[6]) for r in
+                    db.execute("SELECT rowid, account, mailbox, source_id, flags, body_indexed,"
+                               " attachments IS NOT NULL FROM messages")}
         keep = {(r.account, r.mailbox, r.source_id) for r in rows}
         for key in set(existing) - keep:
             if key[0].upper() in failed:
@@ -845,13 +878,20 @@ def run(config: Config, *, now: float | None = None, source=None, sources: list 
         to_fetch = []
         for row in rows:
             prior = existing.get((row.account, row.mailbox, row.source_id))
-            needs_file = prior is None or (config.bodies and not prior[2]) or (not config.bodies and prior[2])
+            # attachments is NULL when names weren't collected and "[]" when there were none.
+            needs_file = (prior is None or bool(config.bodies) != bool(prior[2])
+                          or (config.attachments and not prior[3]))
             if prior is not None and prior[2] and not config.bodies:
                 erased = True  # this message's body is about to be blanked
             if prior is not None and not needs_file:
+                drop_names = prior[3] and not config.attachments
+                if drop_names:
+                    db.execute("UPDATE messages SET attachments=NULL WHERE rowid=?", (prior[0],))
+                    erased = True
                 if prior[1] != row.flags:
                     db.execute("UPDATE messages SET flags=?, is_read=?, is_flagged=? WHERE rowid=?",
                                (row.flags, int(row.read), int(row.flagged), prior[0]))
+                if drop_names or prior[1] != row.flags:
                     stats.updated += 1
                 continue
             to_fetch.append(row)
@@ -886,7 +926,7 @@ def run(config: Config, *, now: float | None = None, source=None, sources: list 
                       json.dumps(parsed.attachments) if parsed and config.attachments else None)
             marks = ",".join("?" * (len(values) + 1))
             if prior is not None:
-                # Same id as before: a re-read (bodies turned on or off) isn't new mail.
+                # Same id as before: a re-read (bodies or attachments turned on, bodies turned off) isn't new mail.
                 rowid = prior[0]
                 db.execute(f"REPLACE INTO messages (rowid, source_id, {MESSAGE_COLUMNS}) VALUES (?,{marks})",
                            (rowid, row.source_id, *values))

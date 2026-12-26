@@ -252,6 +252,23 @@ def test_errors(env: Env) -> None:
         fail("a refused Automation permission should raise AutomationDenied")
     expect(status(root, request_id)["state"] == "queued", "the request waits for the permission")
 
+    # Any other failure belongs to its request: the drafts behind it still run.
+    root, out, runner = env.setup()
+    first, second = drafts.enqueue(root, GOOD | {"subject": "First"}), drafts.enqueue(root, GOOD)
+    for i, request_id in enumerate((first, second)):
+        os.utime(root / "queue" / f"{request_id}.json", (1000 + i, 1000 + i))
+
+    def breaks_on_first(command: dict) -> dict:
+        if command["request"]["subject"] == "First":
+            raise ValueError("alex.chen@example.com")
+        return runner(command)
+
+    stats = md.Helper(root, runner=breaks_on_first).process()
+    expect(stats.failed == 1 and stats.created == 1 and status(root, second)["state"] == "created",
+           f"an unexpected error fails one draft: {stats}")
+    expect(status(root, first)["state"] == "failed" and status(root, first)["reason"] == "ValueError",
+           f"the reason is the error's type only: {status(root, first)}")
+
     root, out, runner = env.setup(fail_save=True)
     request_id = drafts.enqueue(root, GOOD)
     stats = md.Helper(root, runner=runner).process()
