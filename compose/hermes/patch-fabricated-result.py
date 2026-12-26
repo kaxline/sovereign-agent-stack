@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject stop turns that claim a tool result without calling a tool, or
+"""Reject stop turns that claim a tool result no tool produced this turn, or
 that ask the user for a password in chat.
 
 Compatibility overlay (not for Hermes upstream). Copies fabricated_result.py
@@ -46,20 +46,21 @@ OLD_GENUINE = """    # Genuine turn end (no dropped-tool-call mismatch): clear s
 """
 
 NEW_GENUINE = """    # assistant-stack: fabricated result without a tool call
-    # A stop turn that claims a write (or any <result>) with zero tool_calls,
-    # or asks the user for a password in chat, must not become the durable
-    # answer. Keep a placeholder plus a nudge in memory only, then continue.
+    # A stop turn that claims a write (or any <result>) when no tool did work
+    # since the user's message, or asks the user for a password in chat, must
+    # not become the durable answer. Keep a placeholder plus a nudge in memory
+    # only, then continue.
     # Cap at 2 so a model that keeps doing it can still end the turn.
     if (
         not getattr(assistant_message, "tool_calls", None)
         and getattr(agent, "_fabricated_result_nudges", 0) < 2
     ):
         try:
-            from agent.fabricated_result import turn_end_nudge
+            from agent.fabricated_result import did_work_this_turn, turn_end_nudge
 
             _turn_end_nudge = turn_end_nudge(
                 final_response or "",
-                has_tool_calls=False,
+                has_tool_calls=did_work_this_turn(agent, messages),
             )
         except Exception:
             logger.debug("fabricated-result check failed", exc_info=True)

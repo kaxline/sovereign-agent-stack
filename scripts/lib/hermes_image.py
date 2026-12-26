@@ -146,14 +146,14 @@ _DRIVE_EXTRA_KWARGS = {}
 if "effective_task_id" in _inspect.signature(finish_text_response).parameters:
     _DRIVE_EXTRA_KWARGS["effective_task_id"] = "turn-driver"
 
-def drive(holds, reasoning, content=""):
+def drive(holds, reasoning, content="", messages=None):
     agent = make_agent(holds)
     msg = SimpleNamespace(
         content=content, tool_calls=None, reasoning=reasoning, reasoning_content=reasoning,
         reasoning_details=None, codex_reasoning_items=None, codex_message_items=None,
         finish_reason="stop",
     )
-    messages = [
+    messages = messages or [
         {"role": "user", "content": "Can you log in to example.com for me and read the dashboard?"},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
             "function": {"name": "browser_exec", "arguments": "{}"}}]},

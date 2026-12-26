@@ -5,13 +5,15 @@ Compatibility overlay for this stack. Some models close the loop in prose
 give up on a login and ask the user for their password in chat. The
 conversation loop uses this to re-prompt instead of persisting the reply.
 
-This module is stdlib-only so host tests can import it without Hermes.
+This module imports only the stdlib at the top, so host tests can import it
+without Hermes; did_work_this_turn imports Hermes when it runs.
 """
 
 from __future__ import annotations
 
+import json
 import re
-from typing import Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 PLACEHOLDER_CONTENT = "No tool was called."
 
@@ -96,8 +98,87 @@ _PAST_MUTATION_RE = re.compile(
 )
 
 
+# Tools Hermes counts as able to change something (its own list names only core
+# readers) that can't have done what a reply claims to have written.
+_NO_WORK_TOOLS = frozenset({
+    "tool_search", "tool_describe", "todo", "todo_list", "clarify", "browser_navigate",
+})
+_NO_WORK_SUFFIXES = ("__web_url_read", "__searxng_web_search")
+
+
+def _called_tools(call: Any) -> List[str]:
+    """The tool a call names, or the ones inside Hermes's tool_call wrapper."""
+    fn = (call.get("function") if isinstance(call, dict) else None) or {}
+    name = str(fn.get("name") or "")
+    if name != "tool_call":
+        return [name]
+    try:
+        args = json.loads(fn.get("arguments") or "{}")
+        entries = args.get("calls") or [args]
+        return [str(e["name"]) for e in entries] or [name]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return [name]
+
+
+def work_tool_returned(
+    messages: List[Any],
+    *,
+    is_user: Callable[[dict], bool],
+    may_do_work: Callable[[str], bool],
+    failed: Callable[[str, str], bool],
+) -> bool:
+    """True when a tool that can change something returned without failing since
+    the last row is_user accepts. Unknown tools count: re-prompting a true claim
+    makes the model repeat the action, which is worse than missing a false one."""
+    names: dict = {}
+    results: List[dict] = []
+    for row in reversed(messages):
+        if not isinstance(row, dict):
+            continue
+        if row.get("role") == "tool":
+            results.append(row)
+        for call in row.get("tool_calls") or []:
+            if isinstance(call, dict):
+                names[call.get("id")] = _called_tools(call)
+        if is_user(row):
+            break
+    for row in results:
+        content = row.get("content")
+        for name in names.get(row.get("tool_call_id")) or [str(row.get("name") or "")]:
+            if name in _NO_WORK_TOOLS or name.endswith(_NO_WORK_SUFFIXES) or not may_do_work(name):
+                continue
+            if not (isinstance(content, str) and failed(name, content)):
+                return True
+    return False
+
+
+def did_work_this_turn(agent: Any, messages: List[Any]) -> bool:
+    """work_tool_returned with Hermes's own rules for what a tool can do, what a
+    failed result is and which user rows a person wrote."""
+    # Hermes's record of files write_file and patch changed; survives compaction.
+    if getattr(agent, "_turn_file_mutation_paths", None):
+        return True
+    from agent.conversation_compression import _is_real_user_message
+    from agent.tool_guardrails import classify_tool_failure
+    from tools.results import tool_may_have_side_effect
+
+    def is_user(row: dict) -> bool:
+        # Hermes flags every row it adds itself, though not all are in the list
+        # _is_real_user_message reads (_kanban_stop_synthetic).
+        flagged = any(k.startswith("_") and k.endswith(("_synthetic", "_nudge")) and v for k, v in row.items())
+        return not flagged and _is_real_user_message(row)
+
+    return work_tool_returned(
+        messages,
+        is_user=is_user,
+        may_do_work=tool_may_have_side_effect,
+        failed=lambda name, result: classify_tool_failure(name, result)[0],
+    )
+
+
 def claims_unexecuted_result(text: str, *, has_tool_calls: bool) -> bool:
-    """True when ``text`` asserts a completed mutation and no tool ran."""
+    """True when ``text`` asserts a completed mutation and no tool did it.
+    ``has_tool_calls`` is did_work_this_turn's answer."""
     if has_tool_calls:
         return False
     if not isinstance(text, str) or not text.strip():
@@ -133,10 +214,10 @@ def asks_for_secret(text: str) -> bool:
 
 
 def turn_end_nudge(text: str, *, has_tool_calls: bool) -> Optional[Tuple[str, str]]:
-    """``(placeholder, nudge)`` when a stop turn must be re-prompted, else None."""
-    if has_tool_calls:
-        return None
-    if claims_unexecuted_result(text, has_tool_calls=False):
+    """``(placeholder, nudge)`` when a stop turn must be re-prompted, else None.
+    ``has_tool_calls`` (did_work_this_turn) excuses a claimed result, never a
+    password request."""
+    if claims_unexecuted_result(text, has_tool_calls=has_tool_calls):
         return PLACEHOLDER_CONTENT, FABRICATED_RESULT_NUDGE
     if asks_for_secret(text):
         return SECRET_PLACEHOLDER, SECRET_REQUEST_NUDGE

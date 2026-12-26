@@ -66,6 +66,12 @@ the stack under another app.
 - `make agent-create` run again for an existing agent, as when adding
   `WITH=buzz`, replaced an edited `SOUL.md` that mentions "Hermes Agent" with
   the template. It now replaces only a missing file or the default Hermes seeds.
+- Hermes no longer discards a truthful "I've created <file>" reply. The guard
+  against made-up results didn't look at the tools that ran earlier in the
+  turn, so it told the model no tool was called and to call it again. It now
+  accepts the claim when a tool that can change something returned without
+  failing since the user's message. A request for a password is still
+  re-prompted either way.
 - `scripts/tool-eval.sh run all` stopped after the first case that ran and
   still reported a finished run.
 

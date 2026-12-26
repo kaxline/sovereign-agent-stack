@@ -109,7 +109,11 @@ def test_session_password_request() -> None:
         == (fr.SECRET_PLACEHOLDER, fr.SECRET_REQUEST_NUDGE),
         "password request gets the vault nudge",
     )
-    expect(fr.turn_end_nudge(text, has_tool_calls=True) is None, "tool calls suppress")
+    expect(
+        fr.turn_end_nudge(text, has_tool_calls=True)
+        == (fr.SECRET_PLACEHOLDER, fr.SECRET_REQUEST_NUDGE),
+        "a password request is re-prompted whatever ran before it",
+    )
 
 
 def test_password_requests() -> None:
@@ -145,6 +149,45 @@ def test_fabricated_claim_takes_precedence() -> None:
     expect(set(fr.NUDGES) == {fr.FABRICATED_RESULT_NUDGE, fr.SECRET_REQUEST_NUDGE}, "NUDGES")
 
 
+def call(name: str, result: object, arguments: str = "{}", cid: str = "c1") -> list[dict]:
+    return [
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": cid, "type": "function", "function": {"name": name, "arguments": arguments}}]},
+        {"role": "tool", "tool_call_id": cid, "content": result},
+    ]
+
+
+def did_work(messages: list[dict]) -> bool:
+    return fr.work_tool_returned(
+        messages,
+        is_user=lambda m: m.get("role") == "user" and not m.get("_nudge"),
+        may_do_work=lambda name: name != "read_file",
+        failed=lambda name, result: "error" in result,
+    )
+
+
+ASK = {"role": "user", "content": "Write a file for me."}
+NUDGE = {"role": "user", "content": "nudge", "_nudge": True}
+
+
+def test_work_tool_returned() -> None:
+    expect(did_work([ASK, *call("write_file", "ok")]), "a write this turn counts")
+    expect(did_work([ASK, *call("write_file", "ok"), {"role": "assistant", "content": "x"}, NUDGE]),
+           "a synthetic row doesn't end the turn")
+    expect(did_work([ASK, *call("vision", [{"type": "text", "text": "ok"}])]), "a multimodal result counts")
+    expect(not did_work([ASK]), "no tool ran")
+    expect(not did_work([ASK, *call("read_file", "ok")]), "a read doesn't back a claimed write")
+    expect(not did_work([ASK, *call("write_file", '{"error": "denied"}')]), "a failed write doesn't count")
+    expect(not did_work([ASK, *call("write_file", "ok"), ASK]), "a write in an earlier turn doesn't count")
+    expect(did_work([ASK, *call("write_file", "ok"), *call("read_file", "ok", cid="c2")]), "write, then read")
+    # Tools behind Hermes's tool_search are called through a wrapper.
+    expect(did_work([ASK, *call("tool_call", "ok", '{"name": "mcp__x__save"}')]), "a wrapped tool counts")
+    expect(not did_work([ASK, *call("tool_call", "ok", '{"calls": [{"name": "read_file"}]}')]), "a wrapped read")
+    expect(did_work([ASK, *call("tool_call", "ok", "not json")]), "an unreadable wrapper counts as work")
+    for name in ("tool_search", "todo", "browser_navigate", "mcp__searxng__web_url_read"):
+        expect(not did_work([ASK, *call(name, "ok")]), f"{name} does no work a reply could claim")
+
+
 IMAGE_PATCHES = hermes_image.PATCH_PRELUDE + r'''
 run_patch("patch-fabricated-result.py")
 '''
@@ -168,6 +211,39 @@ assert any("Asked for a password in chat" in r for r in records), records
 agent, msg, messages, verdict, err = drive(0, "", content="Signed in. Your feed has three new posts.")
 assert not any(m.get("_fabricated_result_nudge") for m in messages), messages[-2:]
 
+# A claimed write: true after a write that landed, so it is kept. Re-prompted
+# after a read, a failed write or a write in an earlier turn.
+import json
+def turn(*calls):
+    rows = [{"role": "user", "content": "Write /tmp/x.txt, please."}]
+    for i, (name, args, result) in enumerate(calls):
+        rows += [{"role": "assistant", "content": "", "tool_calls": [{"id": str(i), "type": "function",
+                  "function": {"name": name, "arguments": json.dumps(args)}}]},
+                 {"role": "tool", "tool_call_id": str(i), "content": json.dumps(result)}]
+    return rows
+claim = "I've created /tmp/x.txt with the text you gave me."
+write = ("write_file", {"path": "/tmp/x.txt", "content": "x"}, {"bytes_written": 1})
+def nudged(rows, content=claim):
+    agent, msg, messages, verdict, err = drive(0, "", content=content, messages=rows)
+    return any(m.get("_fabricated_result_nudge") for m in messages)
+assert not nudged(turn(write)), "a truthful claim was re-prompted"
+assert not nudged(turn(("terminal", {"command": "touch /tmp/x.txt"}, {"output": "", "exit_code": 0})))
+assert not nudged(turn(("mcp__opencode__coding_start_task", {}, {"ok": True})))
+assert nudged(turn()), "no tool ran"
+assert nudged(turn(("read_file", {"path": "/tmp/x.txt"}, {"content": "x"}))), "a read is not a write"
+assert nudged(turn(("write_file", {"path": "/tmp/x.txt"}, {"error": "denied"}))), "a failed write"
+assert nudged(turn(("terminal", {"command": "false"}, {"output": "", "exit_code": 1}))), "a failed command"
+assert nudged(turn(write) + [{"role": "assistant", "content": "Done."}, {"role": "user", "content": "Again."}])
+# Rows Hermes or this guard adds in the user role don't start a new turn.
+for flag in ("_fabricated_result_nudge", "_kanban_stop_synthetic", "_dropped_toolcall_nudge"):
+    rows = turn(write) + [{"role": "user", "content": "[System: go on]", flag: True},
+                          {"role": "assistant", "content": "", "tool_calls": [{"id": "9", "type": "function",
+                           "function": {"name": "read_file", "arguments": "{}"}}]},
+                          {"role": "tool", "tool_call_id": "9", "content": "{}"}]
+    agent, msg, messages, verdict, err = drive(0, "", content=claim, messages=rows)
+    assert not any(m.get("content") == FABRICATED_RESULT_NUDGE for m in messages), flag
+assert nudged(turn(write), content=ask), "a password request is re-prompted after a write too"
+
 # The compressor treats the nudge as synthetic.
 for nudge in (FABRICATED_RESULT_NUDGE, SECRET_REQUEST_NUDGE):
     assert ContextCompressor._is_synthetic_compression_user_turn({"role": "user", "content": nudge})
@@ -188,6 +264,7 @@ def main() -> None:
     test_password_requests()
     test_password_mentions()
     test_fabricated_claim_takes_precedence()
+    test_work_tool_returned()
     print("ok")
     hermes_image.maybe_run(IMAGE_PATCHES + hermes_image.TURN_DRIVER_PRELUDE + IMAGE_CHECKS)
 
