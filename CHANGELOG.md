@@ -86,6 +86,10 @@ the stack under another app.
   re-prompted either way.
 - `scripts/tool-eval.sh run all` stopped after the first case that ran and
   still reported a finished run.
+- A new `hermes` container re-owned every file under `data/hermes/profiles/`
+  twice, since v0.3.24: `007-profile-ownership` compared owners with the
+  image's own user before Hermes switched it to `HERMES_UID` and `HERMES_GID`.
+  It now compares with those ids, or `PUID` and `PGID`. (#76)
 
 ## v0.3.25 — 2026-12-21
 

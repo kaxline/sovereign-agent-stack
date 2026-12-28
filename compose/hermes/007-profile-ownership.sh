@@ -21,8 +21,25 @@ set -u
 
 TAG="[007-profile-ownership]"
 HOME_DIR="${HERMES_HOME:-/opt/data}"
-OWNER_UID="${PROFILE_OWNER_UID:-$(id -u hermes 2>/dev/null)}"
-OWNER_GID="${PROFILE_OWNER_GID:-$(id -g hermes 2>/dev/null)}"
+
+# valid_id VALUE: stage2-hook.sh's validate_uid_gid.
+valid_id() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+    *) [ "$1" -ge 1 ] && [ "$1" -le 65534 ] ;;
+  esac
+}
+
+# In a new container hermes still has the image's ids here; stage2-hook.sh
+# moves it to HERMES_UID and HERMES_GID (or PUID and PGID) right after this
+# script. Compare with the ids it is about to get, by its rules, or every file
+# is chowned here and chowned back there.
+want_uid="${HERMES_UID:-${PUID:-}}"
+want_gid="${HERMES_GID:-${PGID:-}}"
+valid_id "$want_uid" || want_uid="$(id -u hermes 2>/dev/null)"
+valid_id "$want_gid" || want_gid="$(id -g hermes 2>/dev/null)"
+OWNER_UID="${PROFILE_OWNER_UID:-$want_uid}"
+OWNER_GID="${PROFILE_OWNER_GID:-$want_gid}"
 
 # Every folder under profiles/, profile or not (hermes_each_profile_dir): this
 # runs before any profile exists on a fresh install, and a bind-mount target

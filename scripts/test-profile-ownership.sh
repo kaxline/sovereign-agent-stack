@@ -84,4 +84,37 @@ out="$(run PROFILE_OWNER_UID="${owner% *}" PROFILE_OWNER_GID="${owner#* }")"
 [ ! -s "${tmp}/chowned" ] || fail "chowned files that were already owned: $(tr '\n' ' ' < "${tmp}/chowned")"
 [ -z "$out" ] || fail "unexpected log with nothing to do: $out"
 
+# Without PROFILE_OWNER_*, the owner is the one stage2 is about to give hermes:
+# HERMES_UID, else PUID, and HERMES_GID, else PGID. A stub id answers for the
+# image's hermes, which still has its build ids when this step runs.
+# shellcheck disable=SC2016 # the stub expands $1, not this script
+printf '#!/bin/sh\ncase "$1" in -u) echo 10000 ;; -g) echo 10001 ;; esac\n' > "${tmp}/bin/id"
+chmod +x "${tmp}/bin/id"
+# expect_owner UID:GID [VAR=value...]
+expect_owner() {
+  _want="$1"
+  shift
+  run "$@" > /dev/null
+  grep -qx "$_want" "${tmp}/chowned" || fail "expected owner ${_want} with '$*', got: $(head -1 "${tmp}/chowned")"
+}
+expect_owner 99998:99997 PROFILE_OWNER_UID=99998 PROFILE_OWNER_GID=99997 HERMES_UID=4001 HERMES_GID=4002
+expect_owner 4001:4002 HERMES_UID=4001 HERMES_GID=4002
+expect_owner 4001:4002 HERMES_UID=4001 HERMES_GID=4002 PUID=4003 PGID=4004
+expect_owner 4003:4004 PUID=4003 PGID=4004
+expect_owner 4003:4004 HERMES_UID= HERMES_GID= PUID=4003 PGID=4004
+expect_owner 4001:10001 HERMES_UID=4001
+expect_owner 10000:10001
+for bad in 0 65535 -1 501x 'a b'; do
+  expect_owner 10000:10001 HERMES_UID="$bad" HERMES_GID="$bad"
+done
+# As stage2 does: an invalid HERMES_UID is not replaced by PUID.
+expect_owner 10000:10001 HERMES_UID=0 HERMES_GID=0 PUID=4003 PGID=4004
+
+# A new container on a folder that already has the right owner changes nothing.
+out="$(run HERMES_UID="${owner% *}" HERMES_GID="${owner#* }")"
+if [ "${owner% *}" -ge 1 ] && [ "${owner#* }" -ge 1 ]; then
+  [ ! -s "${tmp}/chowned" ] || fail "a new container re-owned files HERMES_UID already owns"
+  [ -z "$out" ] || fail "unexpected log for an unchanged folder: $out"
+fi
+
 printf 'OK profile ownership\n'
