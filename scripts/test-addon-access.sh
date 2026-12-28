@@ -272,6 +272,38 @@ is "an unknown slug is not_found" 2 'last["error"] == "not_found"'
 access nothing main write --json
 is "an unknown add-on is bad_input" 2 'last["error"] == "bad_input"'
 
+# --- an access setting and a stored bind --------------------------------------
+# level PROFILE: "on:<the key the bootstrap's plan gives PROFILE>:<write tool>", or off.
+level() {
+  KEYED_ADDON_ENABLED=1 python3 "${REPO}/scripts/lib/addon_manifest.py" instances-plan "$addons" "$store" "$1" \
+    | awk -F'|' '$1 == "keyed-main" { if ($3 != 1) { print "off"; next }
+        n = split($6, part, "."); print "on:" part[n] ":" (index(" " $13 " ", " add_thing ") ? "add" : "noadd") }'
+}
+keyed '{"url":"http://192.0.2.10:8080","bind":{"default":"ro","api-server":"ro"}}'
+want "a ro bind starts at the read-only key" [ "$(level default)" = "on:key_ro:noadd" ]
+access keyed main write --json
+is "access setting and a ro bind: write" 0 "steps == $CHECK_STEPS + $STORE_STEPS"
+want "ro bind: the plan gives default write access" [ "$(level default)" = "on:key_rw:add" ]
+want "ro bind: api-server stays read-only" [ "$(level api-server)" = "on:key_ro:noadd" ]
+access keyed main read --json
+want "read lowers it" [ "$(level default)" = "on:key_ro:noadd" ]
+want "read leaves the bind" stored keyed main "v['bind'] == {'default': 'rw', 'api-server': 'ro'} and v['access'] == 'read'"
+
+keyed '{"url":"http://192.0.2.10:8080","bind":{"default":"ro"}}'
+access keyed main write --json
+want "a narrower bind: no profile is added" stored keyed main "v['bind'] == {'default': 'rw'}"
+want "a narrower bind: api-server gets nothing" [ "$(level api-server)" = "off" ]
+
+# --- xtrace ----------------------------------------------------------------------
+keyed "$URL"
+: > "$STUB_LOG"
+: > "$LOCK_SEEN"
+rc=0
+out="${tmp}/out/xtrace"
+err="${tmp}/out/xtrace.err"
+"$BASH_UNDER_TEST" -x "${root}/scripts/addon.sh" access keyed --instance main write --json > "$out" 2> "$err" < /dev/null || rc=$?
+is "access under bash -x traces no key" 0 'last["action"] == "access"'
+
 # --- an endpoint instance: no check, the level in bind -------------------------
 instance keyed main '{"endpoint":"http://192.0.2.5:8080","access":"write","bind":{"default":"ro"}}' \
   "key_ro=${KEY_RO}" "key_rw=${KEY_RW}"

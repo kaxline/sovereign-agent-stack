@@ -49,9 +49,11 @@ the stack under another app.
 
 ### Changed
 
-- While the add-on is on, `addon.sh connect caldav` now fails with
-  `login_refused` when the calendar server refuses the URL, username or
-  password, instead of storing the account.
+- While the add-on is on, `addon.sh connect caldav` now stores nothing and
+  fails when the calendar server refuses the URL, username or password
+  (`login_refused`), can't be reached (`server_unreachable`), times out
+  (`timeout`) or has an untrusted certificate (`certificate_untrusted`),
+  instead of storing the account.
 - `addon.sh connect caldav` in a terminal gives read access unless you answer
   `y`. JSON on stdin still gives the `default` and `browser` profiles all the
   tools unless it holds a `bind`.

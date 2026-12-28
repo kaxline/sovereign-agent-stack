@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import addon_manifest as am  # noqa: E402
 import addon_store as st  # noqa: E402
+from addonspec.instances import resolve_instance  # noqa: E402
 
 failures = 0
 
@@ -831,6 +832,36 @@ access_is("shared with no bind: api-server is not added", ACTUAL, {**SHARED, "ac
           "write", {"bind": {"default": "rw", "browser": "rw"}})
 access_is("shared with api-server bound keeps it at ro", ACTUAL, {**SHARED, "bind": READ3}, ENDPOINT_KEYS,
           "read", {"bind": READ3})
+access_is("an endpoint instance without its read/write key says so", ACTUAL, {**SHARED, "access": "write"},
+          ENDPOINT_KEYS[:1], "write", "write access needs the read/write key")
+access_is("an endpoint instance without its read-only key says so", ACTUAL, SHARED, (), "read",
+          "read access needs the read-only key")
+# With an access setting and a stored bind, `write` raises the bind too: the
+# setting can only lower what the bind gives.
+access_is("access setting, a stored bind: write raises it, api-server stays ro", TWENTY,
+          {"access": "read", "bind": READ3}, KEYS, "write", {"access": "write", "bind": WRITE3})
+access_is("access setting, a narrower bind: no profile is added", TWENTY, {"bind": {"default": "ro"}}, KEYS, "write",
+          {"access": "write", "bind": {"default": "rw"}})
+access_is("access setting, a stored bind: read leaves it", TWENTY, {"bind": WRITE3}, KEYS, "read", {"access": "read"})
+
+
+def resolved(profile: str, bind: dict, level: str) -> tuple:
+    """What the bootstrap's plan gives PROFILE after `access LEVEL` on a Twenty
+    instance that stores BIND: (on, the key file's secret name)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        stored_instance(root, TWENTY, {"url": "https://crm.example.com", "bind": bind}, *KEYS)
+        st.apply_instance(TWENTY, root, "main", st.access_values(TWENTY, root, "main", level))
+        row = resolve_instance(TWENTY, am.mcp_entries(TWENTY)[0], st.addon_dir(root, TWENTY), "main", profile,
+                                  {"TWENTY_MCP_ENABLED": "1"})
+        return row.on, row.keyfile.rsplit(".", 1)[-1]
+
+
+check("plan: write gives a ro bind's profile the read/write key", resolved("default", READ3, "write") == (True, "key_rw"),
+      str(resolved("default", READ3, "write")))
+check("plan: api-server keeps the read-only key", resolved("api-server", READ3, "write") == (True, "key_ro"))
+check("plan: read lowers a rw bind", resolved("default", WRITE3, "read") == (True, "key_ro"))
+check("plan: a profile the bind leaves out stays off", resolved("browser", {"default": "ro"}, "write")[0] is False)
 access_is("an add-on with one level is refused", ONE_LEVEL, {}, (), "read", "one access level")
 access_is("a level other than read or write is refused", CALDAV, {}, (), "admin", "read or write")
 check("has an access choice", [st.has_access_choice(m) for m in (TWENTY, ACTUAL, CALDAV, ALIAS_M, ONE_LEVEL)]

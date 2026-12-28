@@ -107,7 +107,8 @@
 # access changes what the agent may do with a stored instance: the instance's
 # access setting when mcp.instances.access names one, else its `bind` (each
 # profile of the stored bind, or of mcp.profiles, at ro or rw; api-server never
-# rw, and never added to an endpoint instance). An unknown slug is not_found
+# rw, and never added to an endpoint instance). With an access setting, write
+# also raises the profiles of a stored bind to rw, api-server staying ro. An unknown slug is not_found
 # (exit 2). An add-on with one access level, a missing key and `write` on an
 # instance shared with this stack read-only are bad_input, before anything is
 # contacted. write runs the connection check on the stored instance (none for
@@ -1204,10 +1205,11 @@ cmd_connect() {
   shift
   instance_args connect "$@"
   slug="$INSTANCE_SLUG"
+  # For the rest of the run: a trace would print the answers, or the check's
+  # request with its keys.
+  set +x
   if [[ -t 0 && "$EV_JSON" != 1 && "$INSTANCE_ENDPOINT_SET" != 1 ]]; then
     prompted=1
-    # For the rest of the run: a trace would print the answers.
-    set +x
     connect_prompt "$sid" "$slug"
   fi
   addon_lock
@@ -1262,6 +1264,8 @@ cmd_check() {
   shift
   instance_args check "$@"
   slug="$INSTANCE_SLUG"
+  # The check's request holds the keys: a trace would print them.
+  set +x
   mkdir -p "${DATA_ROOT}/addons"
   # A terminal has no values to wait for.
   if [[ -t 0 ]]; then

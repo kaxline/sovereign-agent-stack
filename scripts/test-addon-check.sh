@@ -352,6 +352,24 @@ is "a connect hook replaces the check" 0 'last["action"] == "connect" and "check
 want "a connect hook runs no probe" not probed
 want "a connect hook's instance is stored" stored hooked work
 
+# `bash -x` on a piped connect or a check must not trace the keys; `is` looks
+# for the password in stderr.
+traced() {
+  BASH_UNDER_TEST_WAS="$BASH_UNDER_TEST"
+  printf '#!/bin/sh\nexec %s -x "$@"\n' "$BASH_UNDER_TEST" > "${tmp}/bashx"
+  chmod +x "${tmp}/bashx"
+  BASH_UNDER_TEST="${tmp}/bashx"
+  addon "$@"
+  BASH_UNDER_TEST="$BASH_UNDER_TEST_WAS"
+}
+export PROBE_LINE="$DONE_LINE"
+traced "$REMOTE" connect remote --instance traced --json
+is "connect under bash -x traces no key" 0 "$STEPS"
+traced "$REMOTE" check remote --instance draft --json
+is "check under bash -x traces no key" 0 'last["action"] == "check"'
+traced "" check remote --instance traced --json
+is "check of a stored instance under bash -x traces no key" 0 'last["action"] == "check"'
+
 # --- check ---------------------------------------------------------------------
 export PROBE_LINE='{"phase":"done","result":{"version":"1.2.3"},"writeIncludes":[{"key":"locks","label":"locks","count":2}]}'
 addon "$REMOTE" check remote --instance draft --json

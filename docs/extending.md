@@ -1381,6 +1381,12 @@ stored `bind`, or of `mcp.profiles` when there is none, at `ro` for `read` and
 only when its `bind` already names it. An endpoint instance always uses `bind`,
 because its `access` setting records what the share allows.
 
+A stored `bind` sets each profile's level, and the access setting can only
+lower it. So `write` on an instance with an access setting and a stored `bind`
+also raises each profile in the `bind` to `rw`, with `api-server` at `ro`.
+`read` changes the setting alone and leaves the `bind`. No profile is added to
+the `bind`.
+
 These are refused with `bad_input` before the server is contacted: an add-on
 with one access level (no access setting, no `writeTools` and no `{access}` in
 its URL), `write` without the read/write key, `read` without the read-only key,

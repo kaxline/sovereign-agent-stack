@@ -596,8 +596,10 @@ def access_change(manifest: dict, values: dict, level: str, have: set[str]) -> d
     write): {<access setting>: level} when the entry names one, else
     {"bind": ...} with each profile of the stored bind, or of mcp.profiles when
     there is none, at rw or ro. api-server is always ro, and an endpoint
-    instance gets it only when its bind already names it. VALUES are the
-    instance's non-secret values and HAVE the names of its secrets."""
+    instance gets it only when its bind already names it. With an access
+    setting and a stored bind, write returns both: the setting only lowers what
+    the bind gives. VALUES are the instance's non-secret values and HAVE the
+    names of its secrets."""
     if not has_access_choice(manifest):
         raise InputError("this add-on has one access level")
     if level not in am.INSTANCE_ACCESS_LEVELS:
@@ -611,14 +613,18 @@ def access_change(manifest: dict, values: dict, level: str, have: set[str]) -> d
     auth = am.endpoint_auth(manifest, entry["instances"]) if endpoint else entry["instances"].get("auth")
     if auth and auth["secret"][use] not in have:
         name = auth["secret"][use]
-        label = instance_schema(manifest).get(name, {}).get("label", name)
+        # An endpoint instance's secrets (endpoint_ro, endpoint_rw) are no setting.
+        fallback = "read-only key" if use == "ro" else "read/write key"
+        label = instance_schema(manifest).get(name, {}).get("label", fallback)
         raise InputError(f"{name}: {level} access needs the {label}", name)
     # An endpoint instance's own `access` is what its share allows, so the
     # level goes in its bind.
+    stored = values.get("bind") if isinstance(values.get("bind"), dict) else None
     name = access_setting(manifest)
     if name and not endpoint:
-        return {name: level}
-    stored = values.get("bind") if isinstance(values.get("bind"), dict) else None
+        if level != "write" or stored is None:
+            return {name: level}
+        return {name: level, "bind": {p: "ro" if p == am.UNATTENDED_PROFILE else "rw" for p in stored}}
     bind = {}
     for profile in stored if stored is not None else entry["profiles"]:
         if profile != am.UNATTENDED_PROFILE:
