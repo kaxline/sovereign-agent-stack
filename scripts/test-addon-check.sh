@@ -29,8 +29,9 @@ cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-comp
 cp "${REPO}/.env.example" "${root}/.env"
 printf 'COMPOSE_PROJECT_NAME=fixtureproj\n' >> "${root}/.env"
 
-# Three add-ons: `remote` (a tool as its check), `scripted` (a check.py) and
-# `hooked` (a connect hook, from the CLI fixtures).
+# Four add-ons: `remote` (a tool as its check), `scripted` (a check.py),
+# `hooked` (a connect hook, from the CLI fixtures) and the shipped `caldav`,
+# its server URL pointed at the stub.
 python3 - "$addons" <<'PY'
 import json, os, sys
 
@@ -75,14 +76,19 @@ with open(sys.argv[1] + "/scripted/check.py", "w") as out:
 ''')
 PY
 cp -R "${REPO}/scripts/fixtures/addons-cli/hooked" "${addons}/hooked"
+cp -R "${REPO}/addons/caldav" "${addons}/caldav"
+sed 's|http://caldav-mcp:8080/mcp|http://127.0.0.1:18080/mcp|' "${REPO}/addons/caldav/addon.json" > "${addons}/caldav/addon.json"
 # A manifest's check.py and hook scripts have to exist in the stack too.
-mkdir -p "${root}/addons/scripted"
-cp "${addons}/scripted/check.py" "${root}/addons/scripted/check.py"
+for sid in scripted caldav; do
+  mkdir -p "${root}/addons/${sid}"
+  if [ -f "${addons}/${sid}/check.py" ]; then cp "${addons}/${sid}/check.py" "${root}/addons/${sid}/check.py"; fi
+done
 
 # docker stub: logs argv. The check's container is answered in one of two ways:
 # with PROBE_MODE unset it prints PROBE_LINE (empty: nothing), says
 # PROBE_STDERR on stderr and exits PROBE_EXIT; with PROBE_MODE set it runs the
-# real probe in the Hermes image beside fake_mcp_server.py in that mode.
+# real probe in the Hermes image beside fake_mcp_server.py in that mode, its
+# tool answering PROBE_TEXT and its requests appended to RECORD_DIR/requests.
 # PROBE_REQUEST keeps a copy of the request the container got on stdin.
 REAL_DOCKER="$(command -v docker || true)"
 export REAL_DOCKER HERMES_IMAGE
@@ -113,11 +119,13 @@ done
 # The server and the probe share the container, which has no network.
 exec "$REAL_DOCKER" run --rm -i --network none ${mounts[@]+"${mounts[@]}"} \
   -v "${REPO_UNDER_TEST}/scripts/lib/fake_mcp_server.py:/test/fake_mcp_server.py:ro" \
-  -e PYTHONPATH=/test -e PROBE_MODE -e ADDON_PROBE_TIMEOUT \
+  -v "${RECORD_DIR}:/record" \
+  -e PYTHONPATH=/test -e PROBE_MODE -e PROBE_TEXT -e ADDON_PROBE_TIMEOUT \
   --entrypoint python3 "$HERMES_IMAGE" -c '
 import os, subprocess, sys
 import fake_mcp_server as fake
-fake.start(os.environ["PROBE_MODE"], port=18080)
+fake.start(os.environ["PROBE_MODE"], port=18080, record="/record/requests",
+           text=os.environ.get("PROBE_TEXT") or fake.TOOL_TEXT)
 sys.exit(subprocess.call(["python3", "-I", "/stack/addon_probe.py"]))' < "${PROBE_REQUEST}"
 STUB
 cat > "${tmp}/bin/uname" <<'STUB'
@@ -137,7 +145,8 @@ export ADDONS_DIR="$addons"
 export STUB_LOG="${tmp}/stub.log"
 export PROBE_REQUEST="${tmp}/request.json"
 export REPO_UNDER_TEST="$REPO"
-unset ASSISTANT_DATA_ROOT COMPOSE_PROJECT_NAME PROBE_MODE PROBE_LINE PROBE_EXIT PROBE_STDERR ADDON_PROBE_TIMEOUT 2> /dev/null || true
+export RECORD_DIR="${tmp}/out"
+unset ASSISTANT_DATA_ROOT COMPOSE_PROJECT_NAME PROBE_MODE PROBE_LINE PROBE_EXIT PROBE_STDERR PROBE_TEXT ADDON_PROBE_TIMEOUT 2> /dev/null || true
 
 store="${root}/data/addons"
 PASSWORD="pw-7c41d9-synthetic"
@@ -224,6 +233,9 @@ def refused(*args):
 
 # A server with no key pair gets one level, ro, the secret in its header.
 caldav = manifest("caldav")
+r = addon_check.request(caldav, "work", {"url": "https://example.com/dav/", "username": "alice-example"},
+                        {"password": "pw"}, {"CALDAV_MCP_ENABLED": "1"})
+assert (r["script"], r["check"]) == ("/stack/addons/caldav/check.py", None), r
 caldav["instances"]["check"] = {"tool": "caldav_list_calendars"}
 values = {"url": "https://example.com/dav/", "username": "alice-example"}
 on = {"CALDAV_MCP_ENABLED": "1"}
@@ -443,5 +455,40 @@ addon "$REMOTE" check scripted --instance draft --json
 is "image: check.py's result and counts" 0 'last["result"] == {"version": "1.2.3"} and last["writeIncludes"] == [{"key":"locks","label":"locks","count":2},{"key":"doors","label":"doors","count":0}]'
 addon '{"url":"http://127.0.0.1:18080","zone":"old","password":"'"$PASSWORD"'"}' check scripted --instance draft --json
 is "image: check.py refuses with its own name" 4 'last["error"] == "old_version"'
+
+# caldav/check.py against the two answers caldav-mcp gives, both without
+# isError: status ok, and status error for details the calendar server refused.
+CALDAV='{"url":"https://example.com/dav/","username":"alice-example","password":"'"$PASSWORD"'"}'
+# urls: the X-Caldav-Url header of each tools/call the stub got.
+urls() {
+  python3 -c 'import json, sys
+for r in map(json.loads, open(sys.argv[1])):
+    if r["body"].get("method") == "tools/call" and r["body"]["params"]["name"] == "caldav_list_calendars":
+        print(r["headers"]["x-caldav-url"])' "${RECORD_DIR}/requests"
+}
+rm -f "${RECORD_DIR}/requests"
+
+export PROBE_TEXT='{"status":"error","message":"Internal error","data":null}'
+addon "$CALDAV" connect caldav --instance work --json
+is "image: caldav refuses a wrong password" 4 'last["error"] == "login_refused" and last["step"] == "check" and "URL, username and password" in last["message"]'
+want "image: caldav stores nothing for a wrong password" no_instance caldav work
+
+export PROBE_TEXT='{"status":"ok","message":"made up","data":[]}'
+addon "$CALDAV" connect caldav --instance work --json
+is "image: caldav connects with the right password" 0 "$STEPS"
+want "image: caldav's instance is stored" stored caldav work
+want "image: caldav's stored URL has no fragment" \
+  grep -qF '"https://example.com/dav/"' "${store}/caldav/instances/work.json"
+
+fresh="$(urls | grep -c '^https://example\.com/dav/#check-[0-9a-f]\{16\}$' || true)"
+distinct="$(urls | sort -u | wc -l | tr -d ' ')"
+if [ "$fresh $distinct" = "2 2" ]; then ok "image: each caldav check sends its own login"; else bad "image: caldav's X-Caldav-Url: $(urls)"; fi
+
+for text in 'Welcome' '[]' '{"data":[]}' '{"status":"maybe"}'; do
+  export PROBE_TEXT="$text"
+  addon "$CALDAV" connect caldav --instance odd --json
+  is "image: caldav answer ${text} is check_failed" 4 'last["error"] == "check_failed" and last["step"] == "check"'
+  want "image: caldav answer ${text} stores nothing" no_instance caldav odd
+done
 
 finish "OK addon.sh connection check"

@@ -32,6 +32,9 @@
         "type": "secret",
         "label": "Password (an app-specific password for iCloud)"
       }
+    },
+    "check": {
+      "script": "check.py"
     }
   },
   "mcp": {

@@ -16,7 +16,7 @@ unset CALDAV_PASSWORD
 
 In WebUI: *What's on my personal calendar today?*
 
-`addon.sh connect` stores the account and reloads Hermes. It doesn't log in to the CalDAV server first, so a wrong password shows up as failing tool calls; `make doctor` and `hermes mcp list` show whether the entry is there. The `printf` line assumes the values hold no `"` or `\`, which is true of iCloud app-specific passwords.
+`addon.sh connect` logs in to the CalDAV server and lists its calendars before it stores the account and reloads Hermes. If the server refuses the URL, username or password, nothing is stored ([Checking a connection](extending.md#checking-a-connection)). caldav-mcp keeps a login for up to an hour, so after changing an account's password with `connect --force`, run `docker compose restart caldav-mcp` for the new password to apply at once. The `printf` line assumes the values hold no `"` or `\`, which is true of iCloud app-specific passwords.
 
 ## How it works
 

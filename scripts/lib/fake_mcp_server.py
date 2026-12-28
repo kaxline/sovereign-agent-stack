@@ -123,7 +123,7 @@ class Handler(BaseHTTPRequestHandler):
                 tools = tools[at:at + 1]
             result = {"tools": [{"name": name, "inputSchema": {"type": "object"}} for name in tools], **more}
         else:
-            result = {"content": [{"type": "text", "text": TOOL_TEXT}],
+            result = {"content": [{"type": "text", "text": self.server.text}],
                       "isError": self.server.mode == "tool_error"}
         answer = {"result": result}
         if self.server.mode == "rpc_error":
@@ -144,10 +144,10 @@ class Handler(BaseHTTPRequestHandler):
 class Stub(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, mode: str, port: int, location: str, record: str, tools, routes) -> None:
+    def __init__(self, mode: str, port: int, location: str, record: str, tools, routes, text: str) -> None:
         super().__init__(("127.0.0.1", port), Handler)
         self.mode, self.location, self.record = mode, location, record
-        self.tools, self.routes = tools, routes
+        self.tools, self.routes, self.text = tools, routes, text
         self.requests: list[dict] = []
         self.url = ""
 
@@ -162,13 +162,14 @@ class Stub(ThreadingHTTPServer):
 
 
 def start(mode: str = "ok", *, port: int = 0, location: str = "", record: str = "", cert_dir: str = "",
-          tools=TOOLS, routes=ROUTES) -> Stub:
+          tools=TOOLS, routes=ROUTES, text: str = TOOL_TEXT) -> Stub:
     """Serves in a thread and returns the server, with ``.url`` and ``.requests``.
-    With ``cert_dir`` it serves TLS from cert.pem and key.pem there, made with
-    testkit's serve_self_signed when they aren't there yet."""
+    ``text`` is what a successful tools/call returns. With ``cert_dir`` it
+    serves TLS from cert.pem and key.pem there, made with testkit's
+    serve_self_signed when they aren't there yet."""
     if mode not in MODES:
         raise ValueError(f"unknown mode: {mode}")
-    server = Stub(mode, port, location, record, tools, routes)
+    server = Stub(mode, port, location, record, tools, routes, text)
     if cert_dir:
         cert, key = Path(cert_dir) / "cert.pem", Path(cert_dir) / "key.pem"
         if cert.exists() and key.exists():
