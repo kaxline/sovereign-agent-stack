@@ -271,7 +271,7 @@ class Server:
         self._initialize()
         result = self._rpc("tools/call", {"name": tool, "arguments": arguments or {}})
         if result.get("isError"):
-            raise Failure("check_failed", f"The tool {tool} returned an error. Check the settings and keys.")
+            raise Failure("check_failed", f"The tool {tool} returned an error. Check the URL and the login details.")
         return "\n".join(part.get("text", "") for part in result.get("content") or [] if part.get("type") == "text")
 
     def _base_url(self, path: str) -> str:
