@@ -59,7 +59,7 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         (addon_prompts.questions). An add-on without an mcp.instances entry
         exits 2.
     connect-info SID
-        "key<TAB>value" lines: title, flag, ask, ro, rw, skipped and docs
+        "key<TAB>value" lines: title, flag, hook, ask, ro, rw, skipped and docs
         (addon_prompts.info).
     prompt-values SID
         The instance values as JSON from "name=value" lines on stdin

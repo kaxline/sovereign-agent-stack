@@ -44,7 +44,7 @@ A script passes the values as one JSON object on stdin instead, and is asked not
 {"url": "https://caldav.example.com/dav/", "username": "you@example.com", "password": "app-password"}
 ```
 
-run `scripts/addon.sh connect caldav --instance work < work.json`.
+run `scripts/addon.sh connect caldav --instance work < work.json`. Delete `work.json` afterwards; it holds the password.
 
 Disconnecting removes the account, its `caldav-<slug>` entries and its `CALDAV_<SLUG>_PASSWORD` keys on the next bootstrap, which `disconnect` runs.
 

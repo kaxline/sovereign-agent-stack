@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 from testkit import testkit_stack  # noqa: E402
 
 BASH = os.environ.get("BASH_UNDER_TEST") or ("/bin/bash" if os.access("/bin/bash", os.X_OK) else "bash")
-WAIT = 30  # seconds for one expected line, on a loaded machine
+WAIT = 120  # seconds for one expected line; only a hang waits this long
 PASSWORD = "pw-5d2e81-synthetic"
 KEY_RO, KEY_RW = "key-ro-91ac44", "key-rw-37bd02"
 SECRETS = (PASSWORD, KEY_RO, KEY_RW)
@@ -492,45 +492,68 @@ def case_no_key(case: Case) -> None:
 
 
 # --- a connect hook -----------------------------------------------------------
+# A hook gives no counts and may store a credential, so its write question comes
+# before it runs.
 
-def hook_access(ro: str, rw: str, staged: str, answer: str | None, stored: str | None):
+def hook_access(ro: str, rw: str, answer: str | None, access: str | None):
+    """ACCESS is what the hook receives and what is stored; None when the run
+    is declined."""
     def run(case: Case) -> None:
         keys(case, ro, rw, sid="hookkeyed")
         if answer is not None:
-            case.answer(QUESTION, answer)
+            case.expect(QUESTION)
+            assert not case.hook_stdin.exists(), "the hook ran before the question"
+            case.send(answer + "\n")
         text = case.finish(0)
         assert "Write access would include" not in text
         assert not case.probed(), "a hook replaces the check"
-        assert json.loads(case.hook_stdin.read_text())["access"] == staged, "the hook's staged access"
-        if stored is None:
-            # The fixture hook stores a token; a declined new instance drops it.
+        if answer is None:
+            assert QUESTION not in text
+        if access is None:
+            assert "Read access needs a read-only key. Nothing was stored." in text, text
+            assert not case.hook_stdin.exists(), "a declined connect ran the hook"
             case.nothing_stored("hookkeyed")
         else:
-            assert case.instance("hookkeyed")["access"] == stored
+            assert json.loads(case.hook_stdin.read_text())["access"] == access, "the hook's access"
+            assert case.instance("hookkeyed")["access"] == access
             assert "Connected." in text
+            assert answer is None or text.index(QUESTION) < text.index("Connected.")
     return run
 
 
-def bound(case: Case) -> None:
-    case.start("bound")
-    case.answer("Server: ", "local")
-    case.expect(QUESTION)
+def files(case: Case, sid: str) -> dict:
+    return {str(p.relative_to(case.store)): p.read_bytes() for p in (case.store / sid).rglob("*") if p.is_file()}
+
+
+def stop_hook_question(stop, force: bool):
+    def run(case: Case) -> None:
+        if force:
+            for part, name, text in (("instances", "main.json", '{"server": "old", "bind": {"default": "rw"}}'),
+                                     ("secrets", "main.session_token", "old-token")):
+                (case.store / "bound" / part).mkdir(parents=True, exist_ok=True)
+                (case.store / "bound" / part / name).write_text(text)
+        before = files(case, "bound")
+        case.start("bound", *(["--force"] if force else []))
+        case.answer("Server: ", "local")
+        case.expect(QUESTION)
+        settle()
+        stop(case)
+        case.finish(2 if stop is eof else 4)
+        assert not case.hook_stdin.exists(), "the hook ran"
+        assert files(case, "bound") == before, "the store changed"
+        assert not case.reloaded(), "Hermes was reloaded"
+    return run
 
 
 def case_bound_write(case: Case) -> None:
-    bound(case)
-    case.send("y\n")
+    case.start("bound")
+    case.answer("Server: ", "local")
+    case.answer(QUESTION, "y")
     text = case.finish(0)
-    assert case.instance("bound") == {"server": "local",
-                                      "bind": {"default": "rw", "browser": "rw", "api-server": "ro"}}
+    bind = {"default": "rw", "browser": "rw", "api-server": "ro"}
+    assert json.loads(case.hook_stdin.read_text())["bind"] == bind, "the hook's bind"
+    assert case.instance("bound") == {"server": "local", "bind": bind}
     assert "Other settings weren't asked for: session_token." in text, text
-
-
-def case_bound_eof(case: Case) -> None:
-    bound(case)
-    case.send("\x04")
-    case.finish(2)
-    case.nothing_stored("bound")
 
 
 # --- other questions ----------------------------------------------------------
@@ -590,12 +613,16 @@ CASES = {
     "only_rw_declined": case_only_rw_declined,
     "only_rw_accepted": case_only_rw_accepted,
     "no_key": case_no_key,
-    "hook_both_keys": hook_access(KEY_RO, KEY_RW, "read", "y", "write"),
-    "hook_only_rw": hook_access("", KEY_RW, "write", "y", "write"),
-    "hook_only_rw_declined": hook_access("", KEY_RW, "write", "", None),
-    "hook_only_ro": hook_access(KEY_RO, "", "read", None, "read"),
+    "hook_both_keys_enter": hook_access(KEY_RO, KEY_RW, "", "read"),
+    "hook_both_keys_y": hook_access(KEY_RO, KEY_RW, "y", "write"),
+    "hook_only_rw": hook_access("", KEY_RW, "y", "write"),
+    "hook_only_rw_declined": hook_access("", KEY_RW, "", None),
+    "hook_only_ro": hook_access(KEY_RO, "", None, "read"),
     "bound_write": case_bound_write,
-    "bound_eof": case_bound_eof,
+    "hook_sigint_new": stop_hook_question(sigint, False),
+    "hook_eof_new": stop_hook_question(eof, False),
+    "hook_sigint_force": stop_hook_question(sigint, True),
+    "hook_eof_force": stop_hook_question(eof, True),
     "plain": case_plain,
     "no_instances_entry": case_no_instances_entry,
     "json_on_a_terminal": typed_json("--json"),

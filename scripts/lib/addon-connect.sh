@@ -56,6 +56,7 @@ prompt_read() {
 # The add-on as `addon_cli connect-info` describes it, set by connect_info.
 CONNECT_TITLE=""
 CONNECT_FLAG=""
+CONNECT_HOOK=0
 CONNECT_ASK=0
 CONNECT_RO=""
 CONNECT_RW=""
@@ -69,6 +70,7 @@ connect_info() {
     case "$key" in
       title) CONNECT_TITLE="$value" ;;
       flag) CONNECT_FLAG="$value" ;;
+      hook) CONNECT_HOOK="$value" ;;
       ask) CONNECT_ASK="$value" ;;
       ro) CONNECT_RO="$value" ;;
       rw) CONNECT_RW="$value" ;;

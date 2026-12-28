@@ -199,6 +199,8 @@ asked nothing:
  "token_ro": "<read-only token>", "token_rw": "<read/write token>"}
 ```
 
+Delete `team.json` afterwards; it holds the tokens.
+
 The slug (`team`) names the server `todos-team` and its key `TODOS_TEAM_KEY`.
 `access: "write"` needs `token_rw` and `access: "read"` needs `token_ro`; the
 other token is optional. `url` is the Vikunja's address without

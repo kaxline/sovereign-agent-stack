@@ -46,13 +46,15 @@ def questions(manifest: dict) -> list[tuple[str, str, str, str, str]]:
 
 
 def info(manifest: dict) -> list[tuple[str, str]]:
-    """What addon-connect.sh needs besides the questions: title, flag, ask
+    """What addon-connect.sh needs besides the questions: title, flag, hook (1
+    when the add-on has a connect hook), ask
     (1 when there is an access level to choose), the key settings' names, the
     settings not asked for and the docs page."""
     keys = _key_names(manifest)
     asked = {q[0] for q in questions(manifest)} | {store.access_setting(manifest)}
     docs = _DOCS_RE.findall(manifest.get("description", ""))
     return [("title", manifest["title"]), ("flag", manifest["builtin"]["flag"]),
+            ("hook", "1" if "connect" in manifest.get("instances", {}) else "0"),
             ("ask", "1" if store.has_access_choice(manifest) else "0"),
             ("ro", keys.get("ro", "")), ("rw", keys.get("rw", "")),
             ("skipped", ", ".join(n for n in store.instance_schema(manifest) if n not in asked)),
@@ -73,9 +75,7 @@ def _typed(name: str, kind: str, text: str):
 
 
 def staged(manifest: dict, text: str) -> dict:
-    """The staged values from the answers, one "name=value" line each. An
-    access setting is preset for a connect hook, which runs before the write
-    question: read when a read-only key was given, else write."""
+    """The staged values from the answers, one "name=value" line each."""
     schema = store.instance_schema(manifest)
     values = {}
     for line in text.split("\n"):
@@ -86,9 +86,6 @@ def staged(manifest: dict, text: str) -> dict:
     if keys and not any(name in values for name in keys.values()):
         labels = " or ".join(schema[keys[level]].get("label", keys[level]) for level in ("ro", "rw"))
         raise store.InputError(f"no key given: give the {labels}")
-    access = store.access_setting(manifest)
-    if access:
-        values[access] = "write" if keys and keys["ro"] not in values else "read"
     return values
 
 

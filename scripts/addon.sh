@@ -60,11 +60,12 @@
 # `addon.sh enable` when the add-on is off, then asks for every
 # instances.settings entry with no default that isn't optional, and for an
 # entry with mcp.instances.auth the two keys (Enter to skip, one needed).
-# Secrets aren't echoed. After the check (or hook) it asks whether the agent
-# may make changes when the entry has an access setting, writeTools or
-# {access} in its URL; only y or Y means write. With only a read-only key it
-# isn't asked; with only a read-write key, declining stores nothing. EOF at a
-# prompt stores nothing.
+# Secrets aren't echoed. When the entry has an access setting, writeTools or
+# {access} in its URL, it asks whether the agent may make changes; only y or Y
+# means write. The question comes after the check and its counts, or, with a
+# connect hook, right after the other questions and before the lock and the
+# hook. With only a read-only key it isn't asked; with only a read-write key,
+# declining stores nothing and runs no hook. EOF at a prompt stores nothing.
 #
 # connect stages the values on stdin in data/addons/.staging.XXXXXX (mode
 # 0600, removed on exit; check uses .check.PID.XXXXXX) and checks them against
@@ -1126,7 +1127,7 @@ connect_endpoint() {
 
 # connect_prompt SID SLUG: connect's part before the lock in a terminal: the
 # slug check, enable when the add-on is off (it takes the same lock), then the
-# questions.
+# questions, the write question too for an add-on with a connect hook.
 connect_prompt() {
   local sid="$1"
   require_new_slug "$sid" "$2" --slug-only
@@ -1136,6 +1137,9 @@ connect_prompt() {
     "$BASH" "${ROOT}/scripts/addon.sh" enable "$sid" || exit $?
   fi
   connect_answers "$sid"
+  # A hook shows no counts and may store a credential, so its question comes
+  # before it runs, and before the lock.
+  [[ "$CONNECT_HOOK" != 1 ]] || connect_level
 }
 
 # stage_answers SID: the staged values from the answers.
@@ -1149,36 +1153,30 @@ stage_answers() {
   CLI_OUT=""
 }
 
-# drop_new: removes what a connect hook stored for a new instance when the
-# write question gets no answer.
-DROP_NEW=()
-drop_new() {
-  addon_cli remove-instance "${DROP_NEW[@]}" < /dev/null > /dev/null 2>&1 || true
-}
-
-# connect_level SID SLUG: the write question, after the check, and the answer
-# put in the staged values. With only a read-only key it isn't asked; with only
-# a read-write key, declining ends the run with nothing stored.
+# connect_level: the write question, its answer (read or write) in
+# CONNECT_LEVEL, left empty when there is no level to choose. With only a
+# read-only key it isn't asked; with only a read-write key, declining ends the
+# run with nothing stored.
+CONNECT_LEVEL=""
 connect_level() {
-  local sid="$1" slug="$2" level="read"
+  CONNECT_LEVEL=""
   [[ "$CONNECT_ASK" == 1 ]] || return 0
-  # A hook has run by now and may have stored a credential.
-  if [[ "$CHECK_APPLIES" == 0 && ${#replace_args[@]} -eq 0 ]]; then
-    DROP_NEW=("$sid" "$slug")
-    EV_ON_FAIL=drop_new
-  fi
   if [[ "$GIVEN_RO" == 1 && "$GIVEN_RW" == 0 ]]; then
-    :
+    CONNECT_LEVEL="read"
   elif ask_access; then
-    level="write"
+    CONNECT_LEVEL="write"
   elif [[ "$GIVEN_RO" == 0 && "$GIVEN_RW" == 1 ]]; then
-    [[ -z "$EV_ON_FAIL" ]] || drop_new
-    EV_ON_FAIL=""
     printf 'Read access needs a read-only key. Nothing was stored.\n' >&2
     exit 0
+  else
+    CONNECT_LEVEL="read"
   fi
-  EV_ON_FAIL=""
-  CLI_IN="$STAGED" cli_checked "" staged-access "$sid" "$level"
+}
+
+# stage_level SID: puts CONNECT_LEVEL in the staged values.
+stage_level() {
+  [[ -n "$CONNECT_LEVEL" ]] || return 0
+  CLI_IN="$STAGED" cli_checked "" staged-access "$1" "$CONNECT_LEVEL"
   printf '%s\n' "$CLI_OUT" > "$STAGED"
   CLI_OUT=""
 }
@@ -1203,6 +1201,7 @@ cmd_connect() {
     connect_endpoint "$sid" "$slug"
     return 0
   fi
+  [[ "$prompted" != 1 || "$CONNECT_HOOK" != 1 ]] || stage_level "$sid"
   require_new_slug "$sid" "$slug"
   HOOK_STDIN="$STAGED"
   HOOK_REDACT="$STAGED"
@@ -1216,7 +1215,10 @@ cmd_connect() {
     else
       echo "Connected." >&2
     fi
-    connect_level "$sid" "$slug"
+    if [[ "$CONNECT_HOOK" != 1 ]]; then
+      connect_level
+      stage_level "$sid"
+    fi
   fi
   CLI_IN="$STAGED" cli_step register configure "$sid" --instance "$slug" ${replace_args[@]+"${replace_args[@]}"}
   reload_step
