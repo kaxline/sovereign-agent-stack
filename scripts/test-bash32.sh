@@ -98,6 +98,13 @@ printf 'ADDON_ACTUAL_LOCAL=0\n' > "$actual_settings"
 check "setup.sh --budget sets a stored Actual local setting to 1" \
   sh -c './scripts/setup.sh --non-interactive --workspace demo --budget >/dev/null 2>&1 && grep -qx "ADDON_ACTUAL_LOCAL=1" "$1"' sh "$actual_settings"
 rm -f "$actual_settings"
+vikunja_settings="${twenty_settings%/twenty/config/settings.env}/vikunja/config/settings.env"
+mkdir -p "$(dirname "$vikunja_settings")"
+printf 'ADDON_VIKUNJA_LOCAL=0\n' > "$vikunja_settings"
+# shellcheck disable=SC2016  # $1 is expanded by sh -c
+check "setup.sh --todo sets a stored Vikunja local setting to 1" \
+  sh -c './scripts/setup.sh --non-interactive --workspace demo --todo >/dev/null 2>&1 && grep -qx "ADDON_VIKUNJA_LOCAL=1" "$1"' sh "$vikunja_settings"
+rm -f "$vikunja_settings"
 # On Linux a new .env gets this user's ids for HERMES_UID/GID; an existing one
 # keeps its own. A uname stub stands in for Linux.
 cp .env "${tmp}/env.keep"

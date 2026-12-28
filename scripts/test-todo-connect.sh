@@ -474,6 +474,7 @@ grep -q '^VIKUNJA_USERNAME=\|^VIKUNJA_PASSWORD=' "$ENV_FILE" && fail "init remov
 reset_env VIKUNJA_MCP_ENABLED=0 VIKUNJA_LOCAL_ENABLED=0
 "$todo" init --json > "$out" 2> "$err" || fail "init with the bundled server off failed ($(cat "$out" "$err"))"
 assert_json_lines "$out" "done"
+grep -q '"skipped":true' "$out" || fail "init with the server off says it was skipped ($(cat "$out"))"
 grep -q '"mcp":\[\]' "$out" || fail "init with the server off registers no server ($(cat "$out"))"
 grep -qx 'VIKUNJA_LOCAL_ENABLED=0' "$ENV_FILE" || fail "init leaves VIKUNJA_LOCAL_ENABLED off"
 grep -qx 'VIKUNJA_MCP_ENABLED=0' "$ENV_FILE" || fail "init leaves VIKUNJA_MCP_ENABLED off"

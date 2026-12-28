@@ -646,7 +646,7 @@ hook_exec() {
   [[ "${st[0]}" == 0 ]] || return "${st[0]}"
   code="$(addon_cli hook-result "$sid" 0 < "$raw" 2> /dev/null | sed -n 1p)" || return 1
   [[ -z "$code" ]] || return 1
-  if [[ "$hook" == init ]] && ! addon_cli mark-init "$sid" < /dev/null; then
+  if [[ "$hook" == init ]] && ! addon_cli mark-init "$sid" < "$raw"; then
     printf '{"phase":"error","error":"command_failed","message":"recording init in state.json failed"}\n' >> "$raw"
     return 1
   fi
@@ -1007,6 +1007,22 @@ ev_kept() {
   fi
 }
 
+# delete_path SID PATH: `addon_cli delete-path`. On Linux a service that runs
+# as its own user (Twenty's Postgres) leaves files the caller can't delete.
+# delete-path answers those with FOREIGN_FILES, only for a real directory it
+# has agreed to delete; a root container with nothing else mounted empties the
+# directory, and delete-path runs again. find doesn't follow symlinks.
+FOREIGN_FILES=5
+delete_path() {
+  local sid="$1" path="$2" rc=0
+  addon_cli delete-path "$path" --repo "$ROOT" --sid "$sid" < /dev/null || rc=$?
+  [[ "$rc" == "$FOREIGN_FILES" ]] || return "$rc"
+  printf 'emptying %s in a container as root\n' "$path"
+  docker run --rm --user 0:0 --network none --mount "type=bind,source=${path},target=/data" \
+    --entrypoint find "$(stack_hermes_image)" /data -mindepth 1 -delete || return 1
+  addon_cli delete-path "$path" --repo "$ROOT" --sid "$sid" < /dev/null
+}
+
 # remove_data SID: remove --delete-data's work, under the caller's lock. Paths
 # go from plan-remove to delete-path one per line: plan-remove refuses a path
 # with a control character.
@@ -1058,7 +1074,7 @@ EOF_PLAN
     fi
   fi
   for path in ${paths[@]+"${paths[@]}"}; do
-    if ! run_step delete "$path" addon_cli delete-path "$path" --repo "$ROOT" --sid "$sid" < /dev/null; then
+    if ! run_step delete "$path" delete_path "$sid" "$path"; then
       msg=""
       [[ -n "$EV_LAST_LOG" ]] && msg="$(sed -n 's/^error: //p' "$EV_LAST_LOG" | tail -n 1)"
       EV_TARGET="$path"
