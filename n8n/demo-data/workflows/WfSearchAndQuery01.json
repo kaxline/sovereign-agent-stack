@@ -85,7 +85,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"query\": \"Web search results:\\n{{ $json.searchContext }}\\n\\nQuestion: {{ $json.question }}\",\n  \"mode\": \"{{ $('Webhook').item.json.body.mode || 'mix' }}\",\n  \"include_references\": true\n}",
+        "jsonBody": "={\n  \"query\": {{ JSON.stringify('Web search results:\\n' + $json.searchContext + '\\n\\nQuestion: ' + $json.question) }},\n  \"mode\": {{ JSON.stringify($('Webhook').item.json.body.mode || 'mix') }},\n  \"include_references\": true\n}",
         "options": {
           "timeout": 600000
         }
