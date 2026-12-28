@@ -1037,9 +1037,12 @@ def _validate_mcp(mcp, services: dict, reads: bool,
     if ANY_TOOL in tools and not (is_str_list(writes) and ANY_TOOL in writes):
         err("mcp.tools holds *, so it needs * in writeTools too")
     # With every name in writeTools, a read level's list is empty. The bootstrap
-    # then writes no tools.include and Hermes gets every tool.
-    elif ANY_TOOL in tools and not set(tools) - set(writes):
-        err("mcp.tools holds *, so it needs at least one tool that is not in writeTools")
+    # then writes no tools.include and Hermes gets every tool. An instance can be
+    # bound ro whatever the profiles say.
+    bound = mcp.get("profiles")
+    has_ro = per_instance or (isinstance(bound, dict) and "ro" in bound.values())
+    if has_ro and tools and is_str_list(writes) and not set(tools) - set(writes):
+        err("mcp.tools needs at least one tool that is not in writeTools, for the read level")
     if is_str_list(pinned) and ANY_TOOL in pinned:
         err("mcp.pin may not hold *")
     if "keywords" in mcp:

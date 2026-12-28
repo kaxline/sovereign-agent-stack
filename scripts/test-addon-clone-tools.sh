@@ -256,6 +256,26 @@ printf '{}\n' > /h/profiles/star-ro/config.yaml
 )
 echo "star-rw [$(have "" "star-main=")]"
 echo "star-ro [$(have star-ro "star-main=")]"
+# The same with mcp.instances.headers, which write_headers_mcp_entry registers.
+python3 - /w/star/addons/star/addon.json <<'PY'
+import json, sys
+manifest = json.load(open(sys.argv[1]))
+manifest["mcp"]["instances"]["headers"] = {"X-Star-Url": "{setting:url}"}
+with open(sys.argv[1], "w") as f:
+    f.write(json.dumps(manifest, indent=2) + "\n")
+PY
+printf '{}\n' > /h/config.yaml
+printf '{}\n' > /h/profiles/star-ro/config.yaml
+(
+  cd /w/star/cwd
+  ADDONS_DIR=/w/star/addons ADDON_DATA_DIR=/w/star/data STAR_ENABLED=1
+  export STAR_ENABLED
+  register_addon_instance_servers ""
+  register_addon_instance_servers star-ro
+)
+grep -q 'X-Star-Url' /h/config.yaml && grep -q 'X-Star-Url' /h/profiles/star-ro/config.yaml && echo "star-headers"
+echo "star-headers-rw [$(have "" "star-main=")]"
+echo "star-headers-ro [$(have star-ro "star-main=")]"
 EOF
 
 out="$(docker run --rm --entrypoint /bin/sh -e HOST_IDS="$(id -u):$(id -g)" \
@@ -282,6 +302,9 @@ expect legacy-todos-main "todos-main is registered beside the removed entry"
 expect legacy-kept-without-instance "the pre-0.3.21 todos entry, pins and key stay while no todos-* server is kept"
 expect 'star-rw \[star-main=read_thing \*\]' "an rw instance's tools.include ends with * and holds no file name"
 expect 'star-ro \[star-main=read_thing\]' "an ro instance's tools.include has no *"
+expect star-headers "an instance with headers is registered with them"
+expect 'star-headers-rw \[star-main=read_thing \*\]' "with headers, an rw instance's tools.include ends with * and holds no file name"
+expect 'star-headers-ro \[star-main=read_thing\]' "with headers, an ro instance's tools.include has no *"
 expect browser-no-triage "browser must not hold messages_triage_batch"
 expect default-budget-rw "a budget bound rw on default gets the write tools there"
 expect browser-budget-present "a budget bound ro on browser registers there"

@@ -910,6 +910,13 @@ refused("a partial glob such as script__* in tools",
 refused("* alone", star(tools=["*"], pin=[]), "at least one tool that is not in writeTools")
 refused("* with only write tools", star(tools=["create_thing", "*"], writeTools=["create_thing", "*"], pin=[]),
         "at least one tool that is not in writeTools")
+refused("an instance with only write tools", star(tools=["create_thing"], writeTools=["create_thing"], pin=[]),
+        "at least one tool that is not in writeTools")
+refused("only write tools with an ro profile",
+        variant(mcp__writeTools=BASE["mcp"]["tools"], mcp__profiles={"default": "rw", "api-server": "ro"}),
+        "at least one tool that is not in writeTools")
+check("only write tools are fine when every profile is rw",
+      am.validate(variant(mcp__writeTools=BASE["mcp"]["tools"], mcp__profiles={"default": "rw"})) == [])
 refused("* in pin", star(pin=["*"]), "mcp.pin may not hold *")
 check("pins: * is left out of the default", am.pins({"tools": ["a", "*"]}) == ["a"])
 check("pins: an explicit pin wins", am.pins({"tools": ["a", "b"], "pin": ["b"]}) == ["b"])

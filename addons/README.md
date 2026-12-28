@@ -88,9 +88,10 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
   manifest lists `pin` only to pin fewer. `[]` pins nothing.
 - `*` in `tools`: every tool the server lists, for an entry with `instances`
   only and only as the whole string (`script__*` is refused). `writeTools`
-  must hold `*` too, so a read level never gets it, and `pin` may not. At
-  least one tool must stay outside `writeTools`, because an empty read list
-  leaves Hermes unfiltered.
+  must hold `*` too, so a read level never gets it, and `pin` may not.
+- `writeTools`: an entry with `instances`, or with a profile at `ro`, keeps at
+  least one tool outside it, because an empty read list leaves Hermes
+  unfiltered.
 - `mcp.auth` was removed in 0.3.21. The validator refuses it with "mcp.auth
   was removed in 0.3.21; use mcp.instances.auth".
 - `mcp.keywords`: a map from a tool-name glob (`*`, `projects_*`) to a list of
