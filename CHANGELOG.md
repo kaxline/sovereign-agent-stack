@@ -15,7 +15,7 @@ the stack under another app.
   add-on on if it is off, asks for each required instance setting and key with
   secrets hidden, and, when the instance has an access level to choose, asks
   whether the agent may make changes. Enter means read. See
-  [docs/extending.md](docs/extending.md#add-ons-scriptsaddonsh).
+  [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
 - `connect` checks an instance from Hermes' networks before storing it, for
   every add-on with per-instance MCP servers and no `instances.connect` hook. A
   failed check stores nothing. The `done` line can carry `result`,

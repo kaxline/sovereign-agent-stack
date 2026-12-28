@@ -748,7 +748,7 @@ if [[ "$caldav_on" -eq 1 ]] || has_profile calendar; then
     fi
   done
   if [[ ${#caldav_slugs[@]} -eq 0 ]]; then
-    bad "No CalDAV account connected — scripts/addon.sh connect caldav --instance <slug> < account.json (docs/calendar.md)"
+    bad "No CalDAV account connected — scripts/addon.sh connect caldav --instance <slug> (docs/calendar.md)"
   else
     ok "${#caldav_slugs[@]} CalDAV account(s) connected: ${caldav_slugs[*]}"
   fi

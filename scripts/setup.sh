@@ -198,7 +198,7 @@ setup_neo4j_profile() {
 setup_calendar_profile() {
   upsert_env .env CALDAV_MCP_ENABLED 1
   log "Enabled CalDAV MCP registration (CALDAV_MCP_ENABLED=1)"
-  log "After make up, connect each account: scripts/addon.sh connect caldav --instance <slug> < account.json (docs/calendar.md)"
+  log "After make up, connect each account: scripts/addon.sh connect caldav --instance <slug> (docs/calendar.md)"
 }
 
 # Shared Postgres + SQL MCP. The secrets are generated for every install (see

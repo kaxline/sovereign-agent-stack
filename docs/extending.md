@@ -1331,6 +1331,28 @@ manifest's `instances.errors`. Any other name becomes `command_failed`, and the
 original name is in `message`. A hook that exits non-zero without an `error`
 line is `command_failed`.
 
+### Connecting in a terminal
+
+`connect` asks for the values instead of reading JSON when stdin is a terminal
+and neither `--json` nor `--endpoint` is given. It refuses an existing slug
+without `--force`, turns the add-on on if it is off, and asks for each instance
+setting that has no default and isn't optional, then the read-only and
+read/write keys of an add-on that takes one per level. Secrets aren't echoed,
+and spaces at either end of an answer are removed. Either key can be skipped
+with Enter, but not both.
+
+When the instance has an access level to choose, `connect` also asks
+`Let the agent make changes? [y/N]`. Only `y` or `Y` means write; Enter means
+read. With only a read-only key it isn't asked. With only a read/write key,
+declining stores nothing. An add-on with a `connect` hook asks this before the
+hook runs; the others ask after the [check](#checking-a-connection), with what
+write access includes.
+
+Optional settings and settings with a default aren't asked for; `connect` names
+them when it finishes. To set one, pass all the values as one JSON object on
+stdin, which asks nothing. An add-on without an `mcp.instances` entry
+(Bitwarden) takes JSON only.
+
 ### Checking a connection
 
 For an add-on with an `mcp.instances` entry and no `instances.connect` hook,
@@ -1353,9 +1375,12 @@ stdin only. It was tried on Docker Desktop; Podman and Linux are untested.
 A failure is one of the [shared error names](#rules-for-every-host-script) or
 one in the manifest's `instances.errors`, exit 4, and nothing is stored. A
 container that prints no result is `command_failed` with its log in `logTail`.
-A URL or key that can't be sent is `bad_input`. `check` on a slug that isn't
-stored, with nothing on stdin, is `not_found`; on an add-on without a check, or
-a stored [endpoint instance](#endpoint-instances), it is `bad_input`.
+A URL, key or header value that can't be sent is `bad_input`: a URL whose host
+or port can't be parsed, or a key or header value with a control character, a
+character that isn't ASCII, or a space or line break at either end. `check` on
+a slug that isn't stored, with nothing on stdin, is `not_found`; on an add-on
+without a check, or a stored [endpoint instance](#endpoint-instances), it is
+`bad_input`.
 
 The `done` line carries the check's `result`, cleaned as a hook's is, and when
 the check counted what write access includes, `writeIncludes`:
@@ -1390,7 +1415,8 @@ the `bind`.
 These are refused with `bad_input` before the server is contacted: an add-on
 with one access level (no access setting, no `writeTools` and no `{access}` in
 its URL), `write` without the read/write key, `read` without the read-only key,
-and `write` on an instance shared with this stack read-only. An unknown slug is
+`write` on an instance shared with this stack read-only, and `write` when the
+stored `bind` names no profile other than `api-server`. An unknown slug is
 `not_found` (exit 2).
 
 `write` first runs the [connection check](#checking-a-connection) on the stored

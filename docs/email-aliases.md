@@ -12,7 +12,7 @@ For addy.io:
 scripts/addon.sh connect email-alias --instance home
 ```
 
-In a terminal `connect` turns the add-on on if it is off, asks for the service (`simplelogin` or `addy`) and the API key from the service's settings page (not echoed), checks the key, then asks `Let the agent make changes? [y/N]`. Enter means read, which leaves the agent `alias_list` only; answer `y` so it can make and disable aliases.
+In a terminal `connect` turns the add-on on if it is off, asks for the service (`simplelogin` or `addy`) and the API key from the service's settings page (not echoed), asks `Let the agent make changes? [y/N]`, then checks the key. Enter means read, which leaves the agent `alias_list` only; answer `y` so it can make and disable aliases.
 
 It doesn't ask for `url`, `domain` or `extra_mailbox`. SimpleLogin needs `url`, so connect it with one JSON object on stdin, which asks nothing and gives `default` and `browser` all three tools:
 
