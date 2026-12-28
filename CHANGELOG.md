@@ -104,6 +104,11 @@ the stack under another app.
   twice, since v0.3.24: `007-profile-ownership` compared owners with the
   image's own user before Hermes switched it to `HERMES_UID` and `HERMES_GID`.
   It now compares with those ids, or `PUID` and `PGID`. (#76)
+- `vikunja-proxy` answered 502 after `vikunja` was recreated at a new address,
+  until the proxy was restarted. It now looks the name up again every 10
+  seconds. `addons/vikunja/compose.yml` sets `NGINX_ENTRYPOINT_LOCAL_RESOLVERS`
+  for this, so take it together with the template, and recreate the proxy if
+  you run it: `docker compose up -d vikunja-proxy`.
 
 ## v0.3.25 — 2026-12-21
 
