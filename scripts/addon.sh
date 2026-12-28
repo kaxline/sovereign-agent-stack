@@ -13,6 +13,7 @@
 #   scripts/addon.sh disable <short-id> [--purge] [--json]
 #   scripts/addon.sh connect <short-id> --instance <slug> [--force] [--json] < values.json
 #   scripts/addon.sh connect <short-id> --instance <slug> --endpoint <url> [--force] [--json] < credentials.json
+#   scripts/addon.sh check <short-id> --instance <slug> [--json] [< values.json]
 #   scripts/addon.sh disconnect <short-id> --instance <slug> [--json]
 #   scripts/addon.sh remove <short-id> --delete-data [--json]
 #   scripts/addon.sh run <short-id> <command> [--instance <slug>]
@@ -55,7 +56,8 @@
 # compose service when `docker compose config --services` no longer lists it.
 #
 # connect stages the values on stdin in data/addons/.staging.XXXXXX (mode
-# 0600, removed on exit) and checks them against instances.settings. When the
+# 0600, removed on exit; check uses .check.PID.XXXXXX) and checks them against
+# instances.settings. When the
 # manifest has instances.connect, step check runs that hook with
 # --slug <slug> --json and the values on stdin; it checks the credential and
 # stores what it keeps. Step register then writes the instance as configure
@@ -71,6 +73,22 @@
 # hook's output is redacted before it is logged or relayed: each secret value
 # from the staged values becomes [redacted]. An existing slug on connect is
 # exists (without --force), an unknown one on disconnect not_found, both exit 2.
+#
+# An add-on with an mcp.instances entry and no connect hook is checked instead,
+# in step check, before register: `docker compose run` starts
+# scripts/lib/addon_probe.py in a one-off container of the hermes service, with
+# the request (URL, headers and keys) on stdin. It runs MCP initialize and
+# tools/list and the manifest's instances.check, once per key given. A failure
+# is a shared error name or one in instances.errors, and nothing is stored.
+# The done line carries the check's "result" and, when it returned any,
+# "writeIncludes" ([{"key","label","count"}]). When the URL is on a service of
+# the add-on that is off, the instance is stored unchecked and done has
+# "checked":false.
+#
+# check runs that check alone, on the values on stdin, or on the stored
+# instance when stdin is empty or a terminal. It takes no lock, stores nothing
+# and doesn't reload. An unknown slug with no values is not_found (exit 2); an
+# add-on without a check and a stored endpoint instance are bad_input.
 #
 # connect --endpoint registers a share that another stack serves at <url> (an
 # add-on with a `share` block). stdin is {"access": "read"|"write", "trust":
@@ -111,7 +129,7 @@
 # (command_failed), 2 bad_input (invalid input or usage) and connect's exists
 # and disconnect's not_found, 3 missing_settings, 4 command_failed (run:
 # docker compose run failed; addon_cli.py failed; SIGINT or SIGTERM; an
-# unexpected exit) and every error a hook reports.
+# unexpected exit) and every error a hook or a check reports.
 #
 # enable, run and a hook that runs in a compose service first run
 # `docker compose build --quiet` on that service (build_images), so a service
@@ -135,6 +153,8 @@ source "${ROOT}/scripts/lib/python.sh"
 source "${ROOT}/scripts/lib/addon-events.sh"
 # shellcheck source=lib/stack-lock.sh
 source "${ROOT}/scripts/lib/stack-lock.sh"
+# shellcheck source=lib/addon-connect.sh
+source "${ROOT}/scripts/lib/addon-connect.sh"
 # For jl_line_get only: addon.sh prints its own protocol.
 # shellcheck source=lib/json-lines.sh
 source "${ROOT}/scripts/lib/json-lines.sh"
@@ -318,11 +338,12 @@ cli_step() {
 # data/addons, which the Hermes container mounts, so addon_cli.py can read it
 # by path; on_exit removes it.
 STAGED=""
+# stage_stdin [NAME]: NAME starts the file's name after the dot.
 stage_stdin() {
   local old
   old="$(umask)"
   umask 077
-  STAGED="$(mktemp "${DATA_ROOT}/addons/.staging.XXXXXX")" || STAGED=""
+  STAGED="$(mktemp "${DATA_ROOT}/addons/.${1:-staging}.XXXXXX")" || STAGED=""
   umask "$old"
   [[ -n "$STAGED" ]] || ev_fail command_failed "" "could not create a staging file in ${DATA_ROOT}/addons" ""
   cat > "$STAGED" || ev_fail command_failed "" "reading the values on stdin failed" ""
@@ -349,7 +370,14 @@ addon_lock() {
 # killed before its EXIT trap ran. They hold plaintext values. Only the lock
 # holder calls it, so no other run owns one.
 clear_staging() {
+  local f pid
   rm -f "${DATA_ROOT}/addons"/.staging.*
+  # check stages without the lock, under its PID: only a dead one's goes.
+  for f in "${DATA_ROOT}/addons"/.check.*; do
+    [[ -f "$f" ]] || continue
+    pid="${f##*/.check.}"
+    kill -0 "${pid%%.*}" 2> /dev/null || rm -f "$f"
+  done
 }
 addon_unlock() { stack_unlock; }
 # on_exit: the EXIT trap. A run that exits non-zero without an error line (a
@@ -1099,10 +1127,53 @@ cmd_connect() {
   run_hook check "$sid" connect --slug "$slug" ${replace_args[@]+"${replace_args[@]}"}
   HOOK_STDIN=/dev/null
   HOOK_REDACT=""
+  run_check "$sid" "$slug"
   CLI_IN="$STAGED" cli_step register configure "$sid" --instance "$slug" ${replace_args[@]+"${replace_args[@]}"}
   reload_step
-  EV_ACCOUNT="$HOOK_ACCOUNT" EV_MESSAGE="$HOOK_MESSAGE" EV_RESULT="$HOOK_RESULT" \
+  # An add-on has a connect hook or a check, never both.
+  EV_ACCOUNT="$HOOK_ACCOUNT" EV_MESSAGE="$HOOK_MESSAGE" EV_RESULT="${HOOK_RESULT:-$CHECK_RESULT}" \
+    EV_INCLUDES="$CHECK_INCLUDES" EV_CHECKED="$(check_skipped)" \
     EV_REPLACED="${#replace_args[@]}" ev_done "$sid" connect "$HOOK_MCP"
+}
+
+# check_skipped: ev_done's EV_CHECKED, 0 when there was a check and it didn't run.
+check_skipped() {
+  [[ "$CHECK_APPLIES" == 1 && "$CHECK_DONE" == 0 ]] && echo 0
+  return 0
+}
+
+# cmd_check: connect's check alone, on the values on stdin, or on the stored
+# instance when stdin is empty. It takes no lock and stores nothing.
+cmd_check() {
+  local sid="${1:-}" slug stored=""
+  [[ -n "$sid" ]] || usage_error "check needs a short id"
+  shift
+  instance_args check "$@"
+  slug="$INSTANCE_SLUG"
+  mkdir -p "${DATA_ROOT}/addons"
+  # A terminal has no values to wait for.
+  if [[ -t 0 ]]; then
+    stored=--stored
+  else
+    stage_stdin "check.$$"
+    grep -q '[^[:space:]]' "$STAGED" || stored=--stored
+  fi
+  if [[ -n "$stored" ]]; then
+    cli_checked "" check-instance "$sid" "$slug" --slug-only
+    if [[ "$CLI_OUT" == new ]]; then
+      EV_EXIT=2
+      ev_fail not_found "" "${sid} has no instance ${slug}" ""
+    fi
+  else
+    EV_REDACT="$STAGED"
+    EV_REDACT_SID="$sid"
+  fi
+  run_check "$sid" "$slug" "$stored"
+  [[ "$CHECK_APPLIES" == 1 ]] || ev_fail bad_input "" "${sid} has no connection check" ""
+  if [[ "$EV_JSON" != 1 ]]; then
+    if [[ "$CHECK_DONE" == 1 ]]; then echo "Connected." >&2; else echo "Not checked: the add-on's service is off." >&2; fi
+  fi
+  EV_RESULT="$CHECK_RESULT" EV_INCLUDES="$CHECK_INCLUDES" EV_CHECKED="$(check_skipped)" ev_done "$sid" check
 }
 
 cmd_disconnect() {
@@ -1194,7 +1265,7 @@ shift
 json=0
 args=()
 case "$sub" in
-  enable | disable | connect | disconnect | remove)
+  enable | disable | connect | check | disconnect | remove)
     for a in "$@"; do
       if [[ "$a" == --json ]]; then json=1; else args+=("$a"); fi
     done
@@ -1203,13 +1274,13 @@ case "$sub" in
 esac
 # list and run change nothing and keep the shell's default signal handling.
 case "$sub" in
-  configure | enable | disable | connect | disconnect | remove) ev_init "$json" ;;
+  configure | enable | disable | connect | check | disconnect | remove) ev_init "$json" ;;
 esac
 # An invalid data root is the stack's configuration, not the call's input:
 # command_failed, keeping the exit 1 it always had.
 if ! msg="$(validate_data_root_path "$DATA_ROOT" 2>&1)"; then
   case "$sub" in
-    configure | enable | disable | connect | disconnect | remove) EV_EXIT=1; ev_fail command_failed "" "$msg" "" ;;
+    configure | enable | disable | connect | check | disconnect | remove) EV_EXIT=1; ev_fail command_failed "" "$msg" "" ;;
     *) printf '%s\n' "$msg" >&2; exit 1 ;;
   esac
 fi
@@ -1219,6 +1290,7 @@ case "$sub" in
   enable) cmd_enable "$@" ;;
   disable) cmd_disable "$@" ;;
   connect) cmd_connect "$@" ;;
+  check) cmd_check "$@" ;;
   disconnect) cmd_disconnect "$@" ;;
   remove) cmd_remove "$@" ;;
   run) cmd_run "$@" ;;

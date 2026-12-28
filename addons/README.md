@@ -158,7 +158,10 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
   optional), a tool in `mcp.tools` and not in `writeTools`, or
   `{"script": "check.py"}`, the file `addons/<id>/check.py`. It needs an `mcp`
   entry with `instances` and is refused beside `instances.connect`, whose hook
-  replaces the check. Only the validator reads it so far.
+  replaces the check. `addon.sh connect` and `addon.sh check` run it (see
+  [Checking a connection](../docs/extending.md#checking-a-connection)). A
+  `check.py` defines `check(server, values)`; `scripts/lib/addon_probe.py` says
+  what `server` offers and what the function returns.
 - `bind`, per instance: an instance file may hold `bind`, a map from profile to
   `ro` or `rw` that replaces `mcp.profiles` for that instance. It is the
   stack's, not a setting: no schema may declare it, and `addon.sh connect` and

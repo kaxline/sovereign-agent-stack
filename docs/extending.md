@@ -959,8 +959,9 @@ a changelog entry.
 | `configure <short-id> --instance <slug> --remove` | Deletes the instance's file and secrets |
 | `enable <short-id> [--reinit] [--json]` | Checks required settings, sets the add-on's flag and gate flags in `.env`, syncs compose profiles, starts the services whose gate is on, runs the `init` hook once, reloads Hermes |
 | `disable <short-id> [--purge] [--json]` | Sets the flag and every gate flag to `0`, stops the services, reloads Hermes. A gate flag that is on in `.env` while its `bool` setting isn't stored (set by hand) gets the setting stored as `true` first, so the next `enable` turns it back on. `--purge` then does what `remove --delete-data` does, under the same lock |
-| `connect <short-id> --instance <slug> [--force] [--json] < values.json` | Checks the values, runs the manifest's `instances.connect` hook, stores the instance, reloads Hermes. `--force` replaces an existing instance; see [Replacing an instance](#replacing-an-instance) |
+| `connect <short-id> --instance <slug> [--force] [--json] < values.json` | Checks the values, runs the manifest's `instances.connect` hook (without one, [checks the connection](#checking-a-connection)), stores the instance, reloads Hermes. `--force` replaces an existing instance; see [Replacing an instance](#replacing-an-instance) |
 | `connect <short-id> --instance <slug> --endpoint <url> [--force] [--json] < credentials.json` | Registers an instance of an add-on with a `share` block by the MCP endpoint another stack serves it at, without the `connect` hook or its check. See [Endpoint instances](#endpoint-instances) |
+| `check <short-id> --instance <slug> [--json] [< values.json]` | Runs the [connection check](#checking-a-connection) on the values on stdin, or on the stored instance when stdin is empty or a terminal. Stores nothing, doesn't reload, takes no lock |
 | `instances <short-id> --json` | Works for any add-on with instances and reports no values. Prints one JSON object per stored instance, one per line: `slug`, `on`, `access`, `trust` (`trusted` or `untrusted`), `url`, `header`, `scheme`, `levels` (`{"ro": bool, "rw": bool}`, whether that level's key file exists), `endpoint` (bool) and `urls` (`{"ro", "rw"}`, below). `on` comes from the `default` profile's `instances-plan` line. `url` comes from the same line computed with the add-on's flag on, so an instance that is off only because the add-on is disabled still reports its URL; gates still apply. `url` is the MCP URL as a client on the stack's host reaches it: a compose service becomes `127.0.0.1:<published port>` (`null` when no port is published), `host.docker.internal` becomes `127.0.0.1`, any other host is unchanged. When `docker compose config` fails, a host without a dot is taken for a compose service and gives `null`. `url` is also `null` when the plan gives none, for example a gated-off instance. `urls` gives the URL for each level; where the URL template has no `{access}` both entries equal `url`. With `{access}` (Actual), each level's URL is the published port of that level's `share.listen` service, `null` when it publishes none or when the service's gate flag is off in `.env` (the compose config lists gated services whatever the flag says), and `rw` is also `null` when the instance isn't served read-write (no `rw` in its `bind` and no `share: "rw"`); `url` is then the entry for the instance's own level. For an add-on with `share.auth`, `header` and `scheme` come from it and `levels` says whether that level's token file exists, the instance is served at that level and the level's listen service's gate flag is on. No key value is printed. Takes no lock |
 | `secret <short-id> --instance <slug> --level ro\|rw` | Prints the instance's key for that level with no trailing newline, for an add-on with a `share` block; for one with `share.auth`, that level's server token, refused for `rw` when the instance isn't served read-write; for an endpoint instance, the credential it was connected with. Exits 2 with nothing on stdout and a reason on stderr when the add-on has no `share` block, the slug is unknown or invalid, the level is not `ro` or `rw`, or that level has no key. Takes no lock and writes no log line; no other command prints a key |
 | `disconnect <short-id> --instance <slug> [--json]` | Runs `instances.disconnect` (not for an endpoint instance), removes the instance, reloads Hermes |
@@ -1113,11 +1114,11 @@ names the setting and never its value. A usage error starts with
 | `1` | The data root is invalid, a compose step failed, another add-on change holds the lock (`busy`), or the file work failed (for example, a permission error); the error line names the exception type |
 | `2` | Invalid input: unknown add-on, bad JSON, unknown or ill-typed setting, bad slug, unknown command or instance, usage error. Also `connect` without `--force` on an existing instance and `disconnect` on an unknown one |
 | `3` | `enable` found required settings with no value |
-| `4` | `run`: `docker compose run` failed, whether the command exited non-zero or the container couldn't start. Also a failed hook, `vault.sh reload-plugins`, or a SIGINT or SIGTERM |
+| `4` | `run`: `docker compose run` failed, whether the command exited non-zero or the container couldn't start. Also a failed hook or connection check, `vault.sh reload-plugins`, or a SIGINT or SIGTERM |
 
 ### JSON lines
 
-`enable`, `disable`, `connect`, `disconnect` and `remove` take `--json`. Then
+`enable`, `disable`, `connect`, `check`, `disconnect` and `remove` take `--json`. Then
 stdout carries one JSON object per line and nothing else, and the run ends
 with exactly one `done` or `error` line. Without `--json` those commands print
 their step output to stderr and nothing to stdout.
@@ -1144,7 +1145,8 @@ order: `prepare` (the `prepare` hook, when the manifest has one), `flags`
 then the services), `stop` (gated services whose gate is off), `init`,
 `reload`. `disable` runs `flags`, `stop`, `reload`, then `delete` with
 `--purge`. `connect` and `disconnect`
-run `check` (the hook), `register` (store or remove the instance) and `reload`.
+run `check` (the hook or the connection check), `register` (store or remove
+the instance) and `reload`. `check` runs `check` alone.
 `remove` runs `delete`.
 
 `done`:
@@ -1163,7 +1165,8 @@ cleaned like the strings in an `error` line, and on `connect` each staged
 secret value in it is `[redacted]`. `result` appears on `enable` and
 `connect` when the `init` or `connect` hook's `done` line has a `result`
 object with at least one value kept (see [Hooks](#hooks)). `replaced: true`
-appears when `connect --force` replaced an existing instance. An `enable` that
+appears when `connect --force` replaced an existing instance. `writeIncludes`
+and `checked` come from the [connection check](#checking-a-connection). An `enable` that
 skips a recorded `init` gets neither the hook's names, its message nor its
 result.
 `addon.sh` does not wait for MCP servers. The caller waits until each name in
@@ -1322,6 +1325,42 @@ when it is a shared name (`bad_slug`, `exists`, `not_found`, `login_refused`,
 manifest's `instances.errors`. Any other name becomes `command_failed`, and the
 original name is in `message`. A hook that exits non-zero without an `error`
 line is `command_failed`.
+
+### Checking a connection
+
+For an add-on with an `mcp.instances` entry and no `instances.connect` hook,
+`connect` tries the values before it stores them, and `check` does only that:
+
+```sh
+scripts/addon.sh check <short-id> --instance <slug> --json < values.json
+```
+
+Step `check` runs `docker compose run --rm --no-deps -T` on the `hermes`
+service, so the request leaves from Hermes' networks with Hermes' certificate
+trust, and Hermes may be stopped. In that container it fills the instance's URL
+and headers as the bootstrap would, once per key given, sends MCP `initialize`
+and `tools/list`, then runs the manifest's `instances.check` (a read tool or
+`check.py`). Each request is sent once, redirects aren't followed, and the run
+ends within 20 seconds. Keys reach the container on stdin only. It was tried
+on Docker Desktop; Podman and Linux are untested.
+
+A failure is one of the [shared error names](#rules-for-every-host-script) or
+one in the manifest's `instances.errors`, exit 4, and nothing is stored. A
+container that prints no result is `command_failed` with its log in `logTail`.
+A URL or key that can't be sent is `bad_input`. `check` on a slug that isn't
+stored, with nothing on stdin, is `not_found`; on an add-on without a check, or
+a stored [endpoint instance](#endpoint-instances), it is `bad_input`.
+
+The `done` line carries the check's `result`, cleaned as a hook's is, and when
+the check counted what write access includes, `writeIncludes`:
+
+```json
+{"phase":"done","id":"<short id>","action":"check","restart":[],"mcp":[],"result":{"version":"1.2.3"},"writeIncludes":[{"key":"locks","label":"locks","count":2}]}
+```
+
+When the URL is on one of the add-on's own services and the add-on or that
+service's gate is off, nothing can answer: `connect` stores the instance
+unchecked and `done` has `"checked":false`.
 
 ### Replacing an instance
 

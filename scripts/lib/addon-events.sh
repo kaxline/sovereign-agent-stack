@@ -187,7 +187,9 @@ ev_step() {
 # ev_done ID ACTION [MCP_CSV]: the done line. Callers set the optional fields
 # for the call: EV_ACCOUNT, EV_MESSAGE and EV_RESULT are left out when empty.
 # EV_RESULT is a JSON object already encoded (addon_cli.py hook-result's last
-# line) and goes in as "result"; EV_REPLACED=1 adds "replaced":true.
+# line) and goes in as "result". EV_INCLUDES is the check's counts, an array
+# already encoded, as "writeIncludes"; EV_CHECKED=0 adds "checked":false, for a
+# check that was skipped; EV_REPLACED=1 adds "replaced":true.
 # "restart" is always [] since 0.3.14 and stays for clients that read it.
 ev_done() {
   [[ "$EV_JSON" == 1 ]] || return 0
@@ -195,6 +197,8 @@ ev_done() {
   [[ -n "${EV_ACCOUNT:-}" ]] && extra=",\"account\":$(json_str "$EV_ACCOUNT")"
   [[ -n "${EV_MESSAGE:-}" ]] && extra="${extra},\"message\":$(json_str "$EV_MESSAGE")"
   [[ -n "${EV_RESULT:-}" ]] && extra="${extra},\"result\":$EV_RESULT"
+  [[ -n "${EV_INCLUDES:-}" ]] && extra="${extra},\"writeIncludes\":$EV_INCLUDES"
+  [[ "${EV_CHECKED:-}" == 0 ]] && extra="${extra},\"checked\":false"
   [[ "${EV_REPLACED:-}" == 1 ]] && extra="${extra},\"replaced\":true"
   printf '{"phase":"done","id":%s,"action":%s,"restart":[],"mcp":%s%s}\n' \
     "$(json_str "$1")" "$(json_str "$2")" "$(ev_json_array "${3:-}")" "$extra" >&3

@@ -85,15 +85,15 @@ from addonspec.rules import (  # noqa: E402
 )
 from addonspec.model import (  # noqa: E402
     canonical, data_schemas, data_volumes, generated_env, hook, mcp_entries, permissions, pins,
-    share_auth_secrets, short_id, truthy, value_fits_type, without_write_tools,
+    service_gate, share_auth_secrets, short_id, truthy, value_fits_type, without_write_tools,
 )
 from addonspec.validate import (  # noqa: E402
     check_builtin_file, checked_dir, dir_conflicts, endpoint_auth, listen_setting, load_dir,
     share_block, validate,
 )
 from addonspec.instances import (  # noqa: E402
-    bind_problem, endpoint_url, fill_url, instance_key_env, instance_key_suffix, is_endpoint, key_problem,
-    read_instance, store_slugs,
+    bind_problem, endpoint_url, fill_headers, fill_url, instance_header_secret, instance_key_env,
+    instance_key_suffix, instance_url, is_endpoint, key_problem, read_instance, store_slugs,
 )
 from addonspec.plans import (  # noqa: E402
     cron_client_allow, cron_fence, cron_fence_toolsets, instances_plan, mcp_keywords, mcp_plan,
@@ -114,13 +114,13 @@ __all__ = [
     "VAULT_NAME_RE",
     # addonspec.model
     "canonical", "data_schemas", "data_volumes", "generated_env", "hook", "mcp_entries", "permissions",
-    "pins", "share_auth_secrets", "short_id", "truthy", "value_fits_type", "without_write_tools",
+    "pins", "service_gate", "share_auth_secrets", "short_id", "truthy", "value_fits_type", "without_write_tools",
     # addonspec.validate
     "check_builtin_file", "checked_dir", "dir_conflicts", "endpoint_auth", "listen_setting",
     "load_dir", "share_block", "validate",
     # addonspec.instances
-    "bind_problem", "endpoint_url", "fill_url", "instance_key_env", "instance_key_suffix", "is_endpoint",
-    "key_problem", "read_instance", "store_slugs",
+    "bind_problem", "endpoint_url", "fill_headers", "fill_url", "instance_header_secret", "instance_key_env",
+    "instance_key_suffix", "instance_url", "is_endpoint", "key_problem", "read_instance", "store_slugs",
     # addonspec.plans
     "cron_client_allow", "cron_fence", "cron_fence_toolsets", "instances_plan", "mcp_keywords",
     "mcp_plan", "mcp_urls", "service_names", "vault_plan",

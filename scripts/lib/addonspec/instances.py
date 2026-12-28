@@ -187,6 +187,26 @@ class InstanceRow:
                 self.header, self.scheme, " ".join(self.tools), self.headers, self.trust]
 
 
+def fill_headers(inst: dict, schema: dict, values: dict, secret: str) -> dict[str, str] | str:
+    """The mcp.instances.headers of INST filled from VALUES, with SECRET for
+    each {secret:...} ref, or the name of the first header that comes out empty
+    or holds a control character. A header that is only an optional setting
+    left empty is left out."""
+    filled = {}
+    for name, template in (inst.get("headers") or {}).items():
+        bare = SETTING_REF_RE.fullmatch(template)
+        if bare and schema.get(bare.group(1), {}).get("optional") and not values.get(bare.group(1)):
+            continue
+        value = SETTING_REF_RE.sub(
+            lambda m: values.get(m.group(1)) if isinstance(values.get(m.group(1)), str) else "",
+            template)
+        value = SECRET_REF_RE.sub(lambda m: secret, value)
+        if not value or not KEY_TEXT_RE.match(value):
+            return name
+        filled[name] = value
+    return filled
+
+
 def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile: str,
                      environ=os.environ) -> InstanceRow:
     """Instance SLUG of the mcp.instances entry MCP of valid MANIFEST, whose
@@ -267,22 +287,9 @@ def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile:
             return replace(off, reason=f"gate {gate['setting']} is set and {gate['flag']} is off")
     filled = ""
     if "headers" in inst and not endpoint_inst:
-        filled_map, empty = {}, ""
-        for hname, htemplate in inst["headers"].items():
-            bare = SETTING_REF_RE.fullmatch(htemplate)
-            if (bare and schema.get(bare.group(1), {}).get("optional")
-                    and not values.get(bare.group(1))):
-                continue
-            value = SETTING_REF_RE.sub(
-                lambda m: values.get(m.group(1)) if isinstance(values.get(m.group(1)), str) else "",
-                htemplate)
-            value = SECRET_REF_RE.sub(lambda m: "${" + keyenv + "}", value)
-            if not value or not KEY_TEXT_RE.match(value):
-                empty = hname
-                break
-            filled_map[hname] = value
-        if empty:
-            return replace(off, reason=f"header {empty} is empty or holds a control character")
+        filled_map = fill_headers(inst, schema, values, "${" + keyenv + "}")
+        if isinstance(filled_map, str):
+            return replace(off, reason=f"header {filled_map} is empty or holds a control character")
         filled = json.dumps(filled_map, ensure_ascii=False, separators=(",", ":"))
     keyfile = ""
     if header_secret and not endpoint_inst:

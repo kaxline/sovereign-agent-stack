@@ -40,6 +40,18 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         newline. Only an add-on with a `share` block has one, the level must be
         one it shares, and a token-file add-on's rw level must be served for
         the instance. The one command that prints a key.
+    check-request SID SLUG [--stored] --flags JSON
+        The request scripts/lib/addon_probe.py reads (addon_check.request), on
+        one line, from the instance values on stdin, checked as check-instance
+        checks them, or with --stored from the stored instance and its secrets.
+        It holds secrets. Prints nothing when the add-on's own service is off,
+        and `none` when there is nothing to check: no mcp.instances entry, or a
+        connect hook. An endpoint instance with --stored exits 2.
+    check-result SID EXIT
+        Reads the probe's stdout on stdin, EXIT its container's status, and
+        prints four lines: an error code (empty on success), its message, the
+        `result` as compact JSON and `writeIncludes` as compact JSON, each empty
+        when there is none (addon_check.reply).
     remove-instance SID SLUG
         Deletes the instance's file and secrets.
     check-instance SID SLUG [--slug-only] [--kind]
@@ -186,6 +198,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import addon_check  # noqa: E402
 import addon_manifest as am  # noqa: E402
 import addon_store as store  # noqa: E402
 import addon_view  # noqa: E402
@@ -428,6 +441,39 @@ def cmd_check_instance(args) -> None:
         print("endpoint")
     else:
         print("exists")
+
+
+def cmd_check_request(args) -> None:
+    manifest = _manifest(args.addons_dir, args.sid)
+    flags = _flags_arg(args.flags)
+    if addon_check.checked_entry(manifest) is None:
+        print("none")
+        return
+    slug = store.slug(args.slug)
+    schema = store.instance_schema(manifest)
+    d = store.addon_dir(args.data_root, manifest)
+    if args.stored:
+        values = store.instance_values(d, slug)
+        if am.is_endpoint(values):
+            raise Fail(f"{slug} is an endpoint instance; it has no check")
+        secrets = {name: store.read_secret(d, slug, name)
+                   for name, spec in schema.items() if spec["type"] == "secret"}
+    else:
+        values = _stdin_object()
+        store.check_instance(manifest, values)
+        secrets = {name: v for name, v in values.items() if name in schema and schema[name]["type"] == "secret"}
+    plain = {name: v for name, v in values.items() if name in schema and schema[name]["type"] != "secret"}
+    request = addon_check.request(manifest, slug, plain, secrets, flags)
+    if request is not None:
+        _dump(request)
+
+
+def cmd_check_result(args) -> None:
+    """Four lines: error code, message, result and writeIncludes."""
+    manifest = _manifest(args.addons_dir, args.sid)
+    text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    for item in addon_check.reply(manifest, text, args.exit, clean_line, _hook_result_object):
+        print(item.replace("\n", " "))
 
 
 STACK_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -1120,6 +1166,16 @@ def main(argv: list[str]) -> int:
     s.add_argument("--slug-only", action="store_true")
     s.add_argument("--kind", action="store_true")
     s.set_defaults(func=cmd_check_instance)
+    s = sub.add_parser("check-request")
+    s.add_argument("sid")
+    s.add_argument("slug")
+    s.add_argument("--stored", action="store_true")
+    s.add_argument("--flags", default="{}")
+    s.set_defaults(func=cmd_check_request)
+    s = sub.add_parser("check-result")
+    s.add_argument("sid")
+    s.add_argument("exit", type=int)
+    s.set_defaults(func=cmd_check_result)
     s = sub.add_parser("redact")
     s.add_argument("sid")
     s.add_argument("file")
