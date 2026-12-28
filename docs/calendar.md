@@ -7,16 +7,14 @@ Opt-in CalDAV bridge for Hermes. One sidecar speaks CalDAV to any RFC 4791 serve
 ```bash
 ./scripts/setup.sh --calendar        # or: scripts/addon.sh enable caldav
 make up
-read -rs CALDAV_PASSWORD             # iCloud: an app-specific password; not echoed
-printf '{"url": "%s", "username": "%s", "password": "%s"}' \
-  https://caldav.icloud.com/ you@icloud.com "$CALDAV_PASSWORD" \
-  | scripts/addon.sh connect caldav --instance personal
-unset CALDAV_PASSWORD
+scripts/addon.sh connect caldav --instance personal
 ```
+
+In a terminal `connect` asks for the server URL (iCloud: `https://caldav.icloud.com/`), the username and the password (for iCloud, an app-specific password; not echoed), then `Let the agent make changes? [y/N]`. Enter means read: Hermes gets the 8 query tools and none of the 6 changes. It turns the add-on on first if it is off.
 
 In WebUI: *What's on my personal calendar today?*
 
-`addon.sh connect` logs in to the CalDAV server and lists its calendars before it stores the account and reloads Hermes. If the server refuses the URL, username or password, nothing is stored ([Checking a connection](extending.md#checking-a-connection)). caldav-mcp keeps a login for up to an hour, so after changing an account's password with `connect --force`, run `docker compose restart caldav-mcp` for the new password to apply at once. The `printf` line assumes the values hold no `"` or `\`, which is true of iCloud app-specific passwords.
+While the add-on is on, `addon.sh connect` logs in to the CalDAV server and lists its calendars before it stores the account and reloads Hermes. If the server refuses the URL, username or password, nothing is stored ([Checking a connection](extending.md#checking-a-connection)). A connect with JSON on stdin while the add-on is off stores the account unchecked. caldav-mcp keeps a login for up to an hour, so after changing an account's password with `connect --force`, run `docker compose restart caldav-mcp` for the new password to apply at once.
 
 ## How it works
 
@@ -35,10 +33,18 @@ Upstream: [gelse/caldav-mcp](https://github.com/gelse/caldav-mcp). Credentials a
 Connect each account under its own slug: a lowercase letter followed by up to 30 of `a-z`, `0-9` and `-`. Hermes names the server `caldav-personal`, `caldav-work`, and so on. Ask for a specific account by name ("check my **work** calendar").
 
 ```bash
-scripts/addon.sh connect caldav --instance work < work.json
-scripts/addon.sh connect caldav --instance work --force < work.json   # replace it
+scripts/addon.sh connect caldav --instance work
+scripts/addon.sh connect caldav --instance work --force   # replace it
 scripts/addon.sh disconnect caldav --instance work
 ```
+
+A script passes the values as one JSON object on stdin instead, and is asked nothing. JSON carries no access question: the `default` and `browser` profiles get all 14 tools unless it holds a `bind`, such as `"bind": {"default": "ro", "browser": "ro"}`. With `work.json` holding
+
+```json
+{"url": "https://caldav.example.com/dav/", "username": "you@example.com", "password": "app-password"}
+```
+
+run `scripts/addon.sh connect caldav --instance work < work.json`.
 
 Disconnecting removes the account, its `caldav-<slug>` entries and its `CALDAV_<SLUG>_PASSWORD` keys on the next bootstrap, which `disconnect` runs.
 

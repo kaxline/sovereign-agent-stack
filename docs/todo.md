@@ -177,13 +177,26 @@ account). Any other instance is a Vikunja you reach by URL.
 
 Create an API token in that Vikunja (Settings → API Tokens) with the
 permissions of the level it is for (see [Two tokens](#two-tokens-enforced-by-vikunja)).
-Then pass the values as one JSON object on stdin:
+Then connect it:
 
 ```bash
-printf '%s' '{"url": "https://todos.example.com", "access": "write",
-  "token_ro": "<read-only token>", "token_rw": "<read/write token>"}' \
-  | ./scripts/addon.sh connect vikunja --instance team
-make hermes-reload
+./scripts/addon.sh connect vikunja --instance team
+```
+
+In a terminal `connect` turns the add-on on if it is off and asks for the URL
+and the two tokens (not echoed; Enter skips one). With both tokens it then asks
+`Let the agent make changes? [y/N]`, and Enter means `read`. With only the
+read-only token the access is `read`; with only the read/write token, answering
+no stores nothing. A script passes one JSON object on stdin instead, and is
+asked nothing:
+
+```bash
+./scripts/addon.sh connect vikunja --instance team < team.json
+```
+
+```json
+{"url": "https://todos.example.com", "access": "write",
+ "token_ro": "<read-only token>", "token_rw": "<read/write token>"}
 ```
 
 The slug (`team`) names the server `todos-team` and its key `TODOS_TEAM_KEY`.

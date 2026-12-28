@@ -55,6 +55,17 @@
 # line's restart is always empty (kept for clients that read it). disable also stops each `uses` service that addon_cli.py maps to a
 # compose service when `docker compose config --services` no longer lists it.
 #
+# connect on a terminal (stdin is one, and no --json or --endpoint) asks
+# instead. It refuses an existing slug without --force first, runs
+# `addon.sh enable` when the add-on is off, then asks for every
+# instances.settings entry with no default that isn't optional, and for an
+# entry with mcp.instances.auth the two keys (Enter to skip, one needed).
+# Secrets aren't echoed. After the check (or hook) it asks whether the agent
+# may make changes when the entry has an access setting, writeTools or
+# {access} in its URL; only y or Y means write. With only a read-only key it
+# isn't asked; with only a read-write key, declining stores nothing. EOF at a
+# prompt stores nothing.
+#
 # connect stages the values on stdin in data/addons/.staging.XXXXXX (mode
 # 0600, removed on exit; check uses .check.PID.XXXXXX) and checks them against
 # instances.settings. When the
@@ -341,13 +352,17 @@ cli_step() {
 STAGED=""
 # stage_stdin [NAME]: NAME starts the file's name after the dot.
 stage_stdin() {
+  stage_file "${1:-}"
+  cat > "$STAGED" || ev_fail command_failed "" "reading the values on stdin failed" ""
+}
+# stage_file [NAME]: makes STAGED, empty.
+stage_file() {
   local old
   old="$(umask)"
   umask 077
   STAGED="$(mktemp "${DATA_ROOT}/addons/.${1:-staging}.XXXXXX")" || STAGED=""
   umask "$old"
   [[ -n "$STAGED" ]] || ev_fail command_failed "" "could not create a staging file in ${DATA_ROOT}/addons" ""
-  cat > "$STAGED" || ev_fail command_failed "" "reading the values on stdin failed" ""
 }
 
 # The lock: data/addons/.lock, shared with scripts/env.sh. scripts/lib/stack-lock.sh
@@ -390,6 +405,7 @@ on_exit() {
     fail=1
     ev_error command_failed "$EV_STEP" "addon.sh stopped unexpectedly (exit ${rc})" "$EV_CUR_LOG"
   fi
+  tty_restore
   if [[ -n "$STAGED" ]]; then
     rm -f "$STAGED"
   fi
@@ -1108,14 +1124,79 @@ connect_endpoint() {
   EV_REPLACED="$replace" ev_done "$sid" connect
 }
 
+# connect_prompt SID SLUG: connect's part before the lock in a terminal: the
+# slug check, enable when the add-on is off (it takes the same lock), then the
+# questions.
+connect_prompt() {
+  local sid="$1"
+  require_new_slug "$sid" "$2" --slug-only
+  connect_info "$sid"
+  if ! truthy "$(env_get "$CONNECT_FLAG")"; then
+    printf '%s is off. Turning it on.\n' "$CONNECT_TITLE" >&2
+    "$BASH" "${ROOT}/scripts/addon.sh" enable "$sid" || exit $?
+  fi
+  connect_answers "$sid"
+}
+
+# stage_answers SID: the staged values from the answers.
+stage_answers() {
+  stage_file
+  # printf is a builtin, so the answers reach no argv.
+  printf '%s' "$PROMPT_LINES" > "$STAGED"
+  PROMPT_LINES=""
+  CLI_IN="$STAGED" cli_checked "" prompt-values "$1"
+  printf '%s\n' "$CLI_OUT" > "$STAGED"
+  CLI_OUT=""
+}
+
+# drop_new: removes what a connect hook stored for a new instance when the
+# write question gets no answer.
+DROP_NEW=()
+drop_new() {
+  addon_cli remove-instance "${DROP_NEW[@]}" < /dev/null > /dev/null 2>&1 || true
+}
+
+# connect_level SID SLUG: the write question, after the check, and the answer
+# put in the staged values. With only a read-only key it isn't asked; with only
+# a read-write key, declining ends the run with nothing stored.
+connect_level() {
+  local sid="$1" slug="$2" level="read"
+  [[ "$CONNECT_ASK" == 1 ]] || return 0
+  # A hook has run by now and may have stored a credential.
+  if [[ "$CHECK_APPLIES" == 0 && ${#replace_args[@]} -eq 0 ]]; then
+    DROP_NEW=("$sid" "$slug")
+    EV_ON_FAIL=drop_new
+  fi
+  if [[ "$GIVEN_RO" == 1 && "$GIVEN_RW" == 0 ]]; then
+    :
+  elif ask_access; then
+    level="write"
+  elif [[ "$GIVEN_RO" == 0 && "$GIVEN_RW" == 1 ]]; then
+    [[ -z "$EV_ON_FAIL" ]] || drop_new
+    EV_ON_FAIL=""
+    printf 'Read access needs a read-only key. Nothing was stored.\n' >&2
+    exit 0
+  fi
+  EV_ON_FAIL=""
+  CLI_IN="$STAGED" cli_checked "" staged-access "$sid" "$level"
+  printf '%s\n' "$CLI_OUT" > "$STAGED"
+  CLI_OUT=""
+}
+
 cmd_connect() {
-  local sid="${1:-}" slug
+  local sid="${1:-}" slug prompted=0
   [[ -n "$sid" ]] || usage_error "connect needs a short id"
   shift
   instance_args connect "$@"
   slug="$INSTANCE_SLUG"
+  if [[ -t 0 && "$EV_JSON" != 1 && "$INSTANCE_ENDPOINT_SET" != 1 ]]; then
+    prompted=1
+    # For the rest of the run: a trace would print the answers.
+    set +x
+    connect_prompt "$sid" "$slug"
+  fi
   addon_lock
-  stage_stdin
+  if [[ "$prompted" == 1 ]]; then stage_answers "$sid"; else stage_stdin; fi
   EV_REDACT="$STAGED"
   EV_REDACT_SID="$sid"
   if [[ "$INSTANCE_ENDPOINT_SET" == 1 ]]; then
@@ -1129,12 +1210,23 @@ cmd_connect() {
   HOOK_STDIN=/dev/null
   HOOK_REDACT=""
   run_check "$sid" "$slug"
+  if [[ "$prompted" == 1 ]]; then
+    if [[ "$CHECK_APPLIES" == 1 && "$CHECK_DONE" == 0 ]]; then
+      echo "Not checked: the add-on's service is off." >&2
+    else
+      echo "Connected." >&2
+    fi
+    connect_level "$sid" "$slug"
+  fi
   CLI_IN="$STAGED" cli_step register configure "$sid" --instance "$slug" ${replace_args[@]+"${replace_args[@]}"}
   reload_step
   # An add-on has a connect hook or a check, never both.
   EV_ACCOUNT="$HOOK_ACCOUNT" EV_MESSAGE="$HOOK_MESSAGE" EV_RESULT="${HOOK_RESULT:-$CHECK_RESULT}" \
     EV_INCLUDES="$CHECK_INCLUDES" EV_CHECKED="$(check_skipped)" \
     EV_REPLACED="${#replace_args[@]}" ev_done "$sid" connect "$HOOK_MCP"
+  if [[ "$prompted" == 1 && -n "$CONNECT_SKIPPED" ]]; then
+    printf "Other settings weren't asked for: %s. See %s.\n" "$CONNECT_SKIPPED" "$CONNECT_DOCS" >&2
+  fi
 }
 
 # check_skipped: ev_done's EV_CHECKED, 0 when there was a check and it didn't run.

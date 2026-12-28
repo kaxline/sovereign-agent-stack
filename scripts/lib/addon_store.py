@@ -570,6 +570,76 @@ def remove_instance(manifest: dict, data_root: Path, slug: str) -> None:
             (d / "secrets" / n).unlink()
 
 
+# --- access ------------------------------------------------------------------
+
+def _instance_entry(manifest: dict) -> dict | None:
+    return next((e for e in am.mcp_entries(manifest) if "instances" in e), None)
+
+
+def access_setting(manifest: dict) -> str | None:
+    """The instance setting mcp.instances.access names, or None."""
+    entry = _instance_entry(manifest)
+    ref = entry["instances"].get("access") if entry else None
+    return am.SETTING_REF_RE.fullmatch(ref).group(1) if ref else None
+
+
+def has_access_choice(manifest: dict) -> bool:
+    """Whether an instance has an access level to choose: the mcp.instances
+    entry names an access setting, has writeTools or has {access} in its URL."""
+    entry = _instance_entry(manifest)
+    return entry is not None and bool(access_setting(manifest) or entry.get("writeTools")
+                                      or "{access}" in entry["instances"]["url"])
+
+
+def access_change(manifest: dict, values: dict, level: str, have: set[str]) -> dict:
+    """The values apply_instance takes to give an instance LEVEL (read or
+    write): {<access setting>: level} when the entry names one, else
+    {"bind": ...} with each profile of the stored bind, or of mcp.profiles when
+    there is none, at rw or ro. api-server is always ro, and an endpoint
+    instance gets it only when its bind already names it. VALUES are the
+    instance's non-secret values and HAVE the names of its secrets."""
+    if not has_access_choice(manifest):
+        raise InputError("this add-on has one access level")
+    if level not in am.INSTANCE_ACCESS_LEVELS:
+        raise InputError("access must be read or write", "access")
+    entry = _instance_entry(manifest)
+    endpoint = am.is_endpoint(values)
+    if endpoint and level == "write" and values.get("access") != "write":
+        raise InputError("access: this instance is shared with this stack read-only; "
+                         "its owner has to share it with write access", "access")
+    use = am.INSTANCE_ACCESS_LEVELS[level]
+    auth = am.endpoint_auth(manifest, entry["instances"]) if endpoint else entry["instances"].get("auth")
+    if auth and auth["secret"][use] not in have:
+        name = auth["secret"][use]
+        label = instance_schema(manifest).get(name, {}).get("label", name)
+        raise InputError(f"{name}: {level} access needs the {label}", name)
+    # An endpoint instance's own `access` is what its share allows, so the
+    # level goes in its bind.
+    name = access_setting(manifest)
+    if name and not endpoint:
+        return {name: level}
+    stored = values.get("bind") if isinstance(values.get("bind"), dict) else None
+    bind = {}
+    for profile in stored if stored is not None else entry["profiles"]:
+        if profile != am.UNATTENDED_PROFILE:
+            bind[profile] = use
+        elif not endpoint or profile in (stored or {}):
+            bind[profile] = "ro"
+    return {"bind": bind}
+
+
+def access_values(manifest: dict, data_root: Path, slug: str, level: str) -> dict:
+    """access_change for stored instance SLUG."""
+    slug = _slug(slug)
+    d = addon_dir(data_root, manifest)
+    if slug not in slugs(d):
+        raise InputError(f"no instance {slug}", "slug")
+    names = {n for n, spec in instance_schema(manifest).items() if spec["type"] == "secret"}
+    names |= set(_endpoint_secret_names(manifest).values())
+    have = {n for n in names if _secret_set(d / "secrets" / f"{slug}.{n}")}
+    return access_change(manifest, instance_values(d, slug), level, have)
+
+
 # --- reads -------------------------------------------------------------------
 
 def missing(manifest: dict, data_root: Path) -> list[str]:

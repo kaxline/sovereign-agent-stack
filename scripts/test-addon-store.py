@@ -773,6 +773,72 @@ with tempfile.TemporaryDirectory() as tmp:
     check("hostPorts key is absent for an add-on without share.listen", "hostPorts" not in st.listing(TWENTY, Path(tmp), {})
           and "hostPorts" not in st.listing(FIXTURE, Path(tmp), {}))
 
+# access_values: what `connect`'s write question and `access` store.
+CALDAV = json.loads((ROOT / "addons" / "caldav" / "addon.json").read_text())
+ALIAS_M = json.loads((ROOT / "addons" / "email-alias" / "addon.json").read_text())
+ONE_LEVEL = copy.deepcopy(CALDAV)
+del am.mcp_entries(ONE_LEVEL)[0]["writeTools"]
+READ3 = {"default": "ro", "browser": "ro", "api-server": "ro"}
+WRITE3 = {"default": "rw", "browser": "rw", "api-server": "ro"}
+
+
+def stored_instance(root: Path, manifest: dict, values: dict, *secret_names: str) -> None:
+    d = st.addon_dir(root, manifest)
+    for part in ("instances", "secrets"):
+        (d / part).mkdir(parents=True, exist_ok=True)
+    (d / "instances" / "main.json").write_text(json.dumps(values))
+    for old in (d / "secrets").iterdir():
+        old.unlink()
+    for name in secret_names:
+        (d / "secrets" / f"main.{name}").write_text("k")
+
+
+def access_is(label: str, manifest: dict, values: dict, secrets: tuple, level: str, want) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        stored_instance(root, manifest, values, *secrets)
+        if isinstance(want, dict):
+            got = st.access_values(manifest, root, "main", level)
+            check(label, got == want, str(got))
+            st.apply_instance(manifest, root, "main", got)  # what `access` does with it
+        else:
+            try:
+                got = st.access_values(manifest, root, "main", level)
+            except st.InputError as exc:
+                check(label, want in str(exc), str(exc))
+            else:
+                check(label, False, f"accepted: {got}")
+
+
+KEYS = ("key_ro", "key_rw")
+access_is("access setting: write", TWENTY, {"access": "read"}, KEYS, "write", {"access": "write"})
+access_is("access setting: read", TWENTY, {}, KEYS, "read", {"access": "read"})
+access_is("write with no read-write key names its label", TWENTY, {}, ("key_ro",), "write", "Read-write API key")
+access_is("read with no read-only key names its label", TWENTY, {}, ("key_rw",), "read", "Read-only API key")
+access_is("Actual write, as budget.sh writes it", ACTUAL, {"server": "local"}, (), "write", {"bind": WRITE3})
+access_is("Actual read", ACTUAL, {"bind": WRITE3}, (), "read", {"bind": READ3})
+access_is("a stored bind's profiles only", ACTUAL, {"bind": {"default": "ro"}}, (), "write",
+          {"bind": {"default": "rw"}})
+access_is("CalDAV read: both profiles at ro", CALDAV, {}, (), "read", {"bind": {"default": "ro", "browser": "ro"}})
+access_is("writeTools is enough to choose", ALIAS_M, {}, (), "write", {"bind": {"default": "rw", "browser": "rw"}})
+SHARED = {"endpoint": "http://192.0.2.5:8080", "access": "read", "trust": "trusted"}
+access_is("shared read-only refuses write", ACTUAL, SHARED, ("session_token",), "write", "shared")
+ENDPOINT_KEYS = tuple(am.endpoint_auth(ACTUAL, am.mcp_entries(ACTUAL)[0]["instances"])["secret"].values())
+access_is("shared read-write: api-server stays absent", ACTUAL,
+          {**SHARED, "access": "write", "bind": {"default": "ro", "browser": "ro"}}, ENDPOINT_KEYS, "write",
+          {"bind": {"default": "rw", "browser": "rw"}})
+access_is("shared with no bind: api-server is not added", ACTUAL, {**SHARED, "access": "write"}, ENDPOINT_KEYS,
+          "write", {"bind": {"default": "rw", "browser": "rw"}})
+access_is("shared with api-server bound keeps it at ro", ACTUAL, {**SHARED, "bind": READ3}, ENDPOINT_KEYS,
+          "read", {"bind": READ3})
+access_is("an add-on with one level is refused", ONE_LEVEL, {}, (), "read", "one access level")
+access_is("a level other than read or write is refused", CALDAV, {}, (), "admin", "read or write")
+check("has an access choice", [st.has_access_choice(m) for m in (TWENTY, ACTUAL, CALDAV, ALIAS_M, ONE_LEVEL)]
+      == [True, True, True, True, False])
+with tempfile.TemporaryDirectory() as tmp:
+    raises("access_values: an unknown slug", st.InputError,
+           lambda: st.access_values(CALDAV, Path(tmp), "nobody", "read"), setting="slug")
+
 if failures:
     print(f"{failures} failed")
     sys.exit(1)

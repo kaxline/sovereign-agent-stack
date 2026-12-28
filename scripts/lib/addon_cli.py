@@ -49,9 +49,24 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         connect hook. An endpoint instance with --stored exits 2.
     check-result SID EXIT
         Reads the probe's stdout on stdin, EXIT its container's status, and
-        prints four lines: an error code (empty on success), its message, the
-        `result` as compact JSON and `writeIncludes` as compact JSON, each empty
-        when there is none (addon_check.reply).
+        prints five lines: an error code (empty on success), its message, the
+        `result` as compact JSON and `writeIncludes` as compact JSON
+        (addon_check.reply), then the counts above zero as "2 locks, 4
+        scripts". Each is empty when there is none.
+    prompts SID
+        What connect asks in a terminal, one tab-separated line per question:
+        name, type, label, options (comma-separated) and required or key
+        (addon_prompts.questions). An add-on without an mcp.instances entry
+        exits 2.
+    connect-info SID
+        "key<TAB>value" lines: title, flag, ask, ro, rw, skipped and docs
+        (addon_prompts.info).
+    prompt-values SID
+        The instance values as JSON from "name=value" lines on stdin
+        (addon_prompts.staged). They hold secrets.
+    staged-access SID LEVEL
+        The JSON instance values on stdin with access LEVEL, read or write, as
+        the access setting or `bind` (addon_store.access_change).
     remove-instance SID SLUG
         Deletes the instance's file and secrets.
     check-instance SID SLUG [--slug-only] [--kind]
@@ -200,6 +215,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import addon_check  # noqa: E402
 import addon_manifest as am  # noqa: E402
+import addon_prompts  # noqa: E402
 import addon_store as store  # noqa: E402
 import addon_view  # noqa: E402
 import compose_text  # noqa: E402
@@ -429,6 +445,34 @@ def cmd_remove_instance(args) -> None:
     store.remove_instance(manifest, args.data_root, args.slug)
 
 
+def cmd_prompts(args) -> None:
+    """One line per terminal question, tab-separated: name, type, label,
+    options (comma-separated), required or key."""
+    for row in addon_prompts.questions(_manifest(args.addons_dir, args.sid)):
+        print("\t".join(clean_line(field) for field in row))
+
+
+def cmd_connect_info(args) -> None:
+    for key, value in addon_prompts.info(_manifest(args.addons_dir, args.sid)):
+        print(f"{key}\t{clean_line(value)}")
+
+
+def cmd_prompt_values(args) -> None:
+    """The staged JSON from the "name=value" lines on stdin."""
+    manifest = _manifest(args.addons_dir, args.sid)
+    try:
+        text = sys.stdin.buffer.read().decode("utf-8")
+    except UnicodeDecodeError:
+        raise Fail("a value is not valid UTF-8 text") from None
+    _dump(addon_prompts.staged(manifest, text))
+
+
+def cmd_staged_access(args) -> None:
+    """The staged JSON on stdin with access LEVEL put where it is kept."""
+    manifest = _manifest(args.addons_dir, args.sid)
+    _dump(addon_prompts.with_access(manifest, _stdin_object(), args.level))
+
+
 def cmd_check_instance(args) -> None:
     manifest = _manifest(args.addons_dir, args.sid)
     slug = store.slug(args.slug)
@@ -469,10 +513,13 @@ def cmd_check_request(args) -> None:
 
 
 def cmd_check_result(args) -> None:
-    """Four lines: error code, message, result and writeIncludes."""
+    """Five lines: error code, message, result, writeIncludes, and the counts
+    above zero as a terminal shows them."""
     manifest = _manifest(args.addons_dir, args.sid)
     text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-    for item in addon_check.reply(manifest, text, args.exit, clean_line, _hook_result_object):
+    reply = addon_check.reply(manifest, text, args.exit, clean_line, _hook_result_object)
+    counts = ", ".join(f"{i['count']} {i['label']}" for i in json.loads(reply[3] or "[]") if i["count"])
+    for item in (*reply, counts):
         print(item.replace("\n", " "))
 
 
@@ -1166,6 +1213,15 @@ def main(argv: list[str]) -> int:
     s.add_argument("--slug-only", action="store_true")
     s.add_argument("--kind", action="store_true")
     s.set_defaults(func=cmd_check_instance)
+    for name, func in (("prompts", cmd_prompts), ("connect-info", cmd_connect_info),
+                       ("prompt-values", cmd_prompt_values)):
+        s = sub.add_parser(name)
+        s.add_argument("sid")
+        s.set_defaults(func=func)
+    s = sub.add_parser("staged-access")
+    s.add_argument("sid")
+    s.add_argument("level")
+    s.set_defaults(func=cmd_staged_access)
     s = sub.add_parser("check-request")
     s.add_argument("sid")
     s.add_argument("slug")

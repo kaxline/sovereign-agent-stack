@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# The connection check behind scripts/addon.sh's connect and check. Source it
-# after lib/addon-events.sh; it uses addon.sh's cli_checked and env_flags_json.
+# The connection check behind scripts/addon.sh's connect and check, and
+# connect's terminal prompts. Source it after lib/addon-events.sh; it uses
+# addon.sh's cli_checked and env_flags_json.
 #
 # bash 3.2 compatible.
 
@@ -13,6 +14,124 @@ CHECK_APPLIES=0
 CHECK_DONE=0
 CHECK_RESULT=""
 CHECK_INCLUDES=""
+# The counts above zero as a terminal shows them, or empty.
+CHECK_SUMMARY=""
+
+# The terminal. Prompts go to stderr and are read from /dev/tty.
+# TTY_SAVED holds the settings `stty -g` printed while echo is off.
+TTY_SAVED=""
+PROMPT_ANSWER=""
+# tty_restore: turns echo back on. addon.sh's EXIT trap calls it, which covers
+# SIGINT and SIGTERM at a hidden prompt (their traps end in exit).
+tty_restore() {
+  [[ -n "$TTY_SAVED" ]] || return 0
+  stty "$TTY_SAVED" < /dev/tty || true
+  TTY_SAVED=""
+  printf '\n' >&2
+}
+
+# prompt_read HIDDEN PROMPT: asks PROMPT and sets PROMPT_ANSWER to the line,
+# trimmed of spaces, tabs, CR and newlines at both ends. With HIDDEN 1 the
+# terminal doesn't echo it. EOF (Ctrl-D) ends the run.
+prompt_read() {
+  local blank=$' \t\r\n' ok=1
+  PROMPT_ANSWER=""
+  if [[ "$1" == 1 ]]; then
+    TTY_SAVED="$(stty -g < /dev/tty)" || ev_fail command_failed "" "could not read the terminal's settings" ""
+    # Before the prompt, so nothing typed after it can echo.
+    stty -echo < /dev/tty || ev_fail command_failed "" "could not hide the input" ""
+  fi
+  printf '%s' "$2" >&2
+  IFS= read -r PROMPT_ANSWER < /dev/tty || ok=0
+  if [[ "$ok" == 0 ]]; then
+    [[ -n "$TTY_SAVED" ]] || printf '\n' >&2
+    tty_restore
+    ev_fail bad_input "" "no more input; nothing was stored" ""
+  fi
+  tty_restore
+  PROMPT_ANSWER="${PROMPT_ANSWER#"${PROMPT_ANSWER%%[!$blank]*}"}"
+  PROMPT_ANSWER="${PROMPT_ANSWER%"${PROMPT_ANSWER##*[!$blank]}"}"
+}
+
+# The add-on as `addon_cli connect-info` describes it, set by connect_info.
+CONNECT_TITLE=""
+CONNECT_FLAG=""
+CONNECT_ASK=0
+CONNECT_RO=""
+CONNECT_RW=""
+CONNECT_SKIPPED=""
+CONNECT_DOCS=""
+# connect_info SID
+connect_info() {
+  local key value
+  cli_checked "" connect-info "$1"
+  while IFS=$'\t' read -r key value; do
+    case "$key" in
+      title) CONNECT_TITLE="$value" ;;
+      flag) CONNECT_FLAG="$value" ;;
+      ask) CONNECT_ASK="$value" ;;
+      ro) CONNECT_RO="$value" ;;
+      rw) CONNECT_RW="$value" ;;
+      skipped) CONNECT_SKIPPED="$value" ;;
+      docs) CONNECT_DOCS="$value" ;;
+    esac
+  done <<EOF_INFO
+$CLI_OUT
+EOF_INFO
+}
+
+# connect_answers SID: asks each of `addon_cli prompts`' questions and sets
+# PROMPT_LINES to "name=value" lines, without the keys left out, and
+# GIVEN_RO and GIVEN_RW. The answers hold secrets: the caller turns xtrace off.
+PROMPT_LINES=""
+GIVEN_RO=0
+GIVEN_RW=0
+connect_answers() {
+  local questions line name type label options kind hidden prompt
+  cli_checked "" prompts "$1"
+  questions="$CLI_OUT"
+  PROMPT_LINES=""
+  GIVEN_RO=0
+  GIVEN_RW=0
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    # Split by hand: read would merge the tabs around an empty field.
+    name="${line%%$'\t'*}"; line="${line#*$'\t'}"
+    type="${line%%$'\t'*}"; line="${line#*$'\t'}"
+    label="${line%%$'\t'*}"; line="${line#*$'\t'}"
+    options="${line%%$'\t'*}"; kind="${line#*$'\t'}"
+    hidden=0
+    prompt="$label"
+    [[ -z "$options" ]] || prompt="${prompt} (${options//,/, })"
+    if [[ "$type" == secret ]]; then
+      hidden=1
+      if [[ "$kind" == key ]]; then prompt="${prompt} (hidden, Enter to skip)"; else prompt="${prompt} (hidden)"; fi
+    fi
+    while :; do
+      prompt_read "$hidden" "${prompt}: "
+      if [[ -z "$PROMPT_ANSWER" ]]; then
+        [[ "$kind" != key ]] || break
+      elif [[ -z "$options" ]] || [[ "$PROMPT_ANSWER" != *,* && ",${options}," == *",${PROMPT_ANSWER},"* ]]; then
+        break
+      fi
+    done
+    [[ -n "$PROMPT_ANSWER" ]] || continue
+    [[ "$name" != "$CONNECT_RO" ]] || GIVEN_RO=1
+    [[ "$name" != "$CONNECT_RW" ]] || GIVEN_RW=1
+    PROMPT_LINES="${PROMPT_LINES}${name}=${PROMPT_ANSWER}"$'\n'
+    PROMPT_ANSWER=""
+  done <<EOF_QUESTIONS
+$questions
+EOF_QUESTIONS
+}
+
+# ask_access: the write question, after what write access would include when
+# the check counted anything. 0 for y or Y only.
+ask_access() {
+  [[ -z "$CHECK_SUMMARY" ]] || printf 'Write access would include: %s\n' "$CHECK_SUMMARY" >&2
+  prompt_read 0 'Let the agent make changes? [y/N] '
+  [[ "$PROMPT_ANSWER" == [yY] ]]
+}
 
 # probe_exec SID REQUEST PARSED: runs scripts/lib/addon_probe.py on REQUEST in a
 # one-off container of the hermes service, which has Hermes' networks and
@@ -38,6 +157,7 @@ run_check() {
   CHECK_DONE=0
   CHECK_RESULT=""
   CHECK_INCLUDES=""
+  CHECK_SUMMARY=""
   [[ -z "$stored" ]] || in=""
   CLI_IN="$in" cli_checked check check-request "$sid" "$slug" ${stored:+--stored} --flags "$(env_flags_json)"
   case "$CLI_OUT" in
@@ -62,6 +182,7 @@ run_check() {
   CHECK_RESULT="$(sed -n 3p "$parsed")"
   # shellcheck disable=SC2034 # read by addon.sh
   CHECK_INCLUDES="$(sed -n 4p "$parsed")"
+  CHECK_SUMMARY="$(sed -n 5p "$parsed")"
   # shellcheck disable=SC2034 # read by addon.sh
   CHECK_DONE=1
 }

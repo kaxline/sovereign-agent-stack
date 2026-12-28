@@ -6,13 +6,25 @@ Only alias services reachable on the internet are supported: hosted SimpleLogin 
 
 ## Connecting an account
 
+For addy.io:
+
 ```bash
-scripts/addon.sh enable email-alias
-read -rs ALIAS_KEY                   # the API key from the service's settings page; not echoed
-printf '{"service": "addy", "api_key": "%s"}' "$ALIAS_KEY" \
-  | scripts/addon.sh connect email-alias --instance home
-unset ALIAS_KEY
+scripts/addon.sh connect email-alias --instance home
 ```
+
+In a terminal `connect` turns the add-on on if it is off, asks for the service (`simplelogin` or `addy`) and the API key from the service's settings page (not echoed), checks the key, then asks `Let the agent make changes? [y/N]`. Enter means read, which leaves the agent `alias_list` only; answer `y` so it can make and disable aliases.
+
+It doesn't ask for `url`, `domain` or `extra_mailbox`. SimpleLogin needs `url`, so connect it with one JSON object on stdin, which asks nothing and gives `default` and `browser` all three tools:
+
+```bash
+scripts/addon.sh connect email-alias --instance home < alias.json
+```
+
+```json
+{"service": "simplelogin", "url": "https://app.simplelogin.io", "api_key": "your-api-key"}
+```
+
+Delete `alias.json` afterwards; it holds the key.
 
 | Setting | Required | Meaning |
 |---|---|---|
