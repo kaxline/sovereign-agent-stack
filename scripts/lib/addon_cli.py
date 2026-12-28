@@ -22,7 +22,9 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         writes addon.sh makes: the gate flags of bool settings given, only
         while builtin.flag is 1 in --flags (the .env flags, as for list).
         Always {} for an instance or a disabled add-on; plan-enable restores
-        gate flags from the stored settings.
+        gate flags from the stored settings. For an instance, values holding the
+        access setting or `bind` also print a note on stderr that Hermes isn't
+        reloaded.
     connect-endpoint SID SLUG --endpoint URL [--replace]
         Stores SLUG as an endpoint instance (addon_store.apply_endpoint_instance)
         from the JSON {"access", "trust", "bind", "ro", "rw"} on stdin; trust
@@ -67,6 +69,9 @@ runs in the Hermes image through stack_python, so the host needs no python3.
     staged-access SID LEVEL
         The JSON instance values on stdin with access LEVEL, read or write, as
         the access setting or `bind` (addon_store.access_change).
+    access-values SID SLUG LEVEL
+        The values that give stored instance SLUG access LEVEL, read or write
+        (addon_store.access_values), or why it can't have it (exit 2).
     remove-instance SID SLUG
         Deletes the instance's file and secrets.
     check-instance SID SLUG [--slug-only] [--kind]
@@ -362,6 +367,8 @@ def cmd_configure(args) -> None:
     else:
         store.apply_instance(manifest, args.data_root, args.instance, values, replace=args.replace)
         flags = {}
+        if values.keys() & {"bind", store.access_setting(manifest)}:
+            print("note: Hermes isn't reloaded; addon.sh access does both", file=sys.stderr)
     _dump({"flags": flags})
 
 
@@ -471,6 +478,11 @@ def cmd_staged_access(args) -> None:
     """The staged JSON on stdin with access LEVEL put where it is kept."""
     manifest = _manifest(args.addons_dir, args.sid)
     _dump(addon_prompts.with_access(manifest, _stdin_object(), args.level))
+
+
+def cmd_access_values(args) -> None:
+    manifest = _manifest(args.addons_dir, args.sid)
+    _dump(store.access_values(manifest, args.data_root, args.slug, args.level))
 
 
 def cmd_check_instance(args) -> None:
@@ -1222,6 +1234,11 @@ def main(argv: list[str]) -> int:
     s.add_argument("sid")
     s.add_argument("level")
     s.set_defaults(func=cmd_staged_access)
+    s = sub.add_parser("access-values")
+    s.add_argument("sid")
+    s.add_argument("slug")
+    s.add_argument("level")
+    s.set_defaults(func=cmd_access_values)
     s = sub.add_parser("check-request")
     s.add_argument("sid")
     s.add_argument("slug")

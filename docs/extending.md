@@ -962,6 +962,7 @@ a changelog entry.
 | `connect <short-id> --instance <slug> [--force] [--json] < values.json` | Checks the values, runs the manifest's `instances.connect` hook (without one, [checks the connection](#checking-a-connection)), stores the instance, reloads Hermes. `--force` replaces an existing instance; see [Replacing an instance](#replacing-an-instance) |
 | `connect <short-id> --instance <slug> --endpoint <url> [--force] [--json] < credentials.json` | Registers an instance of an add-on with a `share` block by the MCP endpoint another stack serves it at, without the `connect` hook or its check. See [Endpoint instances](#endpoint-instances) |
 | `check <short-id> --instance <slug> [--json] [< values.json]` | Runs the [connection check](#checking-a-connection) on the values on stdin, or on the stored instance when stdin is empty or a terminal. Stores nothing, doesn't reload, takes no lock |
+| `access <short-id> --instance <slug> read\|write [--json]` | Changes what the agent may do with a stored instance and reloads Hermes; see [Changing access](#changing-access) |
 | `instances <short-id> --json` | Works for any add-on with instances and reports no values. Prints one JSON object per stored instance, one per line: `slug`, `on`, `access`, `trust` (`trusted` or `untrusted`), `url`, `header`, `scheme`, `levels` (`{"ro": bool, "rw": bool}`, whether that level's key file exists), `endpoint` (bool) and `urls` (`{"ro", "rw"}`, below). `on` comes from the `default` profile's `instances-plan` line. `url` comes from the same line computed with the add-on's flag on, so an instance that is off only because the add-on is disabled still reports its URL; gates still apply. `url` is the MCP URL as a client on the stack's host reaches it: a compose service becomes `127.0.0.1:<published port>` (`null` when no port is published), `host.docker.internal` becomes `127.0.0.1`, any other host is unchanged. When `docker compose config` fails, a host without a dot is taken for a compose service and gives `null`. `url` is also `null` when the plan gives none, for example a gated-off instance. `urls` gives the URL for each level; where the URL template has no `{access}` both entries equal `url`. With `{access}` (Actual), each level's URL is the published port of that level's `share.listen` service, `null` when it publishes none or when the service's gate flag is off in `.env` (the compose config lists gated services whatever the flag says), and `rw` is also `null` when the instance isn't served read-write (no `rw` in its `bind` and no `share: "rw"`); `url` is then the entry for the instance's own level. For an add-on with `share.auth`, `header` and `scheme` come from it and `levels` says whether that level's token file exists, the instance is served at that level and the level's listen service's gate flag is on. No key value is printed. Takes no lock |
 | `secret <short-id> --instance <slug> --level ro\|rw` | Prints the instance's key for that level with no trailing newline, for an add-on with a `share` block; for one with `share.auth`, that level's server token, refused for `rw` when the instance isn't served read-write; for an endpoint instance, the credential it was connected with. Exits 2 with nothing on stdout and a reason on stderr when the add-on has no `share` block, the slug is unknown or invalid, the level is not `ro` or `rw`, or that level has no key. Takes no lock and writes no log line; no other command prints a key |
 | `disconnect <short-id> --instance <slug> [--json]` | Runs `instances.disconnect` (not for an endpoint instance), removes the instance, reloads Hermes |
@@ -1036,7 +1037,9 @@ setting's `min`. Plain settings go to
 the add-on's own flag is on; while the add-on is disabled the value is stored
 and the next `enable` writes the flag from it. A gate flag changed through
 `configure` takes effect at the next `enable`, so call `enable` after
-`configure`. Instance `configure` never writes flags.
+`configure`. Instance `configure` never writes flags and doesn't reload Hermes. When
+its values hold the add-on's access setting or `bind`, it prints `note: Hermes
+isn't reloaded; addon.sh access does both` on stderr.
 
 Actual's and Twenty's `local` settings are such bools: they own
 `ACTUAL_LOCAL_ENABLED` and `TWENTY_LOCAL_ENABLED`, which start the bundled
@@ -1118,7 +1121,7 @@ names the setting and never its value. A usage error starts with
 
 ### JSON lines
 
-`enable`, `disable`, `connect`, `check`, `disconnect` and `remove` take `--json`. Then
+`enable`, `disable`, `connect`, `check`, `access`, `disconnect` and `remove` take `--json`. Then
 stdout carries one JSON object per line and nothing else, and the run ends
 with exactly one `done` or `error` line. Without `--json` those commands print
 their step output to stderr and nothing to stdout.
@@ -1146,7 +1149,8 @@ then the services), `stop` (gated services whose gate is off), `init`,
 `reload`. `disable` runs `flags`, `stop`, `reload`, then `delete` with
 `--purge`. `connect` and `disconnect`
 run `check` (the hook or the connection check), `register` (store or remove
-the instance) and `reload`. `check` runs `check` alone.
+the instance) and `reload`. `check` runs `check` alone. `access` runs `check`
+(for `write` only), `register` and `reload`.
 `remove` runs `delete`.
 
 `done`:
@@ -1166,7 +1170,8 @@ secret value in it is `[redacted]`. `result` appears on `enable` and
 `connect` when the `init` or `connect` hook's `done` line has a `result`
 object with at least one value kept (see [Hooks](#hooks)). `replaced: true`
 appears when `connect --force` replaced an existing instance. `writeIncludes`
-and `checked` come from the [connection check](#checking-a-connection). An `enable` that
+and `checked` come from the [connection check](#checking-a-connection), which
+`access` runs too; `access` reports no `mcp` names. An `enable` that
 skips a recorded `init` gets neither the hook's names, its message nor its
 result.
 `addon.sh` does not wait for MCP servers. The caller waits until each name in
@@ -1244,7 +1249,7 @@ name exits 4.
 
 ### Lock and rollback
 
-`configure`, `enable`, `disable`, `connect`, `disconnect` and `remove` hold
+`configure`, `enable`, `disable`, `connect`, `access`, `disconnect` and `remove` hold
 `data/addons/.lock` while they run, as does `scripts/env.sh`. It is a symlink
 whose target names the holder, `PID:CLIENT:EPOCH`, so it is created together
 with its owner. Set `STACK_CLIENT` to a name for the calling app or device
@@ -1362,6 +1367,40 @@ the check counted what write access includes, `writeIncludes`:
 When the URL is on one of the add-on's own services and the add-on or that
 service's gate is off, nothing can answer: `connect` stores the instance
 unchecked and `done` has `"checked":false`.
+
+### Changing access
+
+```sh
+scripts/addon.sh access <short-id> --instance <slug> read|write
+```
+
+The level goes in the instance's access setting when `mcp.instances.access`
+names one. Otherwise it goes in the instance's `bind`: each profile of the
+stored `bind`, or of `mcp.profiles` when there is none, at `ro` for `read` and
+`rw` for `write`. `api-server` stays `ro`, and an endpoint instance gets it
+only when its `bind` already names it. An endpoint instance always uses `bind`,
+because its `access` setting records what the share allows.
+
+These are refused with `bad_input` before the server is contacted: an add-on
+with one access level (no access setting, no `writeTools` and no `{access}` in
+its URL), `write` without the read/write key, `read` without the read-only key,
+and `write` on an instance shared with this stack read-only. An unknown slug is
+`not_found` (exit 2).
+
+`write` first runs the [connection check](#checking-a-connection) on the stored
+instance; an endpoint instance and an add-on with a `connect` hook have none.
+On a terminal without `--json` it then shows what write access includes and
+asks `Let the agent make changes? [y/N]`. Only `y` or `Y` goes on; anything
+else exits 0 and changes nothing. With `--json`, or with no terminal on stdin,
+`write` applies without asking. To show the counts before offering write
+access, a client calls `check`, which returns the same `writeIncludes`. `read`
+runs no check, so access can be lowered while the server is down.
+
+The command then stores the level (step `register`) and reloads Hermes (step
+`reload`), also when the instance already had that level. If the reload fails,
+the level stays stored, Hermes still has the old tools, and the error message
+says so; run the command again. The `done` line has `"action":"access"`, and
+`result`, `writeIncludes` and `"checked":false` as `connect` does.
 
 ### Replacing an instance
 

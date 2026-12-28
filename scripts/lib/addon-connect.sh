@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# The connection check behind scripts/addon.sh's connect and check, and
-# connect's terminal prompts. Source it after lib/addon-events.sh; it uses
+# The connection check behind scripts/addon.sh's connect, check and access, and
+# the terminal prompts of connect and access. Source it after lib/addon-events.sh; it uses
 # addon.sh's cli_checked and env_flags_json.
 #
 # bash 3.2 compatible.

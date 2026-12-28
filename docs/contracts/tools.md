@@ -229,8 +229,9 @@ entries' URLs and its `mcp.instances` URLs without placeholders.
 ## Lifecycle CLI
 
 `scripts/addon.sh` lists, configures, enables, disables, connects and
-disconnects instances, runs commands, and removes add-ons. `enable`,
-`disable`, `connect`, `disconnect` and `remove` take `--json`, which prints one
+disconnects instances, checks a connection, changes an instance's access, runs
+commands, and removes add-ons. `enable`, `disable`, `connect`, `check`,
+`access`, `disconnect` and `remove` take `--json`, which prints one
 JSON object per line and ends with one `done` or `error` line. Commands, exit
 codes, line shapes, hooks and locking are in
 [extending.md](../extending.md#add-ons-scriptsaddonsh).

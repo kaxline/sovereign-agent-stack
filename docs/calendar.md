@@ -46,6 +46,8 @@ A script passes the values as one JSON object on stdin instead, and is asked not
 
 run `scripts/addon.sh connect caldav --instance work < work.json`. Delete `work.json` afterwards; it holds the password.
 
+To change an account's access later, run `scripts/addon.sh access caldav --instance work read` or `... write`; it reloads Hermes ([Changing access](extending.md#changing-access)).
+
 Disconnecting removes the account, its `caldav-<slug>` entries and its `CALDAV_<SLUG>_PASSWORD` keys on the next bootstrap, which `disconnect` runs.
 
 ## Calendars registered by other clients

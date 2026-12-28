@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""`addon.sh connect` in a terminal: prompts, hidden input, the write question.
+"""`addon.sh connect` and `access` in a terminal: prompts, hidden input, the write
+question.
 
 Each case runs scripts/addon.sh on its own pseudo-terminal in its own scratch
 stack, with host python3 and a stub docker that answers the connection check
@@ -589,7 +590,99 @@ def typed_json(*args: str):
     return run
 
 
+# --- access -------------------------------------------------------------------
+
+BOUND_RO = {"server": "local", "bind": {"default": "ro", "browser": "ro", "api-server": "ro"}}
+CAL_STORED = {"url": "https://example.com/dav/", "username": "alice-example", "bind": RO}
+
+
+def put(case: Case, sid: str, values: dict, **secrets: str) -> None:
+    """A stored instance `main` of SID."""
+    for part in ("instances", "secrets"):
+        (case.store / sid / part).mkdir(parents=True, exist_ok=True)
+    (case.store / sid / "instances" / "main.json").write_text(json.dumps(values))
+    for name, value in secrets.items():
+        (case.store / sid / "secrets" / f"main.{name}").write_text(value)
+
+
+def change_access(case: Case, level: str = "write", *args: str, sid: str = "caldav") -> Case:
+    if sid == "caldav":
+        put(case, "caldav", CAL_STORED, password=PASSWORD)
+        return caldav(case, level, *args, command="access", line=INCLUDES)
+    return case.start(sid, level, *args, command="access")
+
+
+def access_answer(answer: str, bind: dict):
+    def run(case: Case) -> None:
+        change_access(case)
+        case.expect("Connected.")
+        case.expect("Write access would include: 2 locks, 4 scripts\n")
+        case.answer(QUESTION, answer)
+        text = case.finish(0)
+        assert case.instance("caldav") == {**CAL_STORED, "bind": bind}, case.instance("caldav")
+        assert case.reloaded() == (bind == RW), "reload"
+        assert ("Access is unchanged." in text) == (bind == RO), text
+    return run
+
+
+def stop_access_question(stop):
+    def run(case: Case) -> None:
+        change_access(case)
+        case.expect(QUESTION)
+        assert (case.store / ".lock").is_symlink(), "no lock at the question"
+        settle()
+        stop(case)
+        case.finish(2 if stop is eof else 4)
+        assert case.instance("caldav") == CAL_STORED, case.instance("caldav")
+        assert not case.reloaded(), "Hermes was reloaded"
+    return run
+
+
+def case_access_read(case: Case) -> None:
+    change_access(case, "read")
+    text = case.finish(0)
+    assert QUESTION not in text and not case.probed(), text
+    assert case.reloaded()
+
+
+def case_access_json(case: Case) -> None:
+    change_access(case, "write", "--json")
+    text = case.finish(0)
+    assert QUESTION not in text and case.probed(), text
+    assert case.instance("caldav")["bind"] == RW
+    assert case.reloaded()
+
+
+def case_access_hook(case: Case) -> None:
+    """A connect hook: no check, and still the question."""
+    put(case, "bound", BOUND_RO)
+    change_access(case, sid="bound")
+    case.answer(QUESTION, "y")
+    case.finish(0)
+    assert not case.probed() and not case.hook_stdin.exists(), "a check or the hook ran"
+    assert case.instance("bound")["bind"] == {"default": "rw", "browser": "rw", "api-server": "ro"}
+    assert case.reloaded()
+
+
+def case_access_endpoint(case: Case) -> None:
+    values = {"endpoint": "http://192.0.2.5:8080", "access": "write", "bind": {"default": "ro"}}
+    put(case, "keyed", values, key_ro=KEY_RO, key_rw=KEY_RW)
+    change_access(case, sid="keyed")
+    case.answer(QUESTION)
+    text = case.finish(0)
+    assert not case.probed(), "an endpoint instance was checked"
+    assert case.instance("keyed") == values and not case.reloaded(), text
+
+
 CASES = {
+    "access_enter": access_answer("", RO),
+    "access_y": access_answer("y", RW),
+    "access_ctrl_c_at_question": stop_access_question(ctrl_c),
+    "access_eof_at_question": stop_access_question(eof),
+    "access_read": case_access_read,
+    "access_json_on_a_terminal": case_access_json,
+    "access_hook": case_access_hook,
+    "access_endpoint": case_access_endpoint,
     "enter_means_read": write_answer("", RO),
     "y_means_write": write_answer("y", RW),
     "other_text_means_read": write_answer("yes please", RO),

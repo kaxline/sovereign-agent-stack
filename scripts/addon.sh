@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR
 # List, configure, enable, disable, connect, disconnect and run built-in add-ons
-# (addons/<id>/addon.json).
+# (addons/<id>/addon.json), and change an instance's access.
 # This is the interface Boundary calls; scripts/lib/addon_cli.py does the
 # parsing and file work in the Hermes image (stack_python), so the host needs
 # only bash and the container engine.
@@ -14,6 +14,7 @@
 #   scripts/addon.sh connect <short-id> --instance <slug> [--force] [--json] < values.json
 #   scripts/addon.sh connect <short-id> --instance <slug> --endpoint <url> [--force] [--json] < credentials.json
 #   scripts/addon.sh check <short-id> --instance <slug> [--json] [< values.json]
+#   scripts/addon.sh access <short-id> --instance <slug> read|write [--json]
 #   scripts/addon.sh disconnect <short-id> --instance <slug> [--json]
 #   scripts/addon.sh remove <short-id> --delete-data [--json]
 #   scripts/addon.sh run <short-id> <command> [--instance <slug>]
@@ -103,6 +104,22 @@
 # and doesn't reload. An unknown slug with no values is not_found (exit 2); an
 # add-on without a check and a stored endpoint instance are bad_input.
 #
+# access changes what the agent may do with a stored instance: the instance's
+# access setting when mcp.instances.access names one, else its `bind` (each
+# profile of the stored bind, or of mcp.profiles, at ro or rw; api-server never
+# rw, and never added to an endpoint instance). An unknown slug is not_found
+# (exit 2). An add-on with one access level, a missing key and `write` on an
+# instance shared with this stack read-only are bad_input, before anything is
+# contacted. write runs the connection check on the stored instance (none for
+# an endpoint instance or a connect hook; with the add-on's service off, done
+# has "checked":false) and, on a terminal without --json, asks whether the
+# agent may make changes: only y or Y goes on, anything else exits 0 with
+# nothing changed. Without a terminal and without --json, write applies without
+# asking. read runs no check and never asks. Then step register stores the
+# level and step reload reloads Hermes, also when the instance already had that
+# level. A failed reload leaves the level stored. configure --instance doesn't
+# reload; it says so on stderr when the values hold the access setting or `bind`.
+#
 # connect --endpoint registers a share that another stack serves at <url> (an
 # add-on with a `share` block). stdin is {"access": "read"|"write", "trust":
 # "trusted"|"untrusted", "bind": {PROFILE: ro|rw}, "ro": KEY, "rw": KEY}; access
@@ -130,9 +147,9 @@
 # step, then one `done` or `error` line. Step output goes to stderr without
 # --json.
 #
-# configure, enable, disable, connect, disconnect and remove hold data/addons/.lock
-# (a symlink to their PID) while they run; a second call fails with busy. A
-# failed or interrupted enable writes the flags back as they were, syncs
+# configure, enable, disable, connect, access, disconnect and remove hold
+# data/addons/.lock (a symlink to their PID) while they run; a second call
+# fails with busy. A failed or interrupted enable writes the flags back as they were, syncs
 # COMPOSE_PROFILES and stops the services if the add-on was off, and its
 # error line has "rolledBack":true. A hook's error line may carry a positive
 # integer "retryAfter" (seconds); the add-on's error line then has the same
@@ -298,15 +315,15 @@ reload_hermes() {
   hermes_bootstraps_forced || return 1
   ./scripts/vault.sh reload-plugins || return 2
 }
-# reload_step: reload_hermes as step reload. A bootstrap failure is
-# compose_failed, a reload-plugins failure command_failed.
+# reload_step [NOTE]: reload_hermes as step reload. A bootstrap failure is
+# compose_failed, a reload-plugins failure command_failed; NOTE ends the message.
 reload_step() {
-  local rc=0
+  local rc=0 note="${1:+; $1}"
   run_step reload "" reload_hermes || rc=$?
   case "$rc" in
     0) ;;
-    2) ev_fail command_failed reload "vault.sh reload-plugins failed" "$EV_LAST_LOG" ;;
-    *) ev_fail compose_failed reload "a Hermes bootstrap failed" "$EV_LAST_LOG" ;;
+    2) ev_fail command_failed reload "vault.sh reload-plugins failed${note}" "$EV_LAST_LOG" ;;
+    *) ev_fail compose_failed reload "a Hermes bootstrap failed${note}" "$EV_LAST_LOG" ;;
   esac
 }
 
@@ -1271,6 +1288,49 @@ cmd_check() {
   EV_RESULT="$CHECK_RESULT" EV_INCLUDES="$CHECK_INCLUDES" EV_CHECKED="$(check_skipped)" ev_done "$sid" check
 }
 
+# cmd_access: under the lock from before the check until the reload ends.
+cmd_access() {
+  local sid="${1:-}" slug="" level="" kind values
+  [[ -n "$sid" ]] || usage_error "access needs a short id"
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --instance) [[ $# -ge 2 && -n "$2" ]] || usage_error "--instance needs a slug"; slug="$2"; shift 2 ;;
+      read | write) [[ -z "$level" ]] || usage_error "access takes one level"; level="$1"; shift ;;
+      *) usage_error "access: unknown option $1" ;;
+    esac
+  done
+  [[ -n "$slug" && -n "$level" ]] || usage_error "access needs --instance <slug> and read or write"
+  # The check's request holds the keys: a trace would print them.
+  set +x
+  addon_lock
+  cli_checked "" check-instance "$sid" "$slug" --slug-only --kind
+  kind="$CLI_OUT"
+  if [[ "$kind" == new ]]; then
+    EV_EXIT=2
+    ev_fail not_found "" "${sid} has no instance ${slug}" ""
+  fi
+  # Every refusal comes from here, before the server is contacted.
+  cli_checked "" access-values "$sid" "$slug" "$level"
+  values="$(ev_log values)"
+  printf '%s\n' "$CLI_OUT" > "$values"
+  if [[ "$level" == write ]]; then
+    # An endpoint instance has no check.
+    [[ "$kind" == endpoint ]] || run_check "$sid" "$slug" --stored
+    if [[ "$EV_JSON" != 1 && "$CHECK_APPLIES" == 1 ]]; then
+      if [[ "$CHECK_DONE" == 1 ]]; then echo "Connected." >&2; else echo "Not checked: the add-on's service is off." >&2; fi
+    fi
+    if [[ -t 0 && "$EV_JSON" != 1 ]] && ! ask_access; then
+      echo "Access is unchanged." >&2
+      return 0
+    fi
+  fi
+  CLI_IN="$values" cli_step register configure "$sid" --instance "$slug"
+  reload_step "${level} access is stored but Hermes still has the old tools; run the command again"
+  [[ "$EV_JSON" == 1 ]] || printf '%s %s now has %s access.\n' "$sid" "$slug" "$level" >&2
+  EV_RESULT="$CHECK_RESULT" EV_INCLUDES="$CHECK_INCLUDES" EV_CHECKED="$(check_skipped)" ev_done "$sid" access
+}
+
 cmd_disconnect() {
   local sid="${1:-}" slug
   [[ -n "$sid" ]] || usage_error "disconnect needs a short id"
@@ -1360,7 +1420,7 @@ shift
 json=0
 args=()
 case "$sub" in
-  enable | disable | connect | check | disconnect | remove)
+  enable | disable | connect | check | access | disconnect | remove)
     for a in "$@"; do
       if [[ "$a" == --json ]]; then json=1; else args+=("$a"); fi
     done
@@ -1369,13 +1429,13 @@ case "$sub" in
 esac
 # list and run change nothing and keep the shell's default signal handling.
 case "$sub" in
-  configure | enable | disable | connect | check | disconnect | remove) ev_init "$json" ;;
+  configure | enable | disable | connect | check | access | disconnect | remove) ev_init "$json" ;;
 esac
 # An invalid data root is the stack's configuration, not the call's input:
 # command_failed, keeping the exit 1 it always had.
 if ! msg="$(validate_data_root_path "$DATA_ROOT" 2>&1)"; then
   case "$sub" in
-    configure | enable | disable | connect | check | disconnect | remove) EV_EXIT=1; ev_fail command_failed "" "$msg" "" ;;
+    configure | enable | disable | connect | check | access | disconnect | remove) EV_EXIT=1; ev_fail command_failed "" "$msg" "" ;;
     *) printf '%s\n' "$msg" >&2; exit 1 ;;
   esac
 fi
@@ -1386,6 +1446,7 @@ case "$sub" in
   disable) cmd_disable "$@" ;;
   connect) cmd_connect "$@" ;;
   check) cmd_check "$@" ;;
+  access) cmd_access "$@" ;;
   disconnect) cmd_disconnect "$@" ;;
   remove) cmd_remove "$@" ;;
   run) cmd_run "$@" ;;

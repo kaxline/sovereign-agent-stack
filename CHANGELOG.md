@@ -10,6 +10,32 @@ the stack under another app.
 
 ### Added
 
+- `scripts/addon.sh connect` run in a terminal (without `--json` or
+  `--endpoint`) asks for the values instead of reading JSON: it turns the
+  add-on on if it is off, asks for each required instance setting and key with
+  secrets hidden, and, when the instance has an access level to choose, asks
+  whether the agent may make changes. Enter means read. See
+  [docs/extending.md](docs/extending.md#add-ons-scriptsaddonsh).
+- `connect` checks an instance from Hermes' networks before storing it, for
+  every add-on with per-instance MCP servers and no `instances.connect` hook. A
+  failed check stores nothing. The `done` line can carry `result`,
+  `writeIncludes` (what write access includes, as `key`, `label` and `count`)
+  and `"checked": false` (the add-on's own service was off). See
+  [Checking a connection](docs/extending.md#checking-a-connection).
+- `scripts/addon.sh check <short-id> --instance <slug> [--json]` runs that
+  check on values from stdin or on a stored instance, and stores nothing.
+- `scripts/addon.sh access <short-id> --instance <slug> read|write [--json]`
+  stores an instance's access level and reloads Hermes; `write` runs the check
+  first. See [Changing access](docs/extending.md#changing-access). `configure
+  --instance` prints a note on stderr when its values set access, since it
+  doesn't reload.
+- Error names `no_mcp` (nothing answers MCP at the URL's path) and
+  `check_failed` (the add-on's check failed) are shared by all host scripts.
+- Add-on manifests: `instances.check` names a read tool or a `check.py` to run
+  on connect; `*` in both `tools` and `writeTools` stands for every tool the
+  server lists, for read/write identities only; `services` may be left out when
+  every MCP server is at an address the person gives; and `mcp.pin` left out
+  means every tool in `tools`. See [addons/README.md](addons/README.md).
 - An instance's `secret` setting in an add-on manifest may be
   `"connectWrites": true`: the `instances.connect` hook writes that secret
   itself, so `addon.sh connect --force` keeps it. Actual's `session_token` is
@@ -20,6 +46,15 @@ the stack under another app.
   and that api-server doesn't hold the read/write one. It also checks every
   Vikunja instance instead of only `main`, and Actual's host ports: the
   `budget-share` profile, both fronts and their token files.
+
+### Changed
+
+- While the add-on is on, `addon.sh connect caldav` now fails with
+  `login_refused` when the calendar server refuses the URL, username or
+  password, instead of storing the account.
+- `addon.sh connect caldav` in a terminal gives read access unless you answer
+  `y`. JSON on stdin still gives the `default` and `browser` profiles all the
+  tools unless it holds a `bind`.
 
 ### Security
 
