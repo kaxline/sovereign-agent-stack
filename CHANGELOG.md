@@ -32,7 +32,14 @@ the stack under another app.
   If you run it, rebuild it: `docker compose up -d --build web-browser`. The
   [browser contract](docs/contracts/browser.md) lists these methods, so another
   browser provider has to refuse them too.
-
+- The same client could have a page's download written to any folder the
+  browser can write, over a file already there: `Browser.setDownloadBehavior`
+  and `Page.setDownloadBehavior` take a path. The gateway now drops the path and
+  forwards any behavior but `deny` as `default`, so downloads go to
+  `/tmp/Downloads` in the container, which a restart clears. The calls still
+  succeed, since Playwright's `connectOverCDP` needs them to. The `web-browser`
+  rebuild above covers this too, and the browser contract asks the same of
+  another provider.
 ### Fixed
 
 - `budget.sh access <slug> read|write` on a shared budget put `api-server` in

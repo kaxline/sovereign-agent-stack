@@ -62,6 +62,25 @@ def host_checks(checks: Checks) -> None:
         for role in (rules.AGENT, rules.CREDENTIALS):
             checks.expect(verdict(role, method, params) == rules.REFUSE, f"{role} may not call {method}")
 
+    # The download methods pass without the folder the agent names. Refusing them
+    # would break Playwright, whose connectOverCDP fails when the call does.
+    for method in ("Browser.setDownloadBehavior", "Page.setDownloadBehavior"):
+        checks.expect(verdict(rules.AGENT, method, {"behavior": "allow", "downloadPath": "/profile/x"})
+                      == rules.REWRITE, f"{method} is rewritten for the agent")
+        checks.expect(verdict(rules.CREDENTIALS, method) == rules.REFUSE,
+                      f"the credential client may not call {method}")
+        for given, want in (
+                ({"behavior": "allow", "downloadPath": "/profile/x"}, {"behavior": "default"}),
+                ({"behavior": "allowAndName", "downloadPath": "/profile/x", "browserContextId": "C",
+                  "eventsEnabled": True},
+                 {"behavior": "default", "browserContextId": "C", "eventsEnabled": True}),
+                ({"behavior": "default", "downloadPath": "/profile/x"}, {"behavior": "default"}),
+                ({"behavior": "deny", "downloadPath": "/profile/x"}, {"behavior": "deny"}),
+                ({"behavior": ["deny"]}, {"behavior": "default"}),
+                ({}, {"behavior": "default"}), (None, {"behavior": "default"}), ([], {"behavior": "default"})):
+            got = rules.rewritten(method, given)
+            checks.expect(got == want, f"{method} with {given} is forwarded with {want}, got {got}")
+
     # Non-flat sessions: a refused call wrapped in Target.sendMessageToTarget
     # never reaches the browser, and no session opens without flatten.
     for inner in ('{"id":1,"method":"Network.getAllCookies"}', '{"id":2,"method":"Runtime.evaluate"}'):
@@ -161,12 +180,14 @@ from testkit import fail
 
 TOKENS = {"stack": "a" * 64, "credentials": "c" * 64}
 seen = []
+frames = []
 
 
 async def upstream(ws):
     async for raw in ws:
         msg = json.loads(raw)
         seen.append(msg.get("method"))
+        frames.append(msg)
         await ws.send(json.dumps({"id": msg.get("id"), "result": {"saw": msg.get("method")}}))
 
 
@@ -235,6 +256,24 @@ async def main():
         if "error" not in attach or "error" not in wrapped or seen:
             fail(f"a non-flat attach and a wrapped call should be refused here, got {attach} {wrapped} {seen}")
 
+        # The download methods reach the browser without the folder; the rest of
+        # the frame, sessionId included, arrives as sent.
+        for ident, method, behavior, want in (
+                (51, "Browser.setDownloadBehavior", "allow", "default"),
+                (52, "Browser.setDownloadBehavior", "allowAndName", "default"),
+                (53, "Browser.setDownloadBehavior", "deny", "deny"),
+                (54, "Page.setDownloadBehavior", "allow", "default"),
+                (55, "Page.setDownloadBehavior", "deny", "deny")):
+            frames.clear()
+            sent = {"id": ident, "method": method, "sessionId": "S",
+                    "params": {"behavior": behavior, "downloadPath": "/profile/x", "eventsEnabled": True}}
+            await agent.send(json.dumps(sent))
+            reply = json.loads(await asyncio.wait_for(agent.recv(), 5))
+            if reply.get("result", {}).get("saw") != method:
+                fail(f"{method} must not fail for the agent client, got {reply}")
+            if frames != [{**sent, "params": {"behavior": want, "eventsEnabled": True}}]:
+                fail(f"{method} {behavior} should reach the browser as {want} with no path, got {frames}")
+
         # A second client at the same time, as the broker is beside the driver.
         async with websockets.connect(f"{base}/credentials?token={TOKENS['credentials']}") as cred:
             fill = await call(cred, "Runtime.callFunctionOn", {"objectId": "1"}, 5)
@@ -243,6 +282,11 @@ async def main():
             refused = await call(cred, "Page.navigate", {"url": "https://example.com/"}, 6)
             if "error" not in refused:
                 fail(f"the credential client may not navigate, got {refused}")
+
+            frames.clear()
+            refused = await call(cred, "Browser.setDownloadBehavior", {"behavior": "deny"}, 61)
+            if "error" not in refused or frames:
+                fail(f"the credential client may not set the download behavior, got {refused} {frames}")
 
             closed = await call(cred, "Browser.close", None, 7)
             if "result" not in closed:

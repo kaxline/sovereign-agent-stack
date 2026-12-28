@@ -7,8 +7,10 @@ Two clients, each with its own token and its own rules:
   storage domains, ``Fetch`` except the dialog-bridge pattern, ``IO.read`` and
   the ``Target`` methods that would carry calls past these rules. It is also
   refused the methods that open a file by path, because the browser runs as the
-  same user as this gateway and can read every client's token. Everything else
-  passes, so a Hermes release that calls a new method is not broken by this file.
+  same user as this gateway and can read every client's token. The methods that
+  set the download folder pass without the folder (``rewritten``). Everything
+  else passes, so a Hermes release that calls a new method is not broken by this
+  file.
 
   The rules read only the outer method, so every session the agent opens must be
   flat: its calls then arrive here one by one with a ``sessionId``. A non-flat
@@ -43,6 +45,7 @@ CLIENTS = {"stack": AGENT, "credentials": CREDENTIALS}
 ALLOW = "allow"
 ANSWER = "answer"
 REFUSE = "refuse"
+REWRITE = "rewrite"  # forward the call with rewritten()'s params instead
 
 # Answered by the gateway itself, never forwarded.
 ANSWERED = {"Browser.close"}
@@ -72,6 +75,9 @@ _AGENT_REFUSED = {
     # ``data.files``; a drag made of Input.dispatchMouseEvent calls passes.
     "DOM.setFileInputFiles", "Page.handleFileChooser", "Input.dispatchDragEvent",
 }
+
+# Methods that choose the folder a page's downloads go to.
+_DOWNLOAD = {"Browser.setDownloadBehavior", "Page.setDownloadBehavior"}
 
 # Methods that open sessions, which the agent client must open flat. CDP's
 # default is non-flat, so ``flatten`` has to be ``true``; for setAutoAttach only
@@ -146,8 +152,24 @@ def _fetch_verdict(method: str, params) -> tuple[str, str]:
     return ALLOW, "ok"
 
 
+def rewritten(method: str, params) -> dict:
+    """The params to forward for a call whose verdict is REWRITE.
+
+    With a folder of its own choice, a client and a page together could write a
+    file anywhere Chromium can, over one already there. So the folder is dropped
+    and any behavior but ``deny`` becomes ``default``, Chromium's own folder.
+    The call isn't refused because Playwright's connectOverCDP fails if it errors.
+    """
+    if method not in _DOWNLOAD:
+        raise ValueError(f"{method} is not rewritten")
+    kept = dict(params) if isinstance(params, dict) else {}
+    kept.pop("downloadPath", None)
+    kept["behavior"] = "deny" if kept.get("behavior") == "deny" else "default"
+    return kept
+
+
 def verdict(role: str, method: str, params=None) -> tuple[str, str]:
-    """``(verdict, reason)`` for one call: ALLOW, ANSWER or REFUSE.
+    """``(verdict, reason)`` for one call: ALLOW, ANSWER, REFUSE or REWRITE.
 
     The reason is a fixed word for the log line. Nothing from ``params`` is part
     of it, so a log holds no page data.
@@ -164,6 +186,8 @@ def verdict(role: str, method: str, params=None) -> tuple[str, str]:
         return REFUSE, "unknown_client"
     if method in _AGENT_REFUSED or method.split(".", 1)[0] in _AGENT_REFUSED_DOMAINS:
         return REFUSE, "method_refused"
+    if method in _DOWNLOAD:
+        return REWRITE, "download_path_dropped"
     if method.startswith("Fetch."):
         return _fetch_verdict(method, params)
     if method in _ATTACH:
