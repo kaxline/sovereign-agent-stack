@@ -332,6 +332,25 @@ is "a key with a line break is bad_input at step check" 2 'last["error"] == "bad
 want "a key with a line break runs no probe" not probed
 want "a key with a line break stores nothing" no_instance remote bad
 
+# A secret that can't be sent: bad_input naming the setting, never the value.
+for case in "a trailing space=synth-9f21 " "a trailing newline=synth-9f21\\n" "a non-ASCII character=synth-9f21\\u00e9"; do
+  what="${case%%=*}"
+  addon '{"url":"http://127.0.0.1:18080","password":"'"${case#*=}"'"}' connect remote --instance bad --json
+  is "a secret with ${what} is bad_input" 2 'last["error"] == "bad_input" and last["step"] == "check" and last["message"].startswith("password: ")'
+  want "a secret with ${what} is not echoed" not grep -qF synth-9f21 "$out" "$err"
+  want "a secret with ${what} runs no probe" not probed
+  want "a secret with ${what} stores nothing" no_instance remote bad
+done
+addon '{"url":"http://127.0.0.1:18080","zone":"z\u00f6ne","password":"'"$PASSWORD"'"}' connect remote --instance bad --json
+is "a header value that isn't ASCII is bad_input naming the setting" 2 'last["error"] == "bad_input" and last["message"].startswith("zone: ")'
+want "a non-ASCII header value runs no probe" not probed
+for url in 'http://[::1' 'http://127.0.0.1:99999' 'http://127.0.0.1:port'; do
+  addon '{"url":"'"$url"'","password":"'"$PASSWORD"'"}' connect remote --instance bad --json
+  is "the URL ${url} is bad_input naming url" 2 'last["error"] == "bad_input" and last["message"].startswith("url ")'
+  want "the URL ${url} runs no probe" not probed
+  want "the URL ${url} stores nothing" no_instance remote bad
+done
+
 addon "$REMOTE" connect remote --instance plain
 if [ "$rc" = 0 ] && probed && stored remote plain && [ ! -s "$out" ]; then ok "human mode: connect checks and stores"; else bad "human mode: connect checks and stores"; shown; fi
 

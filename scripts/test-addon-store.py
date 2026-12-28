@@ -862,6 +862,15 @@ check("plan: write gives a ro bind's profile the read/write key", resolved("defa
 check("plan: api-server keeps the read-only key", resolved("api-server", READ3, "write") == (True, "key_ro"))
 check("plan: read lowers a rw bind", resolved("default", WRITE3, "read") == (True, "key_ro"))
 check("plan: a profile the bind leaves out stays off", resolved("browser", {"default": "ro"}, "write")[0] is False)
+NO_RW = "names no profile that can have write access"
+for label, manifest, values, secrets in (
+        ("an empty bind", CALDAV, {"bind": {}}, ()),
+        ("a bind naming only api-server", ACTUAL, {"bind": {"api-server": "ro"}}, ()),
+        ("an access setting and an empty bind", TWENTY, {"bind": {}}, KEYS),
+        ("a shared instance bound to api-server only", ACTUAL,
+         {**SHARED, "access": "write", "bind": {"api-server": "ro"}}, ENDPOINT_KEYS)):
+    access_is(f"write with {label} is refused, naming bind", manifest, values, secrets, "write", NO_RW)
+access_is("read with an empty bind is accepted", CALDAV, {"bind": {}}, (), "read", {"bind": {}})
 access_is("an add-on with one level is refused", ONE_LEVEL, {}, (), "read", "one access level")
 access_is("a level other than read or write is refused", CALDAV, {}, (), "admin", "read or write")
 check("has an access choice", [st.has_access_choice(m) for m in (TWENTY, ACTUAL, CALDAV, ALIAS_M, ONE_LEVEL)]

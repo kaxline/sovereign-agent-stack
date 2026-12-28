@@ -390,6 +390,7 @@ def case_check_fails(case: Case) -> None:
     caldav_values(case)
     text = case.finish(4)
     assert "The server refused the login." in text and QUESTION not in text and "Connected." not in text
+    assert '"phase"' not in text, "the probe's protocol line reached the terminal"
     case.nothing_stored("caldav")
 
 

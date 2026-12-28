@@ -620,6 +620,9 @@ def access_change(manifest: dict, values: dict, level: str, have: set[str]) -> d
     # An endpoint instance's own `access` is what its share allows, so the
     # level goes in its bind.
     stored = values.get("bind") if isinstance(values.get("bind"), dict) else None
+    if level == "write" and stored is not None and all(p == am.UNATTENDED_PROFILE for p in stored):
+        raise InputError(f"bind: it names no profile that can have write access ({am.UNATTENDED_PROFILE} "
+                         "stays read-only); change it with configure --instance", "bind")
     name = access_setting(manifest)
     if name and not endpoint:
         if level != "write" or stored is None:

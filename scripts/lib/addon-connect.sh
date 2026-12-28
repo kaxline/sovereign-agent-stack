@@ -138,16 +138,20 @@ ask_access() {
 # probe_exec SID REQUEST PARSED: runs scripts/lib/addon_probe.py on REQUEST in a
 # one-off container of the hermes service, which has Hermes' networks and
 # certificates and works with Hermes stopped, and writes `addon_cli
-# check-result`'s lines to PARSED. Fails unless the check passed, with what the
-# container printed on stderr, for the step log.
+# check-result`'s lines to PARSED. Fails unless the check passed. The
+# container's stdout then goes to stderr for the step log, except in a
+# terminal when the probe named its error, which is shown as a message.
 probe_exec() {
-  local sid="$1" request="$2" parsed="$3" out rc=0
+  local sid="$1" request="$2" parsed="$3" out code rc=0
   out="$(ev_log probe-out)" || return 1
   docker compose run --rm --no-deps -T \
     -v "${ROOT}/scripts/lib/addon_probe.py:/stack/addon_probe.py:ro" -v "${ADDONS}:/stack/addons:ro" \
     --entrypoint python3 hermes -I /stack/addon_probe.py < "$request" > "$out" || rc=$?
   addon_cli check-result "$sid" "$rc" < "$out" > "$parsed" || return 1
-  [[ -z "$(sed -n 1p "$parsed")" ]] || { cat "$out" >&2; return 1; }
+  code="$(sed -n 1p "$parsed")"
+  [[ -n "$code" ]] || return 0
+  [[ "$EV_JSON" != 1 && "$code" != command_failed ]] || cat "$out" >&2
+  return 1
 }
 
 # run_check SID SLUG [--stored]: checks the instance values in $STAGED, or with

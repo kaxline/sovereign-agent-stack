@@ -272,6 +272,15 @@ is "an unknown slug is not_found" 2 'last["error"] == "not_found"'
 access nothing main write --json
 is "an unknown add-on is bad_input" 2 'last["error"] == "bad_input"'
 
+for bind in '{}' '{"api-server":"ro"}'; do
+  NOBODY='{"url":"http://192.0.2.10:8080","bind":'"$bind"'}'
+  keyed "$NOBODY"
+  access keyed main write --json
+  is "write with bind ${bind}" 2 'last["error"] == "bad_input" and last["message"].startswith("bind: ")'
+  untouched "write with bind ${bind}" "$NOBODY"
+  want "write with bind ${bind}: no probe" not probed
+done
+
 # --- an access setting and a stored bind --------------------------------------
 # level PROFILE: "on:<the key the bootstrap's plan gives PROFILE>:<write tool>", or off.
 level() {

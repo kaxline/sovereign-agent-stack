@@ -13,6 +13,7 @@ import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .rules import (
     ACCESS, INSTANCE_ACCESS_LEVELS, KEY_TEXT_RE, SECRET_REF_RE, SETTING_REF_RE, SLUG_RE,
@@ -191,6 +192,10 @@ def url_problem(url: str) -> str | None:
     """Why URL, a filled instance URL, is refused, or None."""
     if not re.match(r"^https?://[^\s|]+\Z", url):
         return "url must start with http:// or https://"
+    try:
+        urlsplit(url).port  # raises for a port that isn't a number up to 65535
+    except ValueError:
+        return "url has a host or port that can't be parsed"
     if "@" in url.split("://", 1)[1].split("/", 1)[0]:
         return "url must not carry a user name or password"
     return None

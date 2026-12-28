@@ -35,6 +35,24 @@ def _service_off(manifest: dict, url: str, flags: dict) -> bool:
     return False
 
 
+def _text_problem(value: str) -> str:
+    """Why VALUE can't be sent as a header value, or "". Never holds VALUE."""
+    if not am.KEY_TEXT_RE.match(value):
+        return "holds a line break or control character"
+    if not value.isascii():
+        return "holds a character that isn't ASCII"
+    if value != value.strip():
+        return "starts or ends with a space"
+    return ""
+
+
+def _sendable(name: str, value: str) -> None:
+    """Raises store.InputError naming setting NAME when VALUE can't be sent."""
+    problem = _text_problem(value)
+    if problem:
+        raise store.InputError(f"{name}: {problem}", name)
+
+
 def _level(inst: dict, schema: dict, values: dict, secrets: dict, level: str, slug: str) -> dict | None:
     """One level's {"url", "headers"} as the bootstrap would fill them, or None
     when the entry has a key per level and LEVEL's key isn't given."""
@@ -44,20 +62,26 @@ def _level(inst: dict, schema: dict, values: dict, secrets: dict, level: str, sl
         key = secrets.get(auth["secret"][level], "")
         if not key:
             return None
-        if not am.KEY_TEXT_RE.match(key):
-            name = auth["secret"][level]
-            raise store.InputError(f"{name}: holds a line break or control character", name)
+        _sendable(auth["secret"][level], key)
     url = am.instance_url(inst["url"], values, schema, level, slug)
     problem = am.url_problem(url)
     if problem:
         raise store.InputError(problem, "url")
     name = am.instance_header_secret(inst)
     secret = secrets.get(name, "") if name else ""
-    if name and not am.KEY_TEXT_RE.match(secret):
-        raise store.InputError(f"{name}: {'holds a line break or control character' if secret else 'required'}", name)
+    if name:
+        if not secret:
+            raise store.InputError(f"{name}: required", name)
+        _sendable(name, secret)
     headers = am.fill_headers(inst, schema, values, secret)
     if isinstance(headers, str):
         raise store.InputError(f"header {headers} is empty or holds a control character")
+    for header, value in headers.items():
+        # The secret passed above, so a setting in the template is at fault.
+        if _text_problem(value):
+            for setting in am.SETTING_REF_RE.findall(inst["headers"][header]):
+                _sendable(setting, str(values.get(setting, "")))
+            raise store.InputError(f"header {header} {_text_problem(value)}")
     if auth:
         headers[auth["header"]] = f"{auth['scheme']} {key}".strip()
     return {"url": url, "headers": headers}
