@@ -39,7 +39,9 @@ UNSENDABLE = "A key or setting holds characters that can't be sent in a request.
 
 _out = 1  # the real stdout, once quiet() has moved it
 _emit_lock = threading.Lock()
-_secrets: set[str] = set()
+_secrets: set[str] = set()  # header values, and the keys after their scheme
+_url_secrets: set[str] = set()  # what URLs carry: always secret
+_public: set[str] = set()  # the non-secret settings
 
 
 class Failure(Exception):
@@ -70,13 +72,14 @@ def secrets_in(headers: dict) -> None:
         value = str(value)
         _secrets.add(value)
         _secrets.add(value.partition(" ")[2])  # the key after "Bearer "
+        secrets_in_url(value)
 
 
 def secrets_in_url(url: str) -> None:
     try:
         parts = urlsplit(url)
-        _secrets.update(v for _, v in parse_qsl(parts.query))
-        _secrets.update(v for v in (parts.username, parts.password) if v)
+        _url_secrets.update(v for _, v in parse_qsl(parts.query))
+        _url_secrets.update(v for v in (parts.username, parts.password) if v)
     except ValueError:
         pass
 
@@ -84,7 +87,8 @@ def secrets_in_url(url: str) -> None:
 def redact(text: str) -> str:
     # Longest first, so a whole header goes before the key inside it. Anything
     # under 4 characters is a flag such as "ro", not a key.
-    for secret in sorted(_secrets, key=len, reverse=True):
+    # A header that only repeats a non-secret setting isn't a key.
+    for secret in sorted((_secrets - _public) | _url_secrets, key=len, reverse=True):
         if len(secret) < 4:
             continue
         for form in (secret, secret.lower(), quote(secret, safe="")):
@@ -128,6 +132,14 @@ def transport_failure(exc: Exception, url: str) -> Failure:
     return Failure("server_unreachable", f"Couldn't reach {shown(url)}. Check the URL.")
 
 
+def same_origin(url: str, other: str) -> bool:
+    def origin(address: str) -> tuple:
+        parts = urlsplit(address)
+        return parts.scheme, parts.hostname, parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+
+    return origin(url) == origin(other)
+
+
 def status_failure(response, url: str, mcp: bool) -> Failure | None:
     status = response.status_code
     if 200 <= status < 300:
@@ -135,6 +147,9 @@ def status_failure(response, url: str, mcp: bool) -> Failure | None:
     if 300 <= status < 400:
         target = urlsplit(urljoin(url, response.headers.get("location", "")))
         origin = f"{target.scheme}://{target.netloc.rpartition('@')[2]}"
+        if same_origin(url, target.geturl()):
+            return Failure("server_unreachable", f"{shown(url)} redirects to another path on the same server. "
+                           "Check the path in the URL setting, such as a trailing slash.")
         return Failure("server_unreachable", f"{shown(url)} redirects to {origin}. "
                        "If that address is your server, put it in the URL setting.")
     if status == 401:
@@ -335,8 +350,10 @@ def script_reply(path: str, server: Server, values: dict) -> dict:
             and (isinstance(value, (str, int)) or (isinstance(value, float) and math.isfinite(value)))}
     line = {"phase": "done", "result": flat,
             "writeIncludes": [{key: item[key] for key in ("key", "label", "count")} for item in includes]}
-    text = json.dumps(line, ensure_ascii=False)
-    if redact(text) != text:
+    # The keys and values only: a field name such as "label" is no leak.
+    texts = [str(part) for pair in flat.items() for part in pair]
+    texts += [item[name] for item in line["writeIncludes"] for name in ("key", "label")]
+    if any(redact(text) != text for text in texts):
         raise Failure("check_failed", "The add-on's check put a key in its result.")
     return line
 
@@ -358,6 +375,32 @@ def run(request: dict, limit: float) -> dict:
     return {"phase": "done", "result": {}, "writeIncludes": []}
 
 
+def answer(limit: float) -> dict:
+    """The line for the request on stdin."""
+    errors: list = []
+    try:
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, HERMES)  # -I leaves it out
+        request = json.load(sys.stdin)
+        errors = request.get("errors") or []
+        _public.update(str(value) for value in (request.get("values") or {}).values())
+        for value in _public:
+            secrets_in_url(value)
+        for level in request["levels"].values():
+            secrets_in(level.get("headers") or {})
+            secrets_in_url(level["url"])
+        secrets_in_url(request["base"])
+        return run(request, limit)
+    except Refusal as exc:
+        if exc.name in errors:
+            return error_line(exc.name, exc.message)
+        return error_line("check_failed", "The add-on's check refused the server.")
+    except Failure as exc:
+        return error_line(exc.name, exc.message)
+    except BaseException as exc:  # SystemExit from check.py too; its text may hold a key
+        return error_line("check_failed", f"The check stopped with {type(exc).__name__}.")
+
+
 def main() -> None:
     quiet()
     try:
@@ -371,26 +414,10 @@ def main() -> None:
     timer = threading.Timer(limit, emit, [late])
     timer.daemon = True
     timer.start()
-    errors: list = []
     try:
-        sys.dont_write_bytecode = True
-        sys.path.insert(0, HERMES)  # -I leaves it out
-        request = json.load(sys.stdin)
-        errors = request.get("errors") or []
-        for level in request["levels"].values():
-            secrets_in(level.get("headers") or {})
-            secrets_in_url(level["url"])
-        secrets_in_url(request["base"])
-        line = run(request, limit)
-    except Refusal as exc:
-        if exc.name in errors:
-            line = error_line(exc.name, exc.message)
-        else:
-            line = error_line("check_failed", "The add-on's check refused the server.")
-    except Failure as exc:
-        line = error_line(exc.name, exc.message)
-    except BaseException as exc:  # SystemExit from check.py too; its text may hold a key
-        line = error_line("check_failed", f"The check stopped with {type(exc).__name__}.")
+        line = answer(limit)
+    except BaseException:  # building an error line can fail too: fixed text, nothing redacted
+        line = {"phase": "error", "error": "check_failed", "message": "The check failed."}
     emit(line)
 
 

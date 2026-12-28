@@ -35,7 +35,7 @@ def levels(url, *names):
     return {n: {"url": url, "headers": {"Authorization": "Bearer " + tokens[n]}} for n in names or ("ro", "rw")}
 
 
-def probe(case, url, *, names=(), base="", check=None, script=None, errors=(), timeout=None, request=None):
+def probe(case, url, *, names=(), base="", check=None, script=None, errors=(), timeout=None, request=None, raw=None):
     """Runs the probe and returns its line, after the checks every case shares."""
     request = request or {"id": "demo", "slug": "main", "base": base or url.removesuffix("/mcp"),
                           "values": {"zone": "example"}, "levels": levels(url, *names),
@@ -44,7 +44,7 @@ def probe(case, url, *, names=(), base="", check=None, script=None, errors=(), t
     if timeout is not None:
         env["ADDON_PROBE_TIMEOUT"] = str(timeout)
     start = time.monotonic()
-    out = subprocess.run(["python3", "-I", "/stack/addon_probe.py"], input=json.dumps(request),
+    out = subprocess.run(["python3", "-I", "/stack/addon_probe.py"], input=json.dumps(request) if raw is None else raw,
                          capture_output=True, text=True, env=env, timeout=60)
     took = time.monotonic() - start
     text = out.stdout + out.stderr
@@ -243,6 +243,65 @@ checks.expect(line.get("result") == {"ssl": True}, f"hermes path: {line}")
 error_is("swallowed timeout", probe("swallowed timeout", fake.start("hang").url, timeout=1, script=script(
     "swallows", "import time\ndef check(server, values):\n    try:\n        server.tools()\n"
                 "    except BaseException:\n        pass\n    time.sleep(60)\n")), "timeout")
+
+# Non-secret settings are public, in headers as in values: a result or a label
+# may hold them. A key may not, and neither may what a setting's URL carries.
+USER, DAV = "alice-example", "https://example.com/dav"
+server = fake.start("ok")
+
+
+def public(case, returned, url=DAV):
+    path = script(case.replace(" ", "-"), "def check(server, values):\n"
+                  "    server.tools()\n"
+                  "    server.headers['X-Demo-Other'] = values['user']\n"
+                  "    server.call('get_thing')\n"
+                  f"    return {returned!r}\n")
+    headers = {"Authorization": "Bearer " + TOKEN_RO, "X-Demo-User": USER, "X-Demo-Url": url}
+    return probe(case, server.url, request={
+        "id": "demo", "slug": "main", "base": server.url, "values": {"user": USER, "url": url},
+        "levels": {"ro": {"url": server.url, "headers": headers}},
+        "check": None, "script": path, "errors": []})
+
+
+line = public("public values", {"result": {USER: DAV, "note": "for " + USER},
+                                "write_includes": [{"key": USER, "label": DAV, "count": 1}]})
+checks.expect(line == {"phase": "done", "result": {USER: DAV, "note": "for " + USER},
+                       "writeIncludes": [{"key": USER, "label": DAV, "count": 1}]}, f"public values: {line}")
+# A result or includes field name isn't searched, whatever the keys are.
+request = {"id": "demo", "slug": "main", "base": server.url, "values": {},
+           "levels": {"ro": {"url": server.url, "headers": {"X-Demo-Key": "label"}}},
+           "check": None, "errors": [], "script": script(
+               "fields", "def check(server, values):\n"
+                         "    return {'write_includes': [{'key': 'a', 'label': 'b', 'count': 0}]}\n")}
+line = probe("field names", server.url, request=request)
+checks.expect(line.get("phase") == "done", f"field names: {line}")
+for case, returned in (("key in a value", {"result": {"a": "x " + TOKEN_RO}}),
+                       ("key as a result key", {"result": {TOKEN_RO: 1}}),
+                       ("key in a label", {"write_includes": [{"key": "a", "label": TOKEN_RO, "count": 0}]}),
+                       ("key in an include key", {"write_includes": [{"key": TOKEN_RO, "label": "a", "count": 0}]})):
+    error_is(case, public(case, returned), "check_failed", "key")
+for case, url in (("url password", "https://u:pw-7c41d9@example.com/dav"),
+                  ("url query", "https://example.com/dav?k=pw-7c41d9")):
+    line = public(case, {"result": {"a": "pw-7c41d9"}}, url)
+    error_is(case, line, "check_failed", "key")
+
+request = {"id": "demo", "slug": "main", "base": server.url, "values": {},
+           "levels": {"ro": {"url": server.url, "headers": {"X-Password": TOKEN_RO + "\ud800"}}},
+           "check": None, "script": None, "errors": []}
+error_is("lone surrogate", probe("lone surrogate", server.url, request=request), "check_failed")
+
+for case, raw in (("not JSON", "{" + TOKEN_RO), ("empty request", "{}"), ("not an object", "[1]")):
+    error_is(case, probe(case, server.url, raw=raw), "check_failed")
+
+server = fake.start("rpc_error")
+error_is("JSON-RPC error", probe("JSON-RPC error", server.url), "check_failed", "initialize")
+checks.expect(len(server.requests) == 1, f"JSON-RPC error: {len(server.requests)} requests")
+
+# A redirect within the same server says so, and names nothing from Location.
+server = fake.start("redirect", location="/mcp-elsewhere/")
+line = probe("same origin redirect", server.url)
+error_is("same origin redirect", line, "server_unreachable", "same server")
+checks.expect("elsewhere" not in line.get("message", ""), f"same origin redirect: {line}")
 
 # get() maps a status and a redirect like the MCP calls do.
 GETS = "def check(server, values):\n    server.get('/api/config')\n"

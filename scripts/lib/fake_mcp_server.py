@@ -21,6 +21,7 @@ GET or a non-MCP POST with the ``routes`` it was given. Modes:
   tool_error  tools/call returns an error result holding TOOL_TEXT
   not_json    every request gets an HTML page
   paged       tools/list returns one tool a page, with nextCursor
+  rpc_error   every call gets a JSON-RPC error holding TOOL_TEXT
 """
 
 from __future__ import annotations
@@ -34,7 +35,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 MODES = ("ok", "sse", "session", "401", "403", "404", "405", "redirect", "hang", "trickle",
-         "tool_error", "not_json", "paged")
+         "tool_error", "not_json", "paged",
+         "rpc_error")
 TOOLS = ("list_things", "get_thing")
 # What tools/call returns, so a test can assert it is never passed on.
 TOOL_TEXT = "PRIVATE-TOOL-TEXT"
@@ -123,7 +125,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             result = {"content": [{"type": "text", "text": TOOL_TEXT}],
                       "isError": self.server.mode == "tool_error"}
-        message = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result})
+        answer = {"result": result}
+        if self.server.mode == "rpc_error":
+            answer = {"error": {"code": -32000, "message": TOOL_TEXT}}
+        message = json.dumps({"jsonrpc": "2.0", "id": body["id"], **answer})
         if self.server.mode != "sse":
             self.reply(200, message, headers=headers)
             return
