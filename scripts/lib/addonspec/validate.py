@@ -1036,6 +1036,10 @@ def _validate_mcp(mcp, services: dict, reads: bool,
     # A read level drops writeTools, so this is what keeps * from it.
     if ANY_TOOL in tools and not (is_str_list(writes) and ANY_TOOL in writes):
         err("mcp.tools holds *, so it needs * in writeTools too")
+    # With every name in writeTools, a read level's list is empty. The bootstrap
+    # then writes no tools.include and Hermes gets every tool.
+    elif ANY_TOOL in tools and not set(tools) - set(writes):
+        err("mcp.tools holds *, so it needs at least one tool that is not in writeTools")
     if is_str_list(pinned) and ANY_TOOL in pinned:
         err("mcp.pin may not hold *")
     if "keywords" in mcp:

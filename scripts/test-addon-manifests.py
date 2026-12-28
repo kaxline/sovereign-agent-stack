@@ -907,6 +907,9 @@ refused("* on an entry without instances",
         variant(mcp__tools=BASE["mcp"]["tools"] + ["*"], mcp__writeTools=["*"]), "mcp.tools")
 refused("a partial glob such as script__* in tools",
         star(tools=["search_things", "script__*"], writeTools=["script__*"]), "mcp.tools")
+refused("* alone", star(tools=["*"], pin=[]), "at least one tool that is not in writeTools")
+refused("* with only write tools", star(tools=["create_thing", "*"], writeTools=["create_thing", "*"], pin=[]),
+        "at least one tool that is not in writeTools")
 refused("* in pin", star(pin=["*"]), "mcp.pin may not hold *")
 check("pins: * is left out of the default", am.pins({"tools": ["a", "*"]}) == ["a"])
 check("pins: an explicit pin wins", am.pins({"tools": ["a", "b"], "pin": ["b"]}) == ["b"])
