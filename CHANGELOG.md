@@ -6,7 +6,28 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
-## Unreleased
+## v0.3.26 — 2026-12-28
+
+### Upgrade steps
+
+`upgrades/v0.3.26.sh` does these when `scripts/upgrade.sh` crosses this
+release:
+
+- Rebuilds the images whose behaviour changed, for the profiles
+  `COMPOSE_PROFILES` lists: `web-browser`, `opencode-mcp`, `email-indexer`,
+  `email-mcp`, `email-outbox`, `mail-mcp` and `alias-mcp`.
+- Reloads Hermes for the changed bootstrap, `007-profile-ownership` and the
+  fabricated-result guard, with both bootstraps run in full.
+- With the `automation` profile on, prints a notice about the n8n starter
+  workflows. n8n keeps its own copy of them: `make n8n-reimport WORKFLOWS=1`
+  replaces it, and any edits you made to those workflows.
+
+`vikunja-proxy` has a new environment variable, so compose recreates it on the
+next start. There is no data to convert, no new mount and no `.env` key to set.
+
+If you ran `addon.sh enable vikunja` on an earlier release and got no server,
+run `echo '{"local": true}' | ./scripts/addon.sh configure vikunja`, then
+`./scripts/addon.sh enable vikunja --reinit`.
 
 ### Added
 
@@ -77,8 +98,28 @@ the stack under another app.
   succeed, since Playwright's `connectOverCDP` needs them to. The `web-browser`
   rebuild above covers this too, and the browser contract asks the same of
   another provider.
+
 ### Fixed
 
+- `addon.sh enable vikunja` on an install set up without `--todo` started no
+  server, created no account and reported success. Until Vikunja's `init` has
+  been recorded, it now starts the bundled server unless `{"local": false}` is
+  stored, so store that first for remote instances only. An `init` that finds
+  the server off is no longer recorded: its hook puts `"skipped": true` on the
+  `done` line, which any `init` hook may do.
+- `setup.sh --todo` left a stored `local` setting of `false`, so the next
+  `addon.sh enable vikunja` turned the server off again.
+- The n8n starter workflows "Search and Query" and "LightRAG Query" sent
+  invalid JSON when a search result or question held a quote or newline, which
+  two or more search results always did.
+- With an extra mailbox and no domain set, a SimpleLogin alias whose mailbox
+  update failed stayed, and the next `create` for that site reused it without
+  the second mailbox. The new alias is now deleted before the error is
+  returned.
+- `addon.sh remove twenty --delete-data` and `disable twenty --purge` failed on
+  Linux once Twenty had run, because its Postgres files belong to another user.
+  A root container with only that directory mounted now empties it. This covers
+  every add-on's data directories.
 - `budget.sh access <slug> read|write` on a shared budget put `api-server` in
   its bind, which registered the budget for unattended sessions. It now leaves
   `api-server` as the stored bind has it, and refuses `write` for a budget
