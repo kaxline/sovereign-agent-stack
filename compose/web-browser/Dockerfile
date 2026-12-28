@@ -21,6 +21,12 @@ RUN apt-get update \
 
 COPY gateway /app/gateway
 
+# The web_browser_profile volume's mount point. An empty volume takes its owner
+# and mode from this directory; without it Docker makes the volume root's at
+# 0755 and Chromium can't write its profile. Mode 1777 because HERMES_UID is
+# chosen at run time; the volume is mounted in this container only.
+RUN install -d -m 1777 /profile
+
 FROM gateway
 
 RUN apt-get update \

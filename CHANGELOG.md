@@ -97,6 +97,16 @@ the stack under another app.
   twice, since v0.3.24: `007-profile-ownership` compared owners with the
   image's own user before Hermes switched it to `HERMES_UID` and `HERMES_GID`.
   It now compares with those ids, or `PUID` and `PGID`. (#76)
+- The `web-browser` service restarted forever with `chromium devtools did not
+  come up on 127.0.0.1:9221` when its `web_browser_profile` volume was new,
+  because Docker made the volume root's and the service runs as
+  `HERMES_UID:HERMES_GID`. The image now has a `/profile` that any user can
+  write, and an empty volume takes its mode. It failed the same way when the
+  container was recreated over a used profile, because Chromium's lock in the
+  volume named the old container; the gateway now removes that lock before it
+  starts Chromium. The service is off by default. If you run it, rebuild it:
+  `docker compose up -d --build web-browser`. That also repairs an empty
+  root-owned volume, and a profile with content is kept.
 
 ## v0.3.25 — 2026-12-21
 

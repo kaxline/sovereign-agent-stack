@@ -2,12 +2,15 @@
 """Checks the web-browser CDP gateway: the method rules on the host, then the
 proxy itself inside the image (docs/contracts/browser.md).
 
-The host part imports compose/web-browser/gateway/rules.py, which is stdlib
-only. The proxy part needs websockets, so it runs against a fake CDP upstream
+The host part imports gateway/rules.py and gateway/chromium.py from
+compose/web-browser, which are stdlib only. The proxy part needs websockets, so it runs against a fake CDP upstream
 inside ${IMAGE_PREFIX:-assistant}-web-browser:local, or, when that is not
 built, inside the Dockerfile's gateway stage, which this test builds (about
 150 MB; Docker's cache makes later builds quick). Without Docker it skips
 with a line; --image, or run-tests.py --strict, makes that a failure.
+
+It also mounts throwaway named volumes at /profile in that stage, always built
+from the checkout, and checks that the service's user can write there.
 """
 
 from __future__ import annotations
@@ -16,6 +19,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,7 +30,7 @@ sys.path.insert(0, str(ROOT / "compose" / "web-browser"))
 
 from testkit import Checks, soft_skip  # noqa: E402
 
-from gateway import rules  # noqa: E402
+from gateway import chromium, rules  # noqa: E402
 
 DIALOG = "http://hermes-dialog-bridge.invalid/*"  # the pattern Hermes installs
 
@@ -270,6 +276,25 @@ asyncio.run(main())
 '''
 
 
+def lock_checks(checks: Checks) -> None:
+    """A profile the last container left locked opens in the next one.
+
+    Chromium's lock is a symlink to <hostname>-<pid>, and a recreated
+    container has another hostname, so Chromium would refuse the profile.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        profile = Path(tmp)
+        (profile / "Local State").write_text("{}")
+        for name, target in (("SingletonLock", "0123456789ab-15"), ("SingletonCookie", "1"),
+                             ("SingletonSocket", "/tmp/org.chromium.Chromium.gone/SingletonSocket")):
+            (profile / name).symlink_to(target)
+        for start in ("locked", "unlocked"):
+            code = chromium.launch(shutil.which("true") or "true", tmp, 9221, ":99", "1280,900").wait()
+            left = sorted(os.listdir(tmp))
+            checks.expect(code == 0 and left == ["Local State"],
+                          f"launch clears a stale lock and nothing else ({start} profile), left {left}")
+
+
 def image_name() -> str:
     return f"{os.environ.get('IMAGE_PREFIX') or 'assistant'}-web-browser:local"
 
@@ -285,6 +310,68 @@ def gateway_stage(checks: Checks) -> str | None:
     return name
 
 
+def profile_checks(checks: Checks, image: str) -> None:
+    """A named volume at /profile is writable by whatever user compose sets.
+
+    Docker gives an empty volume the owner and mode of the image's directory
+    and leaves a volume that holds something alone.
+    """
+    made: list[str] = []
+
+    def volume() -> str:
+        name = f"web-browser-profile-test-{uuid.uuid4().hex[:12]}"
+        made.append(name)
+        subprocess.run(["docker", "volume", "create", name], check=True, capture_output=True)
+        return name
+
+    def run(user: str, vol: str, script: str, target: str = "/profile") -> tuple[int, str]:
+        out = subprocess.run(["docker", "run", "--rm", "--network", "none", "--read-only",
+                              *(["--cap-drop", "ALL"] if user != "0:0" else []),
+                              "--security-opt", "no-new-privileges:true", "--user", user,
+                              "-v", f"{vol}:{target}", "--entrypoint", "/bin/sh", image, "-ec", script],
+                             capture_output=True, text=True)
+        return out.returncode, (out.stdout + out.stderr).strip()
+
+    # As Chromium leaves it: a private directory in the volume's root.
+    write = "mkdir -m 0700 /profile/Default && echo kept > /profile/Default/Cookies"
+    read = "cat /profile/Default/Cookies && echo more >> /profile/Default/Cookies"
+
+    def new_volume(user: str) -> None:
+        vol = volume()
+        code, text = run(user, vol, write)
+        checks.expect(code == 0, f"{user} can write a new profile volume: {text}")
+        code, text = run(user, vol, read)
+        checks.expect(code == 0 and text == "kept", f"{user} keeps its profile on the next start: {text}")
+
+    def old_empty_volume() -> None:
+        # What an image without /profile left behind: empty, root's, 0755.
+        vol = volume()
+        code, text = run("0:0", vol, "chown 0:0 /old && chmod 0755 /old && stat -c '%u:%g %a' /old", "/old")
+        checks.expect(code == 0 and text == "0:0 755", f"the old volume is set up: {text}")
+        code, text = run("23456:34567", vol, write)
+        checks.expect(code == 0, f"an empty root-owned volume becomes writable: {text}")
+
+    def populated_volume() -> None:
+        # Chowned by hand and holding a profile: it stays as it is.
+        vol = volume()
+        code, text = run("0:0", vol, "chmod 0755 /old && mkdir -m 0700 /old/Default && "
+                         "echo kept > /old/Default/Cookies && chown -R 1000:1000 /old", "/old")
+        checks.expect(code == 0, f"the populated volume is set up: {text}")
+        code, text = run("1000:1000", vol, f"stat -c '%u:%g %a' /profile /profile/Default && {read}")
+        checks.expect(code == 0 and text.split("\n") == ["1000:1000 755", "1000:1000 700", "kept"],
+                      f"a populated profile volume is left alone: {text}")
+
+    try:
+        # Each case has its own volume, so they run side by side.
+        with ThreadPoolExecutor() as pool:
+            cases = [pool.submit(new_volume, user) for user in ("1000:1000", "501:20", "23456:34567")]
+            cases += [pool.submit(old_empty_volume), pool.submit(populated_volume)]
+        for case in cases:
+            case.result()
+    finally:
+        subprocess.run(["docker", "volume", "rm", "-f", *made], capture_output=True)
+
+
 def image_checks(checks: Checks, argv: list[str]) -> None:
     if "--host-only" in argv:
         return
@@ -294,11 +381,13 @@ def image_checks(checks: Checks, argv: list[str]) -> None:
         else:
             soft_skip("image checks (Docker is not running)", checks.fail)
         return
+    stage = gateway_stage(checks)
+    if stage is None:
+        return
+    profile_checks(checks, stage)
     name = image_name()
     if subprocess.run(["docker", "image", "inspect", name], capture_output=True).returncode != 0:
-        name = gateway_stage(checks)
-        if name is None:
-            return
+        name = stage
     out = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none",
                           "-v", f"{ROOT / 'scripts' / 'lib' / 'testkit.py'}:/stack-lib/testkit.py:ro",
                           "--entrypoint", "/usr/bin/python3", name, "-c", IMAGE_DRIVER],
@@ -312,6 +401,7 @@ def image_checks(checks: Checks, argv: list[str]) -> None:
 def main() -> None:
     checks = Checks()
     host_checks(checks)
+    lock_checks(checks)
     image_checks(checks, sys.argv[1:])
     checks.finish("ok web-browser gateway")
 
