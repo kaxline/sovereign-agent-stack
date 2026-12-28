@@ -69,7 +69,14 @@ the stack under another app.
   If you run it, rebuild it: `docker compose up -d --build web-browser`. The
   [browser contract](docs/contracts/browser.md) lists these methods, so another
   browser provider has to refuse them too.
-
+- The same client could have a page's download written to any folder the
+  browser can write, over a file already there: `Browser.setDownloadBehavior`
+  and `Page.setDownloadBehavior` take a path. The gateway now drops the path and
+  forwards any behavior but `deny` as `default`, so downloads go to
+  `/tmp/Downloads` in the container, which a restart clears. The calls still
+  succeed, since Playwright's `connectOverCDP` needs them to. The `web-browser`
+  rebuild above covers this too, and the browser contract asks the same of
+  another provider.
 ### Fixed
 
 - `budget.sh access <slug> read|write` on a shared budget put `api-server` in
@@ -123,6 +130,32 @@ the stack under another app.
   re-prompted either way.
 - `scripts/tool-eval.sh run all` stopped after the first case that ran and
   still reported a finished run.
+- Restarting an unchanged stack ran the Hermes bootstrap in full again,
+  because Hermes generates an `API_SERVER_KEY` in `data/hermes/.env` on boot
+  and the bootstrap removed it and counted it as a change. The bootstrap now
+  ignores that line and leaves it in place, so an unchanged run is skipped.
+  The first start after this update, and the first few starts of a new install,
+  still run in full. The bootstrap also no longer starts `hermes profile list`
+  to see whether its profile exists. (#75)
+- A new `hermes` container re-owned every file under `data/hermes/profiles/`
+  twice, since v0.3.24: `007-profile-ownership` compared owners with the
+  image's own user before Hermes switched it to `HERMES_UID` and `HERMES_GID`.
+  It now compares with those ids, or `PUID` and `PGID`. (#76)
+- The `web-browser` service restarted forever with `chromium devtools did not
+  come up on 127.0.0.1:9221` when its `web_browser_profile` volume was new,
+  because Docker made the volume root's and the service runs as
+  `HERMES_UID:HERMES_GID`. The image now has a `/profile` that any user can
+  write, and an empty volume takes its mode. It failed the same way when the
+  container was recreated over a used profile, because Chromium's lock in the
+  volume named the old container; the gateway now removes that lock before it
+  starts Chromium. The service is off by default. If you run it, rebuild it:
+  `docker compose up -d --build web-browser`. That also repairs an empty
+  root-owned volume, and a profile with content is kept.
+- `vikunja-proxy` answered 502 after `vikunja` was recreated at a new address,
+  until the proxy was restarted. It now looks the name up again every 10
+  seconds. `addons/vikunja/compose.yml` sets `NGINX_ENTRYPOINT_LOCAL_RESOLVERS`
+  for this, so take it together with the template, and recreate the proxy if
+  you run it: `docker compose up -d vikunja-proxy`.
 
 ## v0.3.25 — 2026-12-21
 

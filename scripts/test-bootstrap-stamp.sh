@@ -22,6 +22,8 @@ mkdir -p "${tmp}/bin" "${tmp}/bootstrap" "${tmp}/addon-data/twenty/instances" \
   "${tmp}/addon-data/twenty/secrets" "${tmp}/addon-data/caldav/instances" \
   "${home}/profiles/api-server" "${home}/profiles/browser" "${home}/profiles/worker"
 printf 'model:\n  default: test\n' > "${home}/config.yaml"
+printf 'synthetic\n' > "${home}/profiles/api-server/SOUL.md"
+printf 'synthetic\n' > "${home}/profiles/browser/SOUL.md"
 # worker is a profile without a config.yaml yet: SOUL.md is what
 # `hermes profile create` leaves, and enough for Hermes to list it.
 printf 'synthetic\n' > "${home}/profiles/worker/SOUL.md"
@@ -31,9 +33,6 @@ printf 'API_SERVER_KEY=browser-key\n' > "${tmp}/bootstrap/browser.env"
 cat > "${tmp}/bin/hermes" <<EOF
 #!/bin/sh
 echo "hermes \$*" >> "${tmp}/spawns"
-case "\$*" in
-  "profile list") echo "api-server browser worker" ;;
-esac
 exit 0
 EOF
 
@@ -95,10 +94,10 @@ expect_full() {
 count() { grep -c "^$1" "${tmp}/spawns" || true; }
 
 # A first run is full, sets every profile's keys in one flush per batch, and
-# calls the hermes CLI only to list profiles.
+# never starts the hermes CLI when its profile exists.
 run api-server || fail "first api-server run exited non-zero: $(tail -5 "${tmp}/out")"
 skipped && fail "first run skipped"
-[ "$(count hermes)" = 1 ] || fail "expected one hermes call (profile list), got: $(grep ^hermes "${tmp}/spawns" | tr '\n' ';')"
+[ "$(count hermes)" = 0 ] || fail "expected no hermes call, got: $(grep ^hermes "${tmp}/spawns" | tr '\n' ';')"
 for profile in "" api-server worker; do
   grep -q "^${profile}	terminal.backend	ssh$" "${tmp}/queue" || fail "terminal.backend not queued for '${profile:-default}'"
 done
@@ -126,6 +125,33 @@ grep -q '^browser	model.max_tokens	1024$' "${tmp}/queue" || fail "browser model.
 # Both are skipped after the browser run recorded the shared state.
 expect_skip "api-server not skipped after the browser run" api-server
 expect_skip "browser not skipped on its second run" browser
+
+# Hermes' stage2 hook appends a generated API_SERVER_KEY to the default .env on
+# boot when there is none. That line is not a change, a full run keeps it, and
+# any other key, or the same key in a named profile, is a change.
+printf 'API_SERVER_KEY=generated-by-hermes\n' >> "${home}/.env"
+expect_skip "a generated API_SERVER_KEY in the default .env forced a full run" api-server
+expect_skip "a generated API_SERVER_KEY in the default .env forced a browser run" browser
+expect_full "forced run was skipped" api-server HERMES_BOOTSTRAP_FORCE=1
+grep -qx 'API_SERVER_KEY=generated-by-hermes' "${home}/.env" || fail "a full run removed the generated API_SERVER_KEY"
+expect_full "run after the forced one was skipped" api-server
+expect_skip "api-server not skipped with the generated key in place" api-server
+printf 'API_SERVER_KEY_NOTE=x\n' >> "${home}/.env"
+expect_full "another key in the default .env was skipped" api-server
+sed 's/^API_SERVER_KEY=.*/API_SERVER_KEY=changed/' "${home}/profiles/api-server/.env" > "${tmp}/env"
+cat "${tmp}/env" > "${home}/profiles/api-server/.env"
+expect_full "a changed API_SERVER_KEY in a named profile was skipped" api-server
+
+# A missing profile is created, also when a longer name contains it.
+mkdir -p "${home}/profiles/api-server-2"
+printf 'synthetic\n' > "${home}/profiles/api-server-2/SOUL.md"
+mv "${home}/profiles/api-server" "${tmp}/kept"
+run api-server || fail "run without the profile exited non-zero: $(tail -5 "${tmp}/out")"
+grep -qx 'hermes profile create api-server --clone' "${tmp}/spawns" || fail "a missing profile was not created"
+rm -rf "${home}/profiles/api-server" "${home}/profiles/api-server-2"
+mv "${tmp}/kept" "${home}/profiles/api-server"
+expect_full "restored profile was skipped" api-server
+expect_skip "api-server not skipped after restoring the profile" api-server
 
 # A changed input runs the full bootstrap.
 run api-server HERMES_API_MAX_TURNS=21 || fail "changed-env run exited non-zero"

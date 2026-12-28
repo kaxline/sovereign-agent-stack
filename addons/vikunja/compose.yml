@@ -82,7 +82,9 @@ services:
       - "127.0.0.1:${VIKUNJA_PORT:-3456}:8080"
     environment:
       # Render only these into the template; nginx's own $variables stay.
-      - NGINX_ENVSUBST_FILTER=^VIKUNJA_
+      - NGINX_ENVSUBST_FILTER=^NGINX_LOCAL_RESOLVERS
+      # Sets NGINX_LOCAL_RESOLVERS from the container's /etc/resolv.conf.
+      - NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
       # One worker per allowed CPU (the cpus cap below), not one per host core.
       - NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE=1
     # One user on loopback: half a CPU and one worker are plenty (~3 MiB RAM).

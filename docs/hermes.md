@@ -244,7 +244,7 @@ Compose starts both bootstrap containers again on every `docker compose up`, and
 | Hash | Covers |
 |---|---|
 | Inputs, one per profile | `bootstrap-api-profile.sh` and its modules (`profile_config.py`, `cron_fence.py`, `instance_reconcile.py`), the profile's env file (`api-server.env` or `browser.env`), the CalDAV account files, `HERMES_AGENT_IMAGE_TAG` and the image's `pyproject.toml`, and every environment variable the container gets |
-| State, shared | `config.yaml`, `.env`, `.messages-webhook.json` and `.mail-cron-toolsets.json` in `data/hermes` and in every `data/hermes/profiles/<name>/` |
+| State, shared | `config.yaml`, `.env`, `.messages-webhook.json` and `.mail-cron-toolsets.json` in `data/hermes` and in every `data/hermes/profiles/<name>/`, except the `API_SERVER_KEY` line in `data/hermes/.env`, which Hermes generates when it boots without one |
 
 A changed input, a config edited by hand or by Hermes, or a profile added or removed runs the full bootstrap. A skipped run still writes the profile's `gateway_state.json`, the only file written on every start. `HERMES_BOOTSTRAP_FORCE=1` runs the full bootstrap anyway, and `make hermes-reload` sets it.
 
@@ -256,7 +256,7 @@ A changed input, a config edited by hand or by Hermes, or a profile added or rem
 
 `docker compose up hermes` on its own does not start the sidecars; `docker compose up` does.
 
-Starting next to the rest of the stack makes slow disk work in the container slower. The image's `01-hermes-setup` runs `chown -R` over `data/hermes/profiles/` whenever anything there is not owned by hermes, which took 55 s during a full start. The stack's `007-profile-ownership` step runs first: it removes sockets left at `gateway.sock` and `home/.config/browser-harness/runtime/` (both now on `/tmp`) and chowns the few foreign files itself, so the walk does not run.
+Starting next to the rest of the stack makes slow disk work in the container slower. The image's `01-hermes-setup` runs `chown -R` over `data/hermes/profiles/` whenever anything there is not owned by hermes, which took 55 s during a full start. The stack's `007-profile-ownership` step runs first: it removes sockets left at `gateway.sock` and `home/.config/browser-harness/runtime/` (both now on `/tmp`) and chowns the few foreign files itself, so the walk does not run. It compares owners with `HERMES_UID` and `HERMES_GID` (or `PUID` and `PGID`), because in a new container Hermes moves its user to those ids only after this step.
 
 For quick lookups via the API (n8n, curl, etc.), include a brief system message so the agent matches dashboard chat pacing. Hermes layers this on top of its core prompt (soft guidance — tools remain available):
 
