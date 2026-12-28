@@ -131,6 +131,9 @@ sha256_stdin() {
 #   named profile. One stamp shared by both bootstraps, written by whichever
 #   ran last. A config edited by hand or by Hermes, or a profile added or
 #   removed, changes it, and the next start runs the full bootstrap again.
+#   The default profile's API_SERVER_KEY is left out: Hermes' stage2-hook.sh
+#   (019-pin-profile-gateways under multiplex) generates one on boot when it
+#   is missing, after this run was recorded.
 #
 # gateway_state.json is left out of the state, since gateways rewrite it, and
 # it is written on every start, skipped or not.
@@ -182,7 +185,11 @@ state_hash_home() {
   for _bsh_f in config.yaml .env .messages-webhook.json .mail-cron-toolsets.json; do
     [ -f "${_bsh_home}/${_bsh_f}" ] || continue
     echo "file ${_bsh_f}"
-    cat "${_bsh_home}/${_bsh_f}"
+    if [ "$_bsh_f" = .env ] && [ "$_bsh_home" = "$HERMES_HOME" ]; then
+      grep -v '^API_SERVER_KEY=' "${_bsh_home}/${_bsh_f}" || true
+    else
+      cat "${_bsh_home}/${_bsh_f}"
+    fi
   done
 }
 
@@ -1632,28 +1639,26 @@ clear_empty_profile_shell() {
 
 # The clone copies the default profile's config, so apply its queued keys first.
 config_flush
-profile_list="$(hermes profile list 2>/dev/null || true)"
-case "$profile_list" in
-  *"$PROFILE"*) log "Profile '${PROFILE}' already exists" ;;
-  *)
-    if [ -d "$PROFILE_DIR" ]; then
-      _shell_status=0
-      clear_empty_profile_shell "$PROFILE_DIR" || _shell_status=$?
-      case "$_shell_status" in
-        0) log "Removed ${PROFILE_DIR}: empty directories only, no profile identity" ;;
-        1)
-          log "${PROFILE_DIR} holds files but is not a Hermes profile; move it aside, then run the bootstrap again"
-          exit 1 ;;
-        *)
-          log "Could not remove the empty ${PROFILE_DIR}: the hermes container still mounts into it."
-          log "Remove that container and start again: docker compose rm -sf hermes && make up"
-          exit 1 ;;
-      esac
-    fi
-    log "Creating profile '${PROFILE}' (clone from default)"
-    hermes profile create "$PROFILE" --clone
-    ;;
-esac
+if hermes_profile_is_live "$PROFILE_DIR"; then
+  log "Profile '${PROFILE}' already exists"
+else
+  if [ -d "$PROFILE_DIR" ]; then
+    _shell_status=0
+    clear_empty_profile_shell "$PROFILE_DIR" || _shell_status=$?
+    case "$_shell_status" in
+      0) log "Removed ${PROFILE_DIR}: empty directories only, no profile identity" ;;
+      1)
+        log "${PROFILE_DIR} holds files but is not a Hermes profile; move it aside, then run the bootstrap again"
+        exit 1 ;;
+      *)
+        log "Could not remove the empty ${PROFILE_DIR}: the hermes container still mounts into it."
+        log "Remove that container and start again: docker compose rm -sf hermes && make up"
+        exit 1 ;;
+    esac
+  fi
+  log "Creating profile '${PROFILE}' (clone from default)"
+  hermes profile create "$PROFILE" --clone
+fi
 
 mkdir -p "$PROFILE_DIR"
 
@@ -1727,10 +1732,8 @@ if is_true "$BOOTSTRAP_SHARED"; then
     upsert_env "$DEFAULT_ENV" "API_SERVER_HOST" "0.0.0.0"
   else
     upsert_env "$DEFAULT_ENV" "API_SERVER_ENABLED" "false"
-    # Drop any leftover default-profile API_SERVER_KEY. Hermes WebUI loads
-    # HERMES_HOME/.env via _reload_dotenv and overwrites container env; a stale
-    # key here replaces the browser.env credential and every WebUI turn 401s.
-    remove_env_key "$DEFAULT_ENV" "API_SERVER_KEY"
+    # API_SERVER_KEY stays: Hermes generates one on boot when it is missing.
+    # The WebUI prefers HERMES_WEBUI_GATEWAY_API_KEY from browser.env.
     remove_env_key "$DEFAULT_ENV" "API_SERVER_HOST"
   fi
   remove_env_key "$DEFAULT_ENV" "API_SERVER_PORT"

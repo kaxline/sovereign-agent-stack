@@ -41,23 +41,18 @@ mkdir -p "${tmp}/bin" "${tmp}/bootstrap" "${tmp}/addon-data/twenty/instances" \
   "${tmp}/addon-data/twenty/secrets" "${tmp}/addon-data/caldav/instances"
 printf 'API_SERVER_KEY=api-key\n' > "${tmp}/bootstrap/api-server.env"
 
-# Lists the directories that carry the stub identity file; create refuses an
-# existing directory, as v0.23.1 refuses one without an identity file.
+# create refuses an existing directory, as v0.23.1 refuses one without an
+# identity file, and leaves one of the files Hermes counts as identity.
 cat > "${tmp}/bin/hermes" <<EOF
 #!/bin/sh
 case "\$*" in
-  "profile list")
-    for d in "\${HERMES_HOME}"/profiles/*/; do
-      [ -f "\${d}.identity" ] && basename "\$d"
-    done
-    exit 0 ;;
   "profile create "*)
     dir="\${HERMES_HOME}/profiles/\$3"
     if [ -e "\$dir" ]; then
       echo "Cannot create profile '\$3': \$dir exists but carries no profile identity file" >&2
       exit 1
     fi
-    mkdir -p "\$dir" && touch "\${dir}/.identity" && echo "created \$3" >> "${tmp}/created"
+    mkdir -p "\$dir" && touch "\${dir}/profile.yaml" && echo "created \$3" >> "${tmp}/created"
     exit 0 ;;
 esac
 exit 0
@@ -139,7 +134,7 @@ grep -q "profiles/api-server" "${tmp}/out" \
 # An existing profile is left alone.
 fresh_home
 mkdir -p "${tmp}/home/profiles/api-server/memories"
-touch "${tmp}/home/profiles/api-server/.identity"
+touch "${tmp}/home/profiles/api-server/profile.yaml"
 run_bootstrap || { cat "${tmp}/out" >&2; fail "bootstrap failed on an existing profile"; }
 [ ! -f "${tmp}/created" ] || fail "bootstrap re-created an existing profile"
 [ -d "${tmp}/home/profiles/api-server/memories" ] || fail "bootstrap removed an existing profile's memories/"

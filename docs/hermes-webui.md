@@ -226,14 +226,12 @@ Confirm the tool card renders and the file resolves under `/opt/projects`. That 
 
 **First-run wizard says Hermes Agent is "Missing or partially importable".** Expected on a lean install. The wizard checks for `run_agent` inside the WebUI container, and gateway mode never has it. `HERMES_WEBUI_SKIP_ONBOARDING=1` (already set on the compose service) suppresses the wizard. Skip Provider setup, which would write credentials for a local agent that is not there. If an old tab still shows the modal after you recreate `hermes-webui`, reload it.
 
-**Every message fails with a 401 / "Gateway rejected the WebUI API key".** Usually a stale `API_SERVER_KEY` in `data/hermes/.env` (the default profile). WebUI reloads that file on startup and overwrites the key from `compose/hermes/browser.env`. Re-run bootstrap (it now strips the leftover) and recreate the WebUI:
+**Every message fails with a 401 / "Gateway rejected the WebUI API key".** `HERMES_WEBUI_GATEWAY_API_KEY` in `compose/hermes/browser.env` is missing or differs from `API_SERVER_KEY` there. Without it WebUI uses the `API_SERVER_KEY` from `data/hermes/.env`, which is the default profile's key and not the browser profile's. `./scripts/setup.sh` writes both values; then recreate the WebUI:
 
 ```bash
-docker compose run --rm hermes-browser-bootstrap
 docker compose up -d --force-recreate hermes-webui
 ```
 
-Also confirm `HERMES_WEBUI_GATEWAY_API_KEY` in `compose/hermes/browser.env` matches `API_SERVER_KEY` there (setup writes both).
 **Messages hang, then fail.** The `browser` gateway is not running. Usually the profile was created while `hermes` was already up, so the boot-time reconciler never saw it; `docker compose restart hermes` fixes that. Confirm with `docker compose exec hermes-webui curl -sf http://hermes:8644/health`.
 
 **`hermes-webui` will not start, complaining about `browser.env`.** The file is a bind-mount source, and when it does not exist Docker helpfully creates a *directory* with that name. Remove the directory, then `cp compose/hermes/browser.env.example compose/hermes/browser.env` and set a key.

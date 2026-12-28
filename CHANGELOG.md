@@ -86,6 +86,13 @@ the stack under another app.
   re-prompted either way.
 - `scripts/tool-eval.sh run all` stopped after the first case that ran and
   still reported a finished run.
+- Restarting an unchanged stack ran the Hermes bootstrap in full again,
+  because Hermes generates an `API_SERVER_KEY` in `data/hermes/.env` on boot
+  and the bootstrap removed it and counted it as a change. The bootstrap now
+  ignores that line and leaves it in place, so an unchanged run is skipped.
+  The first start after this update, and the first few starts of a new install,
+  still run in full. The bootstrap also no longer starts `hermes profile list`
+  to see whether its profile exists. (#75)
 - A new `hermes` container re-owned every file under `data/hermes/profiles/`
   twice, since v0.3.24: `007-profile-ownership` compared owners with the
   image's own user before Hermes switched it to `HERMES_UID` and `HERMES_GID`.
