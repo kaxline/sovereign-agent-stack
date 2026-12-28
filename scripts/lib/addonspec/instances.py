@@ -18,7 +18,7 @@ from .rules import (
     ACCESS, INSTANCE_ACCESS_LEVELS, KEY_TEXT_RE, SECRET_REF_RE, SETTING_REF_RE, SLUG_RE,
     UNATTENDED_PROFILE,
 )
-from .model import entry_params, truthy, without_write_tools
+from .model import entry_params, pins, truthy, without_write_tools
 from .validate import endpoint_auth
 
 
@@ -299,8 +299,8 @@ def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile:
                    if level == "rw" and access_field is not None
                    else "this profile is read-only")
             return replace(off, reason=f"key {secret} is {problem}; {why}")
-    pins, tools = mcp.get("pin", []), mcp["tools"]
+    pinned, tools = pins(mcp), mcp["tools"]
     if use == "ro":
-        pins, tools = without_write_tools(mcp, pins), without_write_tools(mcp, tools)
-    return replace(off, on=True, keyfile=str(keyfile) if keyfile else "", pins=tuple(pins),
+        pinned, tools = without_write_tools(mcp, pinned), without_write_tools(mcp, tools)
+    return replace(off, on=True, keyfile=str(keyfile) if keyfile else "", pins=tuple(pinned),
                    tools=tuple(tools), headers=filled)

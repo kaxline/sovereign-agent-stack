@@ -1215,8 +1215,9 @@ same cleaning and no cut.
 
 Error names. These names are shared by all host scripts: `bad_input`,
 `bad_slug`, `exists`, `not_found`, `login_refused`, `token_expired`,
-`no_access`, `timeout`, `server_unreachable`, `certificate_untrusted` and
-`command_failed`. `certificate_untrusted` is a server whose `https` certificate
+`no_access`, `timeout`, `server_unreachable`, `certificate_untrusted`,
+`no_mcp` (nothing answers MCP at the URL's path), `check_failed` (the
+manifest's check failed) and `command_failed`. `certificate_untrusted` is a server whose `https` certificate
 didn't verify, so it answered but no request was sent; the message names the
 address and the TLS library's reason (OpenSSL's from Python, curl's from a
 shell script), and the fix is the CA bundle on the computer
@@ -1317,7 +1318,7 @@ A hook fails its step when it exits non-zero, or when it prints an `error`
 line, even with exit 0. The `error` line's name passes through, with exit 4,
 when it is a shared name (`bad_slug`, `exists`, `not_found`, `login_refused`,
 `token_expired`, `no_access`, `timeout`, `server_unreachable`,
-`certificate_untrusted`) or in the
+`certificate_untrusted`, `no_mcp`, `check_failed`) or in the
 manifest's `instances.errors`. Any other name becomes `command_failed`, and the
 original name is in `message`. A hook that exits non-zero without an `error`
 line is `command_failed`.

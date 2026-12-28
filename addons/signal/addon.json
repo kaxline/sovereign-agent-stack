@@ -30,8 +30,7 @@
     "egress": [
       "internet"
     ],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "store": {
     "dataLeaves": "Messages to and from the linked Signal account go through Signal's servers, end-to-end encrypted, and replies the agent writes are sent from that account."

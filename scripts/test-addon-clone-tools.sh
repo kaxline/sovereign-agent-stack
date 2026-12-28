@@ -64,6 +64,53 @@ PY
 # Vikunja's bundled instance needs its gate on to register, so its search_keywords land.
 printf '%s\nVIKUNJA_LOCAL_ENABLED=1\n' "$flags" > "$work/flags.env"
 
+cat > "$work/star.json" <<'JSON'
+{
+  "manifestVersion": 1,
+  "id": "com.example.star",
+  "version": "1.0.0",
+  "title": "Star",
+  "tagline": "Synthetic",
+  "description": "An instance add-on whose tools hold *.",
+  "builtin": {
+    "flag": "STAR_ENABLED",
+    "profile": "star",
+    "seed": false
+  },
+  "instances": {
+    "name": "server",
+    "settings": {
+      "url": {
+        "type": "url"
+      }
+    }
+  },
+  "mcp": {
+    "instances": {
+      "name": "star-{slug}",
+      "url": "{setting:url}/mcp"
+    },
+    "transport": "http",
+    "timeout": 60,
+    "tools": [
+      "read_thing",
+      "*"
+    ],
+    "writeTools": [
+      "*"
+    ],
+    "profiles": {
+      "default": "rw",
+      "star-ro": "ro"
+    }
+  },
+  "permissions": {
+    "reads": [],
+    "egress": []
+  }
+}
+JSON
+
 cat > "$work/run.sh" <<'EOF'
 set -eu
 # Files made here are root's; on Linux the runner couldn't delete them.
@@ -190,6 +237,25 @@ YAML
 )
 grep -q '^  todos:' /h/config.yaml && grep -q 'mcp__todos__tasks_list' /h/config.yaml \
   && ! grep -qx TODOS_KEY /w/removed && echo "legacy-kept-without-instance"
+# An instance entry whose tools hold *, registered from a directory with files:
+# the shell must hand * on as it is, not as the file names, and not at ro.
+mkdir -p /w/star/addons/star /w/star/data/star/instances /w/star/cwd /h/profiles/star-ro
+cp /w/star.json /w/star/addons/star/addon.json
+printf '{"url": "http://star.example.com", "bind": {"default": "rw", "star-ro": "ro"}}\n' \
+  > /w/star/data/star/instances/main.json
+: > /w/star/cwd/a
+: > /w/star/cwd/b
+printf '{}\n' > /h/config.yaml
+printf '{}\n' > /h/profiles/star-ro/config.yaml
+(
+  cd /w/star/cwd
+  ADDONS_DIR=/w/star/addons ADDON_DATA_DIR=/w/star/data STAR_ENABLED=1
+  export STAR_ENABLED
+  register_addon_instance_servers ""
+  register_addon_instance_servers star-ro
+)
+echo "star-rw [$(have "" "star-main=")]"
+echo "star-ro [$(have star-ro "star-main=")]"
 EOF
 
 out="$(docker run --rm --entrypoint /bin/sh -e HOST_IDS="$(id -u):$(id -g)" \
@@ -214,6 +280,8 @@ expect legacy-todos-key "the pre-0.3.21 TODOS_KEY is removed from the profile .e
 expect legacy-todos-entry "the pre-0.3.21 todos entry and its pins are removed"
 expect legacy-todos-main "todos-main is registered beside the removed entry"
 expect legacy-kept-without-instance "the pre-0.3.21 todos entry, pins and key stay while no todos-* server is kept"
+expect 'star-rw \[star-main=read_thing \*\]' "an rw instance's tools.include ends with * and holds no file name"
+expect 'star-ro \[star-main=read_thing\]' "an ro instance's tools.include has no *"
 expect browser-no-triage "browser must not hold messages_triage_batch"
 expect default-budget-rw "a budget bound rw on default gets the write tools there"
 expect browser-budget-present "a budget bound ro on browser registers there"

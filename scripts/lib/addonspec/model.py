@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime
 import json
 
-from .rules import DATE_RE, HOOK_NAMES, INSTANCE_HOOKS, NAME_RE
+from .rules import ANY_TOOL, DATE_RE, HOOK_NAMES, INSTANCE_HOOKS, NAME_RE
 
 
 def short_id(manifest_id: str) -> str:
@@ -144,3 +144,19 @@ def without_write_tools(mcp: dict, names: list[str]) -> list[str]:
     """NAMES less the entry's writeTools: what a read-only profile may list or pin."""
     write = set(mcp.get("writeTools", []))
     return [t for t in names if t not in write]
+
+
+def pins(mcp: dict) -> list[str]:
+    """The entry's pinned tools: mcp.pin, else every name in mcp.tools but *."""
+    if "pin" in mcp:
+        return list(mcp["pin"])
+    return [t for t in mcp.get("tools", []) if t != ANY_TOOL]
+
+
+def permissions(manifest: dict) -> dict:
+    """The permissions block of a valid manifest, with cron and sends False
+    when left out."""
+    block = dict(manifest.get("permissions") or {})
+    block.setdefault("cron", False)
+    block.setdefault("sends", False)
+    return block

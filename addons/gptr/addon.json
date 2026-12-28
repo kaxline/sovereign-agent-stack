@@ -51,7 +51,6 @@
   "permissions": {
     "reads": [],
     "writes": [],
-    "sends": false,
     "egress": [
       "llm-proxy",
       "search",

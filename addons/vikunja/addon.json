@@ -103,7 +103,6 @@
       "local_mismatch",
       "local_off",
       "missing_token",
-      "no_mcp",
       "ro_can_write",
       "rw_cant_write",
       "bad_input"
@@ -280,7 +279,6 @@
     "writes": [
       "external:todos"
     ],
-    "sends": false,
     "egress": [
       "postgres"
     ],

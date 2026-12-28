@@ -860,9 +860,11 @@ register_addon_mcp_servers() {
     for _ram_u in $_ram_all_urls; do
       [ "$_ram_u" = "$_ram_url" ] || drop_mcp_entries_for_url "$_ram_profile" "" "$_ram_u"
     done
+    set -f  # a tool list may hold *, which must not expand to file names
     # shellcheck disable=SC2086
     register_mcp_server "$_ram_profile" "$_ram_name" "$_ram_title" \
       "$_ram_url" "$_ram_timeout" $_ram_tools
+    set +f
     # A profile cloned from default can carry another key at this URL, with
     # its own (unfiltered) tool list.
     drop_mcp_entries_for_url "$_ram_profile" "$_ram_name" "$_ram_url"
@@ -1244,13 +1246,17 @@ register_addon_instance_servers() {
       # mcp.instances.headers (CalDAV): the account rides in the headers, and
       # its secret, if any, in the profile's .env.
       log "Registering ${_rai_t} MCP server '${_rai_name}' for profile '${_rai_profile:-default}' at ${_rai_url}"
+      set -f  # a tool list may hold *, which must not expand to file names
       # shellcheck disable=SC2086
       write_headers_mcp_entry "$_rai_profile" "$_rai_name" "$_rai_url" "$_rai_timeout" \
         "$_rai_headers" $_rai_tools
+      set +f
     elif [ -z "$_rai_keyfile" ]; then
+      set -f  # a tool list may hold *, which must not expand to file names
       # shellcheck disable=SC2086
       register_mcp_server "$_rai_profile" "$_rai_name" "$_rai_t" \
         "$_rai_url" "$_rai_timeout" $_rai_tools
+      set +f
     else
       log "Registering ${_rai_t} MCP server '${_rai_name}' for profile '${_rai_profile:-default}' at ${_rai_url}"
       write_bearer_mcp_entry "$_rai_profile" "$_rai_name" "$_rai_url" "$_rai_keyenv" \

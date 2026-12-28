@@ -42,13 +42,6 @@
         "execute_sql",
         "explain_query"
       ],
-      "pin": [
-        "list_schemas",
-        "list_objects",
-        "get_object_details",
-        "execute_sql",
-        "explain_query"
-      ],
       "writeTools": [],
       "profiles": {
         "api-server": "ro"
@@ -72,13 +65,6 @@
         "execute_sql",
         "explain_query"
       ],
-      "pin": [
-        "list_schemas",
-        "list_objects",
-        "get_object_details",
-        "execute_sql",
-        "explain_query"
-      ],
       "writeTools": [],
       "profiles": {
         "default": "rw",
@@ -91,7 +77,6 @@
     "writes": [
       "external:database"
     ],
-    "sends": false,
     "egress": [
       "postgres"
     ],

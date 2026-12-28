@@ -67,12 +67,10 @@
     "writes": [
       "external:bitwarden"
     ],
-    "sends": false,
     "egress": [
       "internet"
     ],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "settings": {
     "sync_minutes": {

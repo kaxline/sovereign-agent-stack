@@ -28,7 +28,7 @@ from pathlib import Path
 from .rules import SLUG_RE, TOOL_RE
 from .model import (
     entry_params, is_str_list, mcp_entries, raw_instance_template, raw_mcp_list, truthy,
-    without_write_tools,
+    pins, without_write_tools,
 )
 from .validate import checked_dir
 from .instances import (
@@ -226,12 +226,12 @@ def mcp_plan(addons_dir: Path, profile: str, environ=os.environ) -> list[str]:
             timeout, connect, flag = entry_params(manifest, mcp, environ)
             enabled = "1" if truthy(environ.get(flag)) else "0"
             access = mcp["profiles"].get(profile, "")
-            tools, pins = mcp["tools"], mcp.get("pin", [])
+            tools, pinned = mcp["tools"], pins(mcp)
             if access == "ro":
                 # A read-only profile never sees a write tool, listed or pinned.
-                tools, pins = without_write_tools(mcp, tools), without_write_tools(mcp, pins)
+                tools, pinned = without_write_tools(mcp, tools), without_write_tools(mcp, pinned)
             fields = [mcp["name"], mcp.get("title", manifest["title"]), enabled, access, url, timeout, connect,
-                      mcp["transport"], " ".join(tools), " ".join(pins), url]
+                      mcp["transport"], " ".join(tools), " ".join(pinned), url]
             line = plan_line(fields, path.parent.name)
             if line is None:
                 continue
@@ -357,10 +357,11 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             for entry in raw_mcp_list(manifest):
                 template = raw_instance_template(entry)
                 if template:
-                    pins = entry.get("pin") if isinstance(entry, dict) else None
-                    pins = [p for p in pins if TOOL_RE.match(p)] if is_str_list(pins) else []
+                    # pins()'s default, on an entry whose shape isn't known; TOOL_RE drops *.
+                    pinned = entry.get("pin", entry.get("tools"))
+                    pinned = [p for p in pinned if TOOL_RE.match(p)] if is_str_list(pinned) else []
                     emit([template.split("{slug}")[0] + "*", sid_dir, "0", "", "", "", "", "",
-                          " ".join(pins), "invalid manifest", "", "", "", "", ""], sid_dir)
+                          " ".join(pinned), "invalid manifest", "", "", "", "", ""], sid_dir)
             continue
         for mcp in mcp_entries(manifest):
             if "instances" not in mcp:
@@ -375,7 +376,7 @@ def instances_plan(addons_dir: Path, data_dir: Path, profile: str, environ=os.en
             key_suffix = instance_key_suffix(auth, header_secret)
             emit([template.split("{slug}")[0] + "*", title, "1" if flag_on else "0", "",
                   re.sub(r"[^A-Za-z0-9]", "_", key_suffix) if header_secret else "", "", timeout,
-                  connect, " ".join(mcp.get("pin", [])), flag, "", "", "", "", ""], sid_dir)
+                  connect, " ".join(pins(mcp)), flag, "", "", "", "", ""], sid_dir)
 
             store = data_dir / sid_dir
             slugs, bad = store_slugs(store)

@@ -46,6 +46,13 @@ case "$out" in
   *) fail "sql services: $out" ;;
 esac
 
+# An add-on with no services (a gateway add-on): no service lines and no warning.
+printf "HERMES_BUZZ_ENABLED=1\nCOMPOSE_PROFILES=core,buzz\n" > .env
+out="$(doctor_addon_basics buzz "no Buzz platform")"
+case "$out" in
+  *WARN*|*"container is running"*) fail "buzz has no services: $out" ;;
+esac
+
 printf "CALDAV_MCP_ENABLED=1\nCOMPOSE_PROFILES=core,calendar\n" > .env
 # No python: the flag and profile lines stay, the service line says why it is missing.
 # shellcheck disable=SC2329  # called by doctor_addon_basics

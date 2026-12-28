@@ -74,6 +74,9 @@ SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?\Z")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]*\Z")
 VAULT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*\Z")
 TOOL_RE = re.compile(r"^[A-Za-z0-9_.-]+\Z")
+# In tools and writeTools of an mcp.instances entry only, and as the whole string:
+# every tool the entry doesn't name, held back from a read level.
+ANY_TOOL = "*"
 KEYWORD_GLOB_RE = re.compile(r"^[A-Za-z0-9_.*?-]+\Z")
 KEYWORD_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
 ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]*\Z")
@@ -93,12 +96,14 @@ QUERY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\Z")
 DATA_PATH_RE = re.compile(r"^\./data(?:/(?!\.{1,2}(?:/|\Z))[^\s/]+)+\Z")
 # Error names every add-on's instance hooks share (spec, "instances.connect").
 SHARED_ERRORS = {"bad_slug", "exists", "not_found", "login_refused", "token_expired", "no_access",
-                 "timeout", "server_unreachable", "certificate_untrusted"}
+                 "timeout", "server_unreachable", "certificate_untrusted", "no_mcp", "check_failed"}
 # prepare runs on the host on every enable, before any service starts (an
 # add-on's schema in the shared Postgres, a bind-mount directory); init runs
 # once, after the services start.
 HOOK_NAMES = ("prepare", "init")
 INSTANCE_HOOKS = ("connect", "disconnect")
+# instances.check.script: the one file name, in the add-on's own directory.
+CHECK_SCRIPT = "check.py"
 # Fields removed in 0.3.14. A manifest that still has one is refused with a
 # pointer, rather than having the field silently ignored.
 REMOVED_FIELDS = {

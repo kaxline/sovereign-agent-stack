@@ -55,10 +55,8 @@
       "messages"
     ],
     "writes": [],
-    "sends": false,
     "egress": [],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "host": {
     "platform": "macos",

@@ -89,7 +89,7 @@ esac
 
 # Personal data: no api-server, no cron, no sending.
 manifest="${ROOT}/addons/messages/addon.json"
-perms="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); p=m["permissions"]; print(p["reads"], p["sends"], p["cron"], sorted(m["mcp"]["profiles"].items()))' "$manifest")"
+perms="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); p=m["permissions"]; print(p["reads"], p.get("sends", False), p.get("cron", False), sorted(m["mcp"]["profiles"].items()))' "$manifest")"
 [ "$perms" = "['messages'] False False [('browser', 'ro'), ('default', 'rw')]" ] \
   || fail "messages reads messages, never sends, stays out of cron and off api-server ($perms)"
 

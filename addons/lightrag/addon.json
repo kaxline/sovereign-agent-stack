@@ -42,13 +42,6 @@
       "get_graph_labels",
       "check_lightrag_health"
     ],
-    "pin": [
-      "query_document",
-      "get_documents",
-      "get_pipeline_status",
-      "get_graph_labels",
-      "check_lightrag_health"
-    ],
     "writeTools": [],
     "profiles": {
       "default": "ro",
@@ -59,7 +52,6 @@
   "permissions": {
     "reads": [],
     "writes": [],
-    "sends": false,
     "egress": [
       "llm-proxy"
     ],

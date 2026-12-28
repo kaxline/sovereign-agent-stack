@@ -799,7 +799,7 @@ def listing(manifest: dict, data_root: Path, environ, figures=None) -> dict:
         "tagline": manifest.get("tagline"),
         "description": manifest.get("description"),
         "store": manifest.get("store") if isinstance(manifest.get("store"), dict) else {},
-        "permissions": manifest.get("permissions"),
+        "permissions": am.permissions(manifest),
         "platform": host.get("platform") or "any",
         "enabled": am.truthy(environ.get(builtin.get("flag"))) if builtin.get("flag") else False,
         "settings": _view(_schema(manifest), stored(manifest, d), lambda n: d / "secrets" / n),

@@ -147,15 +147,6 @@
       "load_skills",
       "search_help_center"
     ],
-    "pin": [
-      "get_tool_catalog",
-      "learn_tools",
-      "execute_tool",
-      "list_object_metadata_names",
-      "list_skills",
-      "load_skills",
-      "search_help_center"
-    ],
     "writeTools": [],
     "profiles": {
       "default": "rw",
@@ -198,7 +189,6 @@
     "writes": [
       "external:crm"
     ],
-    "sends": false,
     "egress": [
       "internet"
     ],

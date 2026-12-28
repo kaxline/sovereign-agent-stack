@@ -65,22 +65,6 @@
       "caldav_add_attendee",
       "caldav_remove_attendee"
     ],
-    "pin": [
-      "caldav_list_calendars",
-      "caldav_get_events",
-      "caldav_get_today_events",
-      "caldav_get_week_events",
-      "caldav_get_event_by_uid",
-      "caldav_search_events",
-      "caldav_get_freebusy",
-      "caldav_list_attendees",
-      "caldav_create_event",
-      "caldav_update_event",
-      "caldav_delete_event",
-      "caldav_move_event",
-      "caldav_add_attendee",
-      "caldav_remove_attendee"
-    ],
     "writeTools": [
       "caldav_create_event",
       "caldav_update_event",
@@ -101,12 +85,10 @@
     "writes": [
       "external:calendar"
     ],
-    "sends": false,
     "egress": [
       "internet"
     ],
     "exposesToAgent": false,
-    "cron": false,
     "cronClientAllow": true
   },
   "store": {

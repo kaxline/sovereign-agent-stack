@@ -48,12 +48,6 @@
         "mail_get",
         "mail_thread"
       ],
-      "pin": [
-        "mail_status",
-        "mail_search",
-        "mail_get",
-        "mail_thread"
-      ],
       "writeTools": [],
       "profiles": {
         "default": "rw",
@@ -78,10 +72,6 @@
         "mail_draft_create",
         "mail_draft_status"
       ],
-      "pin": [
-        "mail_draft_create",
-        "mail_draft_status"
-      ],
       "writeTools": [
         "mail_draft_create"
       ],
@@ -98,10 +88,8 @@
     "writes": [
       "external:mail-drafts"
     ],
-    "sends": false,
     "egress": [],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "host": {
     "platform": "macos",

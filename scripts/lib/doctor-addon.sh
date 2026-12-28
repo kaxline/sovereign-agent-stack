@@ -34,11 +34,12 @@ doctor_addon_basics() {
   check_flag_profile "$flag" "$profile"
   check_flag_set "$flag" "$profile" "$note"
   docker info >/dev/null 2>&1 || return 0
-  if ! services="$(doctor_py "${ROOT}/scripts/lib/addon_manifest.py" services "${ROOT}/addons" "$id" < /dev/null 2>/dev/null)" \
-    || [[ -z "$services" ]]; then
+  if ! services="$(doctor_py "${ROOT}/scripts/lib/addon_manifest.py" services "${ROOT}/addons" "$id" < /dev/null 2>/dev/null)"; then
     warn "can't list ${id}'s services without python3 or the Hermes image"
     return 0
   fi
+  # A manifest may name no services.
+  [[ -n "$services" ]] || return 0
   while IFS= read -r svc; do
     if svc_running "$svc"; then
       ok "${svc} container is running"

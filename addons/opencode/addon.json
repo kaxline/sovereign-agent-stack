@@ -43,14 +43,6 @@
       "coding_get_task_result",
       "coding_continue_task"
     ],
-    "pin": [
-      "coding_list_roots",
-      "coding_start_task",
-      "coding_get_task_status",
-      "coding_wait_for_task",
-      "coding_get_task_result",
-      "coding_continue_task"
-    ],
     "writeTools": [
       "coding_start_task",
       "coding_continue_task"
@@ -65,7 +57,6 @@
     "writes": [
       "external:workspace"
     ],
-    "sends": false,
     "egress": [
       "llm-proxy",
       "search",

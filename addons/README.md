@@ -50,7 +50,10 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
   `flags`. `make ensure-local` and `setup.sh` run the two existing scripts by
   name. `addon.sh` doesn't recreate `hermes`, so the gateways pick the change
   up at the next `make hermes-recreate`. A manifest with `gateway` may leave
-  out `services` (Buzz runs in `hermes` and has no container). An add-on
+  out `services` (Buzz runs in `hermes` and has no container). So may an
+  add-on whose `mcp` entries all have `instances` with a `url` that starts
+  with `{setting:`, since every server is at an address the person gives;
+  `enable` and `disable` then start and stop no container. An add-on
   that reads personal data may send only when it has a `gateway` and no `mcp`
   entry, so the agent gets no tool over the store it reads; it still needs
   `cron: false`. Signal and Buzz use it.
@@ -80,6 +83,12 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
   removed in 0.3.15 (use `mcp.instances` with `{access}` in its `url`). On every profile in `profiles`
   the bootstrap registers the entry and removes any other entry at the same
   URL; on every other profile it removes entries at that URL.
+- `mcp.pin`: the tools Hermes keeps in the prompt instead of behind
+  `tool_search`. Left out, it is every name in `tools` except `*`, so a
+  manifest lists `pin` only to pin fewer. `[]` pins nothing.
+- `*` in `tools`: every tool the server lists, for an entry with `instances`
+  only and only as the whole string (`script__*` is refused). `writeTools`
+  must hold `*` too, so a read level never gets it, and `pin` may not.
 - `mcp.auth` was removed in 0.3.21. The validator refuses it with "mcp.auth
   was removed in 0.3.21; use mcp.instances.auth".
 - `mcp.keywords`: a map from a tool-name glob (`*`, `projects_*`) to a list of
@@ -139,6 +148,15 @@ Optional fields beyond the basics, checked by `addon_manifest.py validate`
   The entry needs a top-level `instances` block that declares the settings it
   names. Removing an instance drops its entries and keys on the next
   bootstrap. Twenty, Actual, CalDAV and Vikunja use it.
+- `permissions.cron` and `permissions.sends` are `false` when left out, so
+  manifests write them only when they aren't. `addon.sh list --json` shows
+  both either way.
+- `instances.check`: what to try on an instance's values besides listing the
+  server's tools. It is `{"tool": <name>, "arguments": {...}}` (`arguments`
+  optional), a tool in `mcp.tools` and not in `writeTools`, or
+  `{"script": "check.py"}`, the file `addons/<id>/check.py`. It needs an `mcp`
+  entry with `instances` and is refused beside `instances.connect`, whose hook
+  replaces the check. Only the validator reads it so far.
 - `bind`, per instance: an instance file may hold `bind`, a map from profile to
   `ro` or `rw` that replaces `mcp.profiles` for that instance. It is the
   stack's, not a setting: no schema may declare it, and `addon.sh connect` and

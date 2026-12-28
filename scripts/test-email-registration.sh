@@ -106,7 +106,7 @@ tools="$(python3 -c 'import json,sys
 m=json.load(open(sys.argv[1]))
 for n in ("email", "email-drafts"):
     e=[x for x in m["mcp"] if x["name"]==n][0]
-    print(" ".join(e["tools"]), "|", " ".join(e["writeTools"]), "|", " ".join(e["pin"]), "|", "env" in e)' "$manifest")"
+    print(" ".join(e["tools"]), "|", " ".join(e["writeTools"]), "|", " ".join(e.get("pin", e["tools"])), "|", "env" in e)' "$manifest")"
 [ "$tools" = "${TOOLS} |  | ${TOOLS} | False
 ${DRAFT_TOOLS} | mail_draft_create | ${DRAFT_TOOLS} | False" ] || fail "email tools, writeTools, pins and env ($tools)"
 

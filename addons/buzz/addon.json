@@ -21,8 +21,7 @@
     "egress": [
       "internet"
     ],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "store": {
     "dataLeaves": "Agents post to the Buzz relay at BUZZ_RELAY_URL, and everything they write there is readable by the community's members and its operator."

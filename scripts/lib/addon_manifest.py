@@ -84,8 +84,8 @@ from addonspec.rules import (  # noqa: E402
     STACK_INSTANCE_FIELDS, TOOL_RE, URL_PATH_RE, VAULT_NAME_RE,
 )
 from addonspec.model import (  # noqa: E402
-    canonical, data_schemas, data_volumes, generated_env, hook, mcp_entries, share_auth_secrets,
-    short_id, truthy, value_fits_type,
+    canonical, data_schemas, data_volumes, generated_env, hook, mcp_entries, permissions, pins,
+    share_auth_secrets, short_id, truthy, value_fits_type, without_write_tools,
 )
 from addonspec.validate import (  # noqa: E402
     check_builtin_file, checked_dir, dir_conflicts, endpoint_auth, listen_setting, load_dir,
@@ -113,8 +113,8 @@ __all__ = [
     "SHORT_ID_RE", "SLUG_RE", "STACK_INSTANCE_FIELDS", "TOOL_RE", "URL_PATH_RE",
     "VAULT_NAME_RE",
     # addonspec.model
-    "canonical", "data_schemas", "data_volumes", "generated_env", "hook", "mcp_entries",
-    "share_auth_secrets", "short_id", "truthy", "value_fits_type",
+    "canonical", "data_schemas", "data_volumes", "generated_env", "hook", "mcp_entries", "permissions",
+    "pins", "share_auth_secrets", "short_id", "truthy", "value_fits_type", "without_write_tools",
     # addonspec.validate
     "check_builtin_file", "checked_dir", "dir_conflicts", "endpoint_auth", "listen_setting",
     "load_dir", "share_block", "validate",

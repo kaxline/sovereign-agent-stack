@@ -48,14 +48,12 @@
   "permissions": {
     "reads": [],
     "writes": [],
-    "sends": false,
     "egress": [
       "llm-proxy",
       "search",
       "internet"
     ],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "postInstallMessage": "Open http://localhost:5678 and create the owner account.",
   "store": {

@@ -159,7 +159,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("listing leaks no password", PASSWORD not in json.dumps(lst) and "tok-123" not in json.dumps(lst))
     check("listing header", lst["id"] == MANIFEST["id"] and lst["shortId"] == "mailer"
           and lst["title"] == MANIFEST["title"] and lst["platform"] == "any" and lst["enabled"] is True
-          and lst["permissions"] == MANIFEST["permissions"] and lst["tagline"] == MANIFEST["tagline"])
+          and lst["permissions"] == am.permissions(MANIFEST) and lst["tagline"] == MANIFEST["tagline"])
     check("listing carries description and store",
           lst["description"] == MANIFEST["description"] and lst["store"] == MANIFEST["store"])
     no_store = {k: v for k, v in MANIFEST.items() if k != "store"}

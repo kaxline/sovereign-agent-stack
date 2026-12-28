@@ -47,9 +47,6 @@
     "tools": [
       "check_text"
     ],
-    "pin": [
-      "check_text"
-    ],
     "writeTools": [],
     "profiles": {
       "default": "rw",
@@ -59,12 +56,10 @@
   "permissions": {
     "reads": [],
     "writes": [],
-    "sends": false,
     "egress": [
       "internet"
     ],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "settings": {
     "provider": {

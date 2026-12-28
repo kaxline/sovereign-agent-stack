@@ -183,7 +183,7 @@ check("addons/buzz is valid as built-in", am.validate(BUZZ) == [], str(am.valida
 check("mcp is optional: neither gateway add-on has one", "mcp" not in SIGNAL and "mcp" not in BUZZ)
 check("signal declares that it reads and sends messages",
       "messages" in SIGNAL["permissions"]["reads"] and SIGNAL["permissions"]["sends"] is True
-      and SIGNAL["permissions"]["cron"] is False)
+      and am.permissions(SIGNAL)["cron"] is False)
 check("signal declares no data paths: remove --delete-data never touches the signal-cli store",
       "data" not in SIGNAL)
 check("signal and buzz keep their flags", (SIGNAL["builtin"]["flag"], BUZZ["builtin"]["flag"])
@@ -890,6 +890,91 @@ refused("mcp.instances needs profiles", inst_manifest({"profiles": None}), "mcp.
 refused("mcp.instances pin outside tools", inst_manifest({"pin": ["nope"]}), "mcp.pin")
 refused("mcp.instances not an object", inst_manifest({"instances": "crm-{slug}"}),
         "mcp.instances must be an object")
+
+# --- *, services, pin default and instances.check (add-on framework) ----------
+STAR = {"tools": ["search_things", "*"], "writeTools": ["*"], "pin": ["search_things"]}
+
+
+def star(**changes):
+    return inst_manifest({**STAR, **changes})
+
+
+check("* in tools and writeTools of an instances entry is valid",
+      am.validate(star()) == [], str(am.validate(star())))
+refused("* in tools only", star(writeTools=["create_thing"], tools=["search_things", "create_thing", "*"]),
+        "needs * in writeTools too")
+refused("* on an entry without instances",
+        variant(mcp__tools=BASE["mcp"]["tools"] + ["*"], mcp__writeTools=["*"]), "mcp.tools")
+refused("a partial glob such as script__* in tools",
+        star(tools=["search_things", "script__*"], writeTools=["script__*"]), "mcp.tools")
+refused("* in pin", star(pin=["*"]), "mcp.pin may not hold *")
+check("pins: * is left out of the default", am.pins({"tools": ["a", "*"]}) == ["a"])
+check("pins: an explicit pin wins", am.pins({"tools": ["a", "b"], "pin": ["b"]}) == ["b"])
+check("pins: an empty pin pins nothing", am.pins({"tools": ["a"], "pin": []}) == [])
+read_level = am.without_write_tools(STAR, STAR["tools"])
+check("a read level never gets *", read_level == ["search_things"], str(read_level))
+
+
+def no_services(**kwargs):
+    m = inst_manifest(**kwargs)
+    m.pop("services")
+    return m
+
+
+check("no services: every mcp entry has instances whose url starts with a setting",
+      am.validate(no_services()) == [], str(am.validate(no_services())))
+cd_no_svc = json.loads((ROOT / "addons" / "caldav" / "addon.json").read_text())
+cd_no_svc.pop("services")
+refused("no services with a url on a compose service", cd_no_svc, "missing required field 'services'")
+refused("no services and no mcp", {k: v for k, v in BASE.items() if k not in ("services", "mcp")},
+        "missing required field 'services'")
+two = no_services()
+two["mcp"] = [two["mcp"], copy.deepcopy(BASE["mcp"])]
+refused("no services with a second entry that needs one", two, "missing required field 'services'")
+
+filled = am.permissions({"permissions": {"reads": []}})
+check("permissions: cron and sends left out are False",
+      filled == {"reads": [], "cron": False, "sends": False}, str(filled))
+given = am.permissions({"permissions": {"cron": "ro", "sends": True}})
+check("permissions: given values are kept", given == {"cron": "ro", "sends": True}, str(given))
+
+
+def checked(value, **changes):
+    m = inst_manifest(**changes)
+    m["instances"]["check"] = value
+    return m
+
+
+for label, value in (("tool", {"tool": "search_things"}),
+                     ("tool with arguments", {"tool": "search_things", "arguments": {"limit": 1}})):
+    check(f"instances.check {label} is valid", am.validate(checked(value)) == [],
+          str(am.validate(checked(value))))
+refused("check.tool not in tools", checked({"tool": "nope"}), "instances.check.tool")
+refused("check.tool in writeTools", checked({"tool": "create_thing"}), "instances.check.tool")
+refused("check.arguments not an object", checked({"tool": "search_things", "arguments": []}),
+        "instances.check.arguments")
+for label, value in (("empty", {}), ("a string", "search_things"),
+                     ("tool and script", {"tool": "search_things", "script": "check.py"}),
+                     ("an unknown key", {"tool": "search_things", "extra": 1})):
+    refused(f"instances.check {label}", checked(value), "instances.check must be")
+refused("check.script other than check.py", checked({"script": "other.py"}), "instances.check.script")
+refused("check.script whose file is missing", checked({"script": "check.py"}), "does not exist")
+scripted = checked({"script": "check.py"})
+scripted.pop("data", None)
+with tempfile.TemporaryDirectory() as tmp:
+    (Path(tmp) / "addons" / "gptr").mkdir(parents=True)
+    (Path(tmp) / "addons" / "gptr" / "check.py").write_text("")
+    errs = am.validate(scripted, repo=Path(tmp))
+    check("check.script with addons/<id>/check.py is valid", errs == [], str(errs))
+hooked = checked({"tool": "search_things"})
+hooked["instances"]["connect"] = {"script": ["scripts/crm.sh", "connect"]}
+hooked["instances"]["disconnect"] = {"script": ["scripts/crm.sh", "disconnect"]}
+refused("check beside connect", hooked, "the hook replaces the check")
+no_entry = variant(instances={"name": "workspace", "settings": {"url": {"type": "url"}},
+                              "check": {"tool": "search_things"}})
+refused("check with no mcp.instances entry", no_entry, "needs an mcp entry with instances")
+for name in ("no_mcp", "check_failed"):
+    check(f"{name} is a shared error name", name in am.SHARED_ERRORS)
 
 # Add-ons with mcp.instances have no name or URL of their own yet, so the
 # plan and the cron fence skip them without failing.
@@ -1801,7 +1886,7 @@ if tw_path.is_file():
           sorted(s["compose"] for s in tw["services"].values())
           == ["twenty-db", "twenty-redis", "twenty-server", "twenty-worker"])
     check("twenty: mcp.pin is the seven tools Twenty's MCP lists for every workspace",
-          tw["mcp"]["pin"] == TW_PINS.split(), str(tw["mcp"]["pin"]))
+          am.pins(tw["mcp"]) == TW_PINS.split(), str(am.pins(tw["mcp"])))
     bootstrap = (ROOT / "compose/hermes/bootstrap-api-profile.sh").read_text()
     check("the bootstrap has no Twenty-specific registration left",
           not re.search(r"register_twenty|reconcile_twenty|twenty_[a-z_]+\(\)|TWENTY_WORKSPACES_DIR|TWENTY_LOCAL_MCP_URL"
@@ -2119,10 +2204,10 @@ check("caldav manifest is valid as built-in", am.validate(cd) == [], str(am.vali
 check("caldav: flag CALDAV_MCP_ENABLED on profile calendar, not seeded",
       cd["builtin"] == {"flag": "CALDAV_MCP_ENABLED", "profile": "calendar", "seed": False})
 check("caldav: reads calendar, no cron, no api-server",
-      cd["permissions"]["reads"] == ["calendar"] and cd["permissions"]["cron"] is False
+      cd["permissions"]["reads"] == ["calendar"] and am.permissions(cd)["cron"] is False
       and cd["mcp"]["profiles"] == {"default": "rw", "browser": "rw"})
 check("caldav: 14 tools, all pinned, 6 of them writes",
-      cd["mcp"]["tools"] == CD_TOOLS and cd["mcp"]["pin"] == CD_TOOLS
+      cd["mcp"]["tools"] == CD_TOOLS and am.pins(cd["mcp"]) == CD_TOOLS
       and cd["mcp"]["writeTools"] == CD_WRITE)
 check("caldav: mcp-urls lists the shared caldav-mcp URL",
       "http://caldav-mcp:8080/mcp" in am.mcp_urls(ROOT / "addons", {}))
@@ -2206,7 +2291,7 @@ check("email-alias: three tools, no delete, two of them writes, default and brow
       and ea["mcp"]["profiles"] == {"default": "rw", "browser": "rw"}, str(ea["mcp"]))
 check("email-alias: reads nothing, writes the alias service, no cron",
       ea["permissions"]["reads"] == [] and ea["permissions"]["writes"] == ["external:email-alias"]
-      and ea["permissions"]["cron"] is False and ea["permissions"]["egress"] == ["internet"],
+      and am.permissions(ea)["cron"] is False and ea["permissions"]["egress"] == ["internet"],
       str(ea["permissions"]))
 check("email-alias: instances.errors names the hook's own errors",
       ea["instances"]["errors"] == ["bad_input", "no_mailbox", "service_error"], str(ea["instances"]))

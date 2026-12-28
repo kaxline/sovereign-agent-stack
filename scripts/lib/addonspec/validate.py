@@ -53,7 +53,8 @@ import json
 from pathlib import Path
 
 from .rules import (
-    ACCESS, COMPOSE_NAME_RE, CORE_MCP_NAMES, CORE_VAULT_NAMES, CRON_CLIENT_REFUSED_READS,
+    ACCESS, ANY_TOOL, CHECK_SCRIPT, COMPOSE_NAME_RE, CORE_MCP_NAMES, CORE_VAULT_NAMES,
+    CRON_CLIENT_REFUSED_READS,
     DATA_PATH_RE, ENDPOINT_SECRETS, ENV_RE, ERROR_NAME_RE, GENERATE_ENCODINGS, HEADER_RE,
     HOOK_NAMES, HOOK_SCRIPT_RE, HOST_FIELDS, ID_RE, INSTANCE_ACCESS_LEVELS, INSTANCE_HOOKS,
     KEYWORD_GLOB_RE, KEYWORD_RE, KEY_TEXT_RE, MANIFEST_VERSION, MCP_FIELDS, MOUNT_MODES,
@@ -105,8 +106,10 @@ def validate(manifest, repo=_AUTO) -> list[str]:
     err = errors.append
 
     for key in REQUIRED:
-        # A gateway add-on (a Hermes chat platform) may run no container of its own.
-        if key not in manifest and not (key == "services" and "gateway" in manifest):
+        # A gateway add-on (a Hermes chat platform) may run no container of its own,
+        # nor may one whose MCP servers are all somewhere a setting names.
+        if key not in manifest and not (
+                key == "services" and ("gateway" in manifest or _all_remote(manifest))):
             err(f"missing required field {key!r}")
     if manifest.get("manifestVersion", MANIFEST_VERSION) != MANIFEST_VERSION:
         err(f"manifestVersion must be {MANIFEST_VERSION}")
@@ -325,7 +328,10 @@ def validate(manifest, repo=_AUTO) -> list[str]:
                 errors.extend(_validate_settings(isettings, reads=bool(reads),
                                                  flags=flags, in_instance=True,
                                                  has_connect="connect" in instances))
-            errors.extend(_unknown(instances, {"name", "settings", *INSTANCE_HOOKS, "errors", "optional"}, "instances"))
+            errors.extend(_unknown(instances, {"name", "settings", *INSTANCE_HOOKS, "errors", "optional",
+                                               "check"}, "instances"))
+            if "check" in instances:
+                errors.extend(_validate_check(manifest, repo))
             if "optional" in instances and not isinstance(instances["optional"], bool):
                 err("instances.optional must be true or false")
             if ("connect" in instances) != ("disconnect" in instances):
@@ -415,6 +421,55 @@ def validate(manifest, repo=_AUTO) -> list[str]:
                                       mcp_entries(manifest) if isinstance(mcp, (dict, list)) else [],
                                       repo, manifest.get("services"), manifest.get("settings")))
 
+    return errors
+
+
+def _all_remote(manifest: dict) -> bool:
+    """Whether every mcp entry has instances with a url that starts with a
+    setting, so no entry points at a compose service."""
+    if not manifest.get("mcp"):
+        return False
+    for entry in raw_mcp_list(manifest):
+        inst = entry.get("instances") if isinstance(entry, dict) else None
+        url = inst.get("url") if isinstance(inst, dict) else None
+        if not (isinstance(url, str) and url.startswith("{setting:")):
+            return False
+    return True
+
+
+def _validate_check(manifest: dict, repo) -> list[str]:
+    """instances.check, what `connect` and `check` try after listing the tools:
+    {tool, arguments?}, a read tool to call, or {script: "check.py"}."""
+    instances = manifest["instances"]
+    spec = instances["check"]
+    entries = [e for e in raw_mcp_list(manifest) if isinstance(e, dict) and "instances" in e]
+    errors: list[str] = []
+    err = errors.append
+    if not entries:
+        err("instances.check needs an mcp entry with instances")
+    if "connect" in instances:
+        err("instances.check is refused beside instances.connect: the hook replaces the check")
+    keys = set(spec) if isinstance(spec, dict) else set()
+    if keys == {"script"}:
+        mid = manifest.get("id")
+        if spec["script"] != CHECK_SCRIPT:
+            err(f"instances.check.script must be {CHECK_SCRIPT}")
+        elif repo is not None and isinstance(mid, str) and ID_RE.match(mid):
+            path = f"addons/{short_id(mid)}/{CHECK_SCRIPT}"
+            if not (Path(repo) / path).is_file():
+                err(f"instances.check.script: {path} does not exist in the repo")
+    elif "tool" in keys and keys <= {"tool", "arguments"}:
+        tool = spec["tool"]
+        for entry in entries:
+            tools, writes = entry.get("tools"), entry.get("writeTools", [])
+            if not (isinstance(tool, str) and is_str_list(tools) and tool in tools
+                    and is_str_list(writes) and tool not in writes):
+                err("instances.check.tool must be a name in mcp.tools that is not in mcp.writeTools")
+                break
+        if not isinstance(spec.get("arguments", {}), dict):
+            err("instances.check.arguments must be an object")
+    else:
+        err('instances.check must be {"tool": NAME, "arguments": {...}} or {"script": "check.py"}')
     return errors
 
 
@@ -965,7 +1020,8 @@ def _validate_mcp(mcp, services: dict, reads: bool,
         if not (isinstance(mcp.get(key), int) and mcp[key] > 0):
             err(f"mcp.{key} must be a positive number of seconds")
     tools = mcp.get("tools")
-    if not (is_str_list(tools) and tools and all(TOOL_RE.match(t) for t in tools)):
+    if not (is_str_list(tools) and tools
+            and all(TOOL_RE.match(t) or (per_instance and t == ANY_TOOL) for t in tools)):
         err("mcp.tools must list the tools Hermes may use")
         tools = []
     for key in ("pin", "writeTools"):
@@ -976,6 +1032,12 @@ def _validate_mcp(mcp, services: dict, reads: bool,
         stray = [t for t in value if t not in tools]
         if stray:
             err(f"mcp.{key} names tools not in mcp.tools: {', '.join(stray)}")
+    writes, pinned = mcp.get("writeTools", []), mcp.get("pin", [])
+    # A read level drops writeTools, so this is what keeps * from it.
+    if ANY_TOOL in tools and not (is_str_list(writes) and ANY_TOOL in writes):
+        err("mcp.tools holds *, so it needs * in writeTools too")
+    if is_str_list(pinned) and ANY_TOOL in pinned:
+        err("mcp.pin may not hold *")
     if "keywords" in mcp:
         errors.extend(_validate_mcp_keywords(mcp["keywords"], tools or []))
     profiles = mcp.get("profiles")

@@ -85,11 +85,6 @@
       "alias_list",
       "alias_disable"
     ],
-    "pin": [
-      "alias_create",
-      "alias_list",
-      "alias_disable"
-    ],
     "writeTools": [
       "alias_create",
       "alias_disable"
@@ -104,12 +99,10 @@
     "writes": [
       "external:email-alias"
     ],
-    "sends": false,
     "egress": [
       "internet"
     ],
-    "exposesToAgent": false,
-    "cron": false
+    "exposesToAgent": false
   },
   "store": {
     "dataLeaves": "Each alias's note, naming the site and the date it was made, is stored on the alias service the account connects to."
