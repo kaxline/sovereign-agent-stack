@@ -77,9 +77,10 @@
 # An add-on with an mcp.instances entry and no connect hook is checked instead,
 # in step check, before register: `docker compose run` starts
 # scripts/lib/addon_probe.py in a one-off container of the hermes service, with
-# the request (URL, headers and keys) on stdin. It runs MCP initialize and
-# tools/list and the manifest's instances.check, once per key given. A failure
-# is a shared error name or one in instances.errors, and nothing is stored.
+# the request (URL, headers and keys) on stdin. It sends MCP initialize and
+# tools/list once per key given, then calls instances.check's tool; a check.py
+# replaces those default requests with its own. A failure is a shared error
+# name or one in instances.errors, and nothing is stored.
 # The done line carries the check's "result" and, when it returned any,
 # "writeIncludes" ([{"key","label","count"}]). When the URL is on a service of
 # the add-on that is off, the instance is stored unchecked and done has

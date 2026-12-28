@@ -5,7 +5,6 @@ The request holds secrets, so it goes only to the probe's stdin."""
 from __future__ import annotations
 
 import json
-import re
 from urllib.parse import urlsplit
 
 import addon_manifest as am
@@ -49,10 +48,9 @@ def _level(inst: dict, schema: dict, values: dict, secrets: dict, level: str, sl
             name = auth["secret"][level]
             raise store.InputError(f"{name}: holds a line break or control character", name)
     url = am.instance_url(inst["url"], values, schema, level, slug)
-    if not re.match(r"^https?://[^\s|]+\Z", url):
-        raise store.InputError("url must start with http:// or https://", "url")
-    if "@" in url.split("://", 1)[1].split("/", 1)[0]:
-        raise store.InputError("url must not carry a user name or password", "url")
+    problem = am.url_problem(url)
+    if problem:
+        raise store.InputError(problem, "url")
     name = am.instance_header_secret(inst)
     secret = secrets.get(name, "") if name else ""
     if name and not am.KEY_TEXT_RE.match(secret):
@@ -85,9 +83,9 @@ def request(manifest: dict, slug: str, values: dict, secrets: dict, flags: dict)
         raise store.InputError("no key given")
     if any(_service_off(manifest, entry["url"], flags) for entry in levels.values()):
         return None
-    # Each request is sent once: two levels that send the same are one.
-    if levels.get("ro") == levels.get("rw"):
-        del levels["ro"]
+    # Without a key pair, levels that don't differ are one: ro.
+    if not inst.get("auth") and levels["ro"] == levels["rw"]:
+        del levels["rw"]
     sid = am.short_id(manifest["id"])
     check = spec.get("check") or {}
     base = filled.get("url")

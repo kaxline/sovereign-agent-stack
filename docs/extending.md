@@ -1339,10 +1339,11 @@ Step `check` runs `docker compose run --rm --no-deps -T` on the `hermes`
 service, so the request leaves from Hermes' networks with Hermes' certificate
 trust, and Hermes may be stopped. In that container it fills the instance's URL
 and headers as the bootstrap would, once per key given, sends MCP `initialize`
-and `tools/list`, then runs the manifest's `instances.check` (a read tool or
-`check.py`). Each request is sent once, redirects aren't followed, and the run
-ends within 20 seconds. Keys reach the container on stdin only. It was tried
-on Docker Desktop; Podman and Linux are untested.
+and `tools/list`, then calls the read tool `instances.check` names, if any. When
+`instances.check` is a `check.py`, the script replaces those default requests:
+only what it asks of the server is sent. Each request is sent once, redirects
+aren't followed, and the run ends within 20 seconds. Keys reach the container on
+stdin only. It was tried on Docker Desktop; Podman and Linux are untested.
 
 A failure is one of the [shared error names](#rules-for-every-host-script) or
 one in the manifest's `instances.errors`, exit 4, and nothing is stored. A

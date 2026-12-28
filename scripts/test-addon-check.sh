@@ -6,6 +6,8 @@
 # in the pinned Hermes image.
 #
 #   sh scripts/test-addon-check.sh [--host-only|--image]
+# The probe lines are JSON, passed whole in the environment.
+# shellcheck disable=SC2089,SC2090
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -93,6 +95,11 @@ case "$*" in
   *) exit 0 ;;
 esac
 cat > "${PROBE_REQUEST}"
+# PROBE_SLEEP: a probe that is still running, its PID in that file.
+if [ -n "${PROBE_SLEEP:-}" ]; then
+  echo $$ > "${PROBE_SLEEP}"
+  exec sleep 30
+fi
 if [ -z "${PROBE_MODE:-}" ]; then
   [ -z "${PROBE_STDERR:-}" ] || printf '%s\n' "$PROBE_STDERR" >&2
   [ -z "${PROBE_LINE:-}" ] || printf '%s\n' "$PROBE_LINE"
@@ -153,6 +160,13 @@ addon() {
   "$BASH_UNDER_TEST" "${root}/scripts/addon.sh" "$@" < "${tmp}/stdin" > "$out" 2> "$err" || rc=$?
 }
 shown() { sed 's/^/    /' "$out" "$err"; }
+# present PATH...: the paths that exist, one per line. The lock is a symlink
+# that points nowhere.
+present() {
+  for f in "$@"; do
+    if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\n' "$f"; fi
+  done
+}
 # is NAME RC EXPR: the exit status is RC, and EXPR holds over `lines` (the
 # parsed stdout lines), `last` and `steps` ((step, status) of setup lines).
 # Every case also checks that the password is in no output or argv and that no
@@ -169,7 +183,7 @@ sys.exit(0 if eval(sys.argv[2]) else 1)' "$out" "$3" 2> /dev/null; then
     shown
   fi
   if grep -qF -- "$PASSWORD" "$out" "$err" "$STUB_LOG"; then bad "$1: the password is in the output or argv"; fi
-  left="$(ls -A "$store" 2> /dev/null | grep -E '^\.(lock|staging\.|check\.)' || true)$(ls -A "${tmp}/hosttmp")"
+  left="$(present "${store}/.lock" "$store"/.staging.* "$store"/.check.*)$(ls -A "${tmp}/hosttmp")"
   [ -z "$left" ] || bad "$1: left behind: ${left}"
 }
 probed() { grep -q ' hermes -I /stack/addon_probe.py$' "$STUB_LOG"; }
@@ -208,14 +222,14 @@ def refused(*args):
         return str(exc)
     raise AssertionError(f"accepted: {args[1:]}")
 
-# A server with no key pair gets one level, the secret in its header.
+# A server with no key pair gets one level, ro, the secret in its header.
 caldav = manifest("caldav")
 caldav["instances"]["check"] = {"tool": "caldav_list_calendars"}
 values = {"url": "https://example.com/dav/", "username": "alice-example"}
 on = {"CALDAV_MCP_ENABLED": "1"}
 assert addon_check.request(caldav, "work", values, {"password": "pw"}, {}) is None
 r = addon_check.request(caldav, "work", values, {"password": "pw"}, on)
-assert r["levels"] == {"rw": {"url": "http://caldav-mcp:8080/mcp", "headers": {
+assert r["levels"] == {"ro": {"url": "http://caldav-mcp:8080/mcp", "headers": {
     "X-Caldav-Url": "https://example.com/dav/", "X-Caldav-Username": "alice-example", "X-Caldav-Password": "pw"}}}, r
 assert (r["id"], r["slug"], r["base"], r["script"]) == ("caldav", "work", "https://example.com/dav/", None), r
 assert r["check"] == {"tool": "caldav_list_calendars"} and r["values"] == values, r
@@ -234,6 +248,9 @@ assert r["levels"] == {level: {"url": "https://crm.example.com/mcp?mode=meta",
                                "headers": {"Authorization": "Bearer k-" + level}} for level in ("ro", "rw")}, r
 assert r["values"]["access"] == "read" and r["values"]["local"] is False, r
 assert list(addon_check.request(twenty, "sales", values, {"key_ro": "k-ro"}, on)["levels"]) == ["ro"]
+# The same key given twice is still a level each.
+r = addon_check.request(twenty, "sales", values, {"key_ro": "k", "key_rw": "k"}, on)
+assert list(r["levels"]) == ["ro", "rw"] and r["levels"]["ro"] == r["levels"]["rw"], r
 refused(twenty, "sales", values, {}, on)
 assert "k\n" not in refused(twenty, "sales", values, {"key_ro": "k\n"}, on)
 refused(twenty, "sales", {"url": "ftp://crm.example.com"}, {"key_ro": "k"}, on)
@@ -260,7 +277,7 @@ is "connect: check, register, reload" 0 "$STEPS and last['result'] == {'version'
 want "connect: run --rm --no-deps -T with read-only mounts" grep -qF -- \
   "compose run --rm --no-deps -T -v ${root}/scripts/lib/addon_probe.py:/stack/addon_probe.py:ro -v ${addons}:/stack/addons:ro --entrypoint python3 hermes -I /stack/addon_probe.py" "$STUB_LOG"
 want "connect: the request holds the key, on stdin" \
-  request "r['levels']['rw']['headers']['Authorization'] == 'Bearer $PASSWORD'"
+  request "r['levels']['ro']['headers']['Authorization'] == 'Bearer $PASSWORD'"
 want "connect: the instance is stored" stored remote main
 
 addon "$REMOTE" connect remote --instance main --json
@@ -335,7 +352,7 @@ export PROBE_LINE="$DONE_LINE"
 addon "" check remote --instance main --json
 is "check: a stored instance" 0 'last["action"] == "check" and "writeIncludes" not in last and "result" not in last'
 want "check: the stored secret is used" \
-  request "r['levels']['rw']['headers']['Authorization'] == 'Bearer $PASSWORD'"
+  request "r['levels']['ro']['headers']['Authorization'] == 'Bearer $PASSWORD'"
 addon "" check remote --instance main
 if [ "$rc" = 0 ] && [ ! -s "$out" ] && grep -q '^Connected\.$' "$err"; then ok "check: human mode says Connected"; else bad "check: human mode says Connected"; shown; fi
 
@@ -368,10 +385,38 @@ dead="$holder"
 holder=""
 addon "$REMOTE" connect remote --instance sweep --json
 want "a killed check's values are removed" [ ! -e "${store}/.check.${dead}.stale" ]
-if [ "$(ls -A "$store" | grep '^\.check\.')" = ".check.$$.live" ]; then ok "only a dead check's values are removed"; else bad "only a dead check's values are removed: $(ls -A "$store")"; fi
+if [ "$(present "$store"/.check.*)" = "${store}/.check.$$.live" ]; then ok "only a dead check's values are removed"; else bad "only a dead check's values are removed: $(ls -A "$store")"; fi
 rm -f "${store}/.check.$$.live"
 
-[ "$tk_failed" = 0 ] || finish
+# --- signals while the probe runs ----------------------------------------------
+# A background job starts with SIGINT ignored, which bash can't trap again, so
+# python3 puts the default back before addon.sh starts.
+for signal in INT TERM; do
+  out="${tmp}/out/${signal}"
+  err="${tmp}/out/${signal}.err"
+  printf '%s' "$REMOTE" > "${tmp}/stdin"
+  : > "$STUB_LOG"
+  rm -f "${tmp}/probe.pid"
+  PROBE_SLEEP="${tmp}/probe.pid" python3 -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])' "$BASH_UNDER_TEST" "${root}/scripts/addon.sh" \
+    connect remote --instance stopped --json < "${tmp}/stdin" > "$out" 2> "$err" &
+  apid=$!
+  i=0
+  while [ ! -s "${tmp}/probe.pid" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+  held="$(present "${store}/.lock" "$store"/.staging.* | wc -l | tr -d ' ') $(find "${tmp}/hosttmp" -name 'request.*' | wc -l | tr -d ' ')"
+  if [ "$held" = "2 1" ]; then ok "SIG${signal}: lock, staged values and request exist while the probe runs"; else bad "SIG${signal}: while the probe runs: ${held}"; shown; fi
+  kill -"$signal" "$apid" 2> /dev/null || true
+  rc=0
+  wait "$apid" || rc=$?
+  is "SIG${signal} during the check" 4 'last["error"] == "command_failed" and last["step"] == "check" and "SIG'"$signal"'" in last["message"]'
+  want "SIG${signal} stores nothing" no_instance remote stopped
+  want "SIG${signal} doesn't reload" not reloaded
+  if [ -s "${tmp}/probe.pid" ] && ! kill -0 "$(cat "${tmp}/probe.pid")" 2> /dev/null; then ok "SIG${signal} stops the running compose call"; else bad "SIG${signal} stops the running compose call"; fi
+done
+
+# A host failure ends here: the image gate below can exit 0.
+finish
 
 # --- the real probe, in the Hermes image ---------------------------------------
 hermes_image_gate "${1:-}" "image checks"

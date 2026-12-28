@@ -187,6 +187,15 @@ class InstanceRow:
                 self.header, self.scheme, " ".join(self.tools), self.headers, self.trust]
 
 
+def url_problem(url: str) -> str | None:
+    """Why URL, a filled instance URL, is refused, or None."""
+    if not re.match(r"^https?://[^\s|]+\Z", url):
+        return "url must start with http:// or https://"
+    if "@" in url.split("://", 1)[1].split("/", 1)[0]:
+        return "url must not carry a user name or password"
+    return None
+
+
 def fill_headers(inst: dict, schema: dict, values: dict, secret: str) -> dict[str, str] | str:
     """The mcp.instances.headers of INST filled from VALUES, with SECRET for
     each {secret:...} ref, or the name of the first header that comes out empty
@@ -274,10 +283,9 @@ def resolve_instance(manifest: dict, mcp: dict, store: Path, slug: str, profile:
         url = endpoint_url(values["endpoint"], inst["url"])
     else:
         url = instance_url(inst["url"], values, schema, use, slug)
-    if not re.match(r"^https?://[^\s|]+\Z", url):
-        return replace(off, reason="url must start with http:// or https://")
-    if "@" in url.split("://", 1)[1].split("/", 1)[0]:
-        return replace(off, reason="url must not carry a user name or password")
+    problem = url_problem(url)
+    if problem:
+        return replace(off, reason=problem)
     off = replace(off, url=url)
     if gate and not endpoint_inst:
         gated = values.get(gate["setting"])
