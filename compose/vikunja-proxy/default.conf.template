@@ -3,9 +3,9 @@
 # nobody has to keep a password. See docs/todo.md.
 #
 # The login bodies come from /etc/nginx/vikunja/login-map*.conf (written by
-# scripts/todo.sh into data/addons/vikunja/proxy/). The template needs no
-# envsubst values; the image still runs envsubst on it, filtered to ^VIKUNJA_,
-# so nginx's own $variables stay.
+# scripts/todo.sh into data/addons/vikunja/proxy/). The image runs envsubst on
+# this file at start. NGINX_ENVSUBST_FILTER in addons/vikunja/compose.yml lets it
+# fill in NGINX_LOCAL_RESOLVERS and leaves nginx's own $variables.
 
 # ?instance=<slug> picks the login body; no parameter is the "" line. The
 # include is a glob so a missing map file leaves the default empty instead of
@@ -25,8 +25,14 @@ server {
     # Match Vikunja's own attachment limit (files.maxsize, 20MB) with headroom.
     client_max_body_size 64m;
 
+    # Looked up again while running, so a recreated vikunja is found at its new
+    # address. The image reads the DNS server from /etc/resolv.conf, which is
+    # 127.0.0.11 on Docker and the network's gateway on Podman.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    set $vikunja http://vikunja:3456;
+
     location / {
-        proxy_pass http://vikunja:3456;
+        proxy_pass $vikunja;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -60,7 +66,8 @@ server {
             return 503 '{"message":"no stored login for this instance; run todo.sh init"}';
         }
         proxy_method POST;
-        proxy_pass http://vikunja:3456/api/v1/login;
+        # With a variable, nginx adds no query string by itself.
+        proxy_pass $vikunja/api/v1/login$is_args$args;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header Content-Type application/json;

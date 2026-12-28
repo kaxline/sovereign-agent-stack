@@ -9,8 +9,9 @@ Each accepted connection opens its own WebSocket to Chromium's browser endpoint,
 so Chromium keeps the sessions of one client private to it, and the gateway needs
 no multiplexer. Messages are forwarded both ways, with ``gateway.rules`` applied
 to each call the client makes: a refused call is answered with a CDP error and
-never reaches Chromium, and ``Browser.close`` is answered here, which closes that
-client and leaves the browser running.
+never reaches Chromium, a download method is forwarded without the folder it
+names, and ``Browser.close`` is answered here, which closes that client and leaves
+the browser running.
 
 Log lines name the client, the method and the verdict. Never a parameter, a
 result or a token: a CDP frame holds page content and values a fill wrote.
@@ -141,6 +142,10 @@ class Gateway:
             LOG.info("%s %s %s", name, method if isinstance(method, str) else "-", reason)
             if call == rules.ALLOW:
                 await upstream.send(raw if isinstance(raw, str) else raw.decode("utf-8", "replace"))
+                continue
+            if call == rules.REWRITE:
+                message["params"] = rules.rewritten(method, message.get("params"))
+                await upstream.send(json.dumps(message))
                 continue
             if call == rules.ANSWER:
                 await self._send(ws, {"id": message.get("id"), "result": {}}, message.get("sessionId"))
