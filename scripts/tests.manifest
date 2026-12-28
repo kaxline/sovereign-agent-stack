@@ -35,6 +35,7 @@ scripts/test-addon-dirs.sh                      ci
 scripts/test-addon-gateway.sh                   ci
 scripts/test-addon-golden.py                    ci
 scripts/test-addon-manifests.py                 ci
+scripts/test-addon-probe.py                     ci image
 scripts/test-addon-store.py                     ci
 scripts/test-agent-create.sh                    ci
 scripts/test-agent-registry.py                  ci
