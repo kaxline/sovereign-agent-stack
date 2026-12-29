@@ -87,7 +87,7 @@ class Handler(mcp_fake.Handler):
             result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                       "serverInfo": {"name": "home-assistant", "version": stub.version}}
         elif body["method"] == "tools/list":
-            names = [*TOOLS, *(f"script__{name}" for name in stub.scripts)]
+            names = [*self.server.tools, *(f"script__{name}" for name in stub.scripts)]
             result = {"tools": [{"name": name, "inputSchema": {"type": "object"}} for name in names]}
         else:
             text, error = stub.live or live_context(stub.entities)
@@ -103,7 +103,7 @@ class HomeStub(mcp_fake.Stub):
 
 def start(*, port: int = 0, record: str = "", token: str = "", version: str = VERSION, admin: bool = False,
           mcp: bool = True, entities=(), scripts=(), live: tuple[str, bool] | None = None,
-          unknown_status: int = 0) -> HomeStub:
+          unknown_status: int = 0, tools=TOOLS) -> HomeStub:
     """Serves in a thread and returns the server, with ``.url`` and ``.requests``.
     With ``token`` any other Authorization gets 401. ``live`` replaces the live
     context's (text, isError), and ``unknown_status`` the answer to an unknown
@@ -111,7 +111,7 @@ def start(*, port: int = 0, record: str = "", token: str = "", version: str = VE
     server = HomeStub(port, record)
     server.token, server.version, server.admin, server.mcp = token, version, admin, mcp
     server.entities, server.scripts = list(entities), list(scripts)
-    server.live, server.unknown_status = live, unknown_status
+    server.live, server.unknown_status, server.tools = live, unknown_status, tools
     server.url = f"http://127.0.0.1:{server.server_address[1]}"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

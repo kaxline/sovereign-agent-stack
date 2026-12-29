@@ -42,7 +42,7 @@ HOUSE = [entity("Zzfront lock", "lock", "locked"), entity("Zzback lock", "lock",
          # A door sensor isn't a door the agent can move.
          entity("Zzsensor", "binary_sensor", "'off'", device_class="door")]
 SCRIPTS = ["zzgoodnight", "zzleave_home", "zzwater_beds", "zzparty"]
-NAMES = [e["names"] for e in HOUSE] + SCRIPTS + ["Zzcarport", "Zzside door", "Zzdrive gate", "Zzporch"]
+NAMES = [e["names"] for e in HOUSE] + SCRIPTS + ["Zzcarport", "Zzside door", "Zzdrive gate", "Zzporch", "Zzopener"]
 
 
 def probe(case, url, entry_url=None, absent=()):
@@ -81,6 +81,7 @@ ALL = ["GET /api/config", "initialize", "notifications/initialized", "tools/list
 LABELS = (("locks", "locks"), ("doors", "doors, garage doors or gates"),
           ("covers_other", "other covers (blinds, or no type set)"),
           ("scripts", "scripts, which can do anything they were written to do"))
+WIDER = " Write access covers everything exposed; a switch, scene or group can also move a door."
 EXPOSE = " Choose what to expose in Home Assistant under Settings > Voice assistants > Expose."
 
 
@@ -104,7 +105,7 @@ def run(case, **stub):
 
 
 server, line = run("house", entities=HOUSE, scripts=SCRIPTS)
-counts("house", line, 6, (2, 1, 2, 4), "Home Assistant 2026.12.3; 6 entities and 4 scripts are exposed to Assist.")
+counts("house", line, 6, (2, 1, 2, 4), "Home Assistant 2026.12.3; 6 entities and 4 scripts are exposed to Assist." + WIDER)
 checks.expect(asked(server) == ALL, f"house: requests {asked(server)}")
 call = server.requests[-1]["body"]["params"]
 checks.expect(call == {"name": "homeassistant__GetLiveContext", "arguments": {}}, f"house: call {call}")
@@ -114,12 +115,15 @@ doors = [entity("Zzside door", "cover", device_class="door"), entity("Zzdrive ga
          entity("Zzgarage", "cover", device_class="garage")]
 server = fake.start(token=TOKEN, entities=doors)
 line = probe("door classes", server.url + "/", entry_url=server.url + "/api/mcp/assist")
-counts("door classes", line, 3, (0, 3, 0, 0), "Home Assistant 2026.12.3; 3 entities are exposed to Assist.")
+counts("door classes", line, 3, (0, 3, 0, 0), "Home Assistant 2026.12.3; 3 entities are exposed to Assist." + WIDER)
 
 _, line = run("one of each", entities=[entity("Zzporch", "light", "'off'")], scripts=SCRIPTS[:1])
-counts("one of each", line, 1, (0, 0, 0, 1), "Home Assistant 2026.12.3; 1 entity and 1 script are exposed to Assist.")
+counts("one of each", line, 1, (0, 0, 0, 1), "Home Assistant 2026.12.3; 1 entity and 1 script are exposed to Assist." + WIDER)
 _, line = run("one entity", entities=HOUSE[:1])
-counts("one entity", line, 1, (1, 0, 0, 0), "Home Assistant 2026.12.3; 1 entity is exposed to Assist.")
+counts("one entity", line, 1, (1, 0, 0, 0), "Home Assistant 2026.12.3; 1 entity is exposed to Assist." + WIDER)
+
+_, line = run("switch only", entities=[entity("Zzopener", "switch", "'off'")])
+counts("switch only", line, 1, (0, 0, 0, 0), "Home Assistant 2026.12.3; 1 entity is exposed to Assist." + WIDER)
 
 server, line = run("nothing")
 counts("nothing", line, 0, (0, 0, 0, 0), "Home Assistant 2026.12.3; nothing is exposed to Assist yet." + EXPOSE)
@@ -137,7 +141,7 @@ for version in ("2026.12.1", "2025.12.9", "2026.2.0"):
     checks.expect(asked(server) == ["GET /api/config"], f"{version}: requests {asked(server)}")
 for version in ("2026.12.2", "2027.1.0b3", "2027.1.0.dev202612290230"):
     _, line = run(version, version=version, entities=HOUSE[:1])
-    counts(version, line, 1, (1, 0, 0, 0), f"Home Assistant {version}; 1 entity is exposed to Assist.", version)
+    counts(version, line, 1, (1, 0, 0, 0), f"Home Assistant {version}; 1 entity is exposed to Assist." + WIDER, version)
 for version in ("Zzporch", "2026.12", "2026.12.3 Zzporch", "2026.12.3\n", "2026.12.3" + "a" * 60, 2027, None):
     server, line = run(f"version {version!r}", version=version)
     error_is(f"version {version!r}", line, "check_failed", "version")
@@ -155,6 +159,9 @@ checks.expect(asked(server) == ["GET /api/config", "initialize"], f"no integrati
 server, line = run("administrator", admin=True, entities=HOUSE)
 error_is("administrator", line, "admin_token", "administrator")
 checks.expect(asked(server) == ALL[:-1], f"administrator: requests {asked(server)}")
+
+server, line = run("no live context tool", tools=("llm__GetDateTime",), entities=HOUSE, scripts=SCRIPTS)
+error_is("no live context tool", line, "check_failed", "tools")
 
 for status in (200, 401, 500):
     server, line = run(f"unknown id {status}", unknown_status=status, entities=HOUSE)

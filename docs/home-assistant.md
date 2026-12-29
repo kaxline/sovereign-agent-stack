@@ -21,7 +21,7 @@ scripts/addon.sh connect home-assistant --instance main
 ```text
 Home Assistant URL: http://192.0.2.10:8123
 Long-lived access token of a non-administrator user (hidden):
-Connected. Home Assistant 2026.12.3; 47 entities and 4 scripts are exposed to Assist.
+Connected. Home Assistant 2026.12.3; 47 entities and 4 scripts are exposed to Assist. Write access covers everything exposed; a switch, scene or group can also move a door.
 Write access would include: 2 locks; 2 doors, garage doors or gates; 3 other covers (blinds, or no type set); 4 scripts, which can do anything they were written to do
 Let the agent make changes? [y/N]
 home-assistant main is connected with read access.

@@ -246,6 +246,13 @@ registers(read("default")[0]["house-main"], "homeassistant__GetLiveContext")' \
 config_is 'all({n: read(p)[0].get(n) for n in HAND} == HAND for p in ("default", "browser", "api-server"))' \
   "servers added by hand survive a bootstrap"
 
+printf '{"url": "http://192.0.2.11:8123", "access": "read"}\n' > "${img}/addon-data/home-assistant/instances/cabin.json"
+bootstrap_profiles 1
+config_is 'all(read(p)[0]["house-cabin"]["tools"]["include"] == READS for p in ("default", "browser"))
+not registers(read("default")[0]["house-cabin"], "script__goodnight")
+not registers(read("browser")[0]["house-cabin"], "intent__HassTurnOn")' \
+  "lowering a home to read removes its control tools"
+
 rm "${img}/addon-data/home-assistant/instances/main.json"
 bootstrap_profiles 1
 config_is 'all("house-main" not in read(p)[0] for p in ("default", "browser"))

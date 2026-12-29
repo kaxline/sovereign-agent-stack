@@ -18,6 +18,8 @@ MINIMUM = (2026, 12, 2)
 VERSION = re.compile(r"(\d{1,6})\.(\d{1,6})\.(\d{1,6})[0-9A-Za-z.+-]{0,32}", re.ASCII)
 LIVE_CONTEXT = "homeassistant__GetLiveContext"
 DOORS = ("door", "garage", "gate")
+# The counts leave these out, since nothing says what one of them moves.
+WIDER = "Write access covers everything exposed; a switch, scene or group can also move a door."
 EXPOSE = "Choose what to expose in Home Assistant under Settings > Voice assistants > Expose."
 
 
@@ -42,7 +44,11 @@ def check(server, values):
 
 def examine(server):
     version = supported_version(server)
-    scripts = sum(tool.startswith("script__") for tool in server.tools())
+    tools = server.tools()
+    # Listed even when nothing is exposed. A list without it can't be trusted for the script count either.
+    if LIVE_CONTEXT not in tools:
+        raise server.refuse("check_failed", "Home Assistant's MCP server didn't list the tools this check needs.")
+    scripts = sum(tool.startswith("script__") for tool in tools)
     refuse_administrator(server)
     entries = exposed(server)
     entities = len(entries)
@@ -108,14 +114,14 @@ def exposed(server):
 
 
 def note(version, entities, scripts):
-    """The sentence a terminal prints after "Connected."."""
+    """What a terminal prints after "Connected."."""
     start = f"Home Assistant {version}; "
     things = f"{entities} {'entity' if entities == 1 else 'entities'}"
     runnable = f"{scripts} {'script' if scripts == 1 else 'scripts'}"
     if entities and scripts:
-        return f"{start}{things} and {runnable} are exposed to Assist."
+        return f"{start}{things} and {runnable} are exposed to Assist. {WIDER}"
     if entities:
-        return f"{start}{things} {'is' if entities == 1 else 'are'} exposed to Assist."
+        return f"{start}{things} {'is' if entities == 1 else 'are'} exposed to Assist. {WIDER}"
     if scripts:
         return f"{start}{runnable} {'is' if scripts == 1 else 'are'} exposed to Assist and no entities are."
     return f"{start}nothing is exposed to Assist yet. {EXPOSE}"

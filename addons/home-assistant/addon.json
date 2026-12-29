@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "title": "Home Assistant",
   "tagline": "See and control your home from chat",
-  "description": "Connects Hermes to Home Assistant through its Model Context Protocol Server integration, one house-<name> server per connected home, on the default and browser profiles; api-server and cron jobs get none. A home is connected read-only unless write access is chosen, which adds turning things on and off and running every script exposed to Assist. The limit is on the tools Hermes registers, not on the token, which Home Assistant can't make read-only. Each entry sends the long-lived access token of a non-administrator user as a reference to the profile's .env. The add-on runs no service. See docs/home-assistant.md.",
+  "description": "Connects Hermes to Home Assistant through its Model Context Protocol Server integration, one house-<name> server per connected home, on the default and browser profiles; api-server gets none, and neither does a cron job without an enabled_toolsets of its own. A home is connected read-only unless write access is chosen, which adds turning things on and off and running every script exposed to Assist. The limit is on the tools Hermes registers, not on the token, which Home Assistant can't make read-only. Each entry sends the long-lived access token of a non-administrator user as a reference to the profile's .env. The add-on runs no service. See docs/home-assistant.md.",
   "builtin": {
     "flag": "HOME_ASSISTANT_ENABLED",
     "profile": "home-assistant",
