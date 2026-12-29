@@ -132,6 +132,7 @@
       "timeout": "VIKUNJA_MCP_TIMEOUT"
     },
     "tools": [
+      "buckets_list",
       "do_action",
       "filter_syntax",
       "find_action",
@@ -140,6 +141,7 @@
       "labels_list",
       "labels_read",
       "labels_update",
+      "project_views_list",
       "projects_create",
       "projects_delete",
       "projects_list",
@@ -148,6 +150,7 @@
       "task_assignees_create",
       "task_assignees_delete",
       "task_assignees_list",
+      "task_bucket_update",
       "task_comments_create",
       "task_comments_delete",
       "task_comments_list",
@@ -189,6 +192,7 @@
       "projects_update",
       "task_assignees_create",
       "task_assignees_delete",
+      "task_bucket_update",
       "task_comments_create",
       "task_comments_delete",
       "task_comments_update",

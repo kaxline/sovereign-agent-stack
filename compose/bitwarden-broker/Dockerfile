@@ -2,14 +2,14 @@
 # Also the image for bitwarden-setup.
 # python3-cryptography and python3-argon2 are for bitwarden-setup's local mode
 # (setup/vw_register.py, setup/tls.py and the admin token).
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS bw
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS bw
 
 # Digests are GitHub's asset digests for the cli-v${BW_CLI_VERSION} release
 # (gh api repos/bitwarden/clients/releases/tags/cli-v<version>). Change all
 # three together.
-ARG BW_CLI_VERSION=2026.11.1
-ARG BW_SHA256_ARM64=6e85ed7939414a768a58aa40fff53e2ba79584bb7de73e47b97b206bfb532497
-ARG BW_SHA256_X64=4c074b8d7a4365075d6628a224f65f29e6797d806b0896850973997464346622
+ARG BW_CLI_VERSION=2026.11.2
+ARG BW_SHA256_ARM64=194bb99a8c676440568a432d7411268e4cab5f8eed5a72facf21645f6f2e8730
+ARG BW_SHA256_X64=977bd4e52e0164285cd0567fc1767d5ce768eb325ca3cf6fde07ae0782f480c1
 ARG TARGETARCH
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -32,9 +32,9 @@ RUN set -eu; \
     unzip -q "$asset" bw; \
     install -m 0755 bw /usr/local/bin/bw
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
-ARG BW_CLI_VERSION=2026.11.1
+ARG BW_CLI_VERSION=2026.11.2
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates python3 python3-websockets \

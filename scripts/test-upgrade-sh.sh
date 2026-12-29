@@ -178,7 +178,7 @@ case "$*" in
   ps*) [ -e "$d/${svc}.image" ] && echo "id-${svc}" ;;
   inspect*) cat "$d/${4#id-}.image" ;;
   "stop "*) rm -f "$d/${2#id-}.running" ;;
-  compose*" exec -T twenty-db pg_dump "*) [ -z "${DUMP_FAIL:-}" ] || exit 1; echo "-- DUMP" ;;
+  compose*" exec -T "*"-db pg_dump "*) [ -z "${DUMP_FAIL:-}" ] || exit 1; echo "-- DUMP" ;;
   compose*" run "*" tar n8n "*) echo TAR ;;
 esac
 exit 0
@@ -774,11 +774,27 @@ v325_args core,bitwarden,client-gateway,coding,detector,email \
 v325_args core --reload-hermes
 
 # --- v0.3.26 -------------------------------------------------------------------
-# Rebuilds follow COMPOSE_PROFILES, Hermes always reloads, .env is untouched and
-# only an install with n8n gets the notice about its workflows.
+# v0.3.25's pins move, a value of the user's own stays with a notice, and n8n,
+# Twenty, Vikunja and Vaultwarden are each backed up once before their new
+# images migrate them. v0.3.18's docker stub, plus docker cp for Vaultwarden;
+# sourced, the stub finds its files through this wrapper's $0.
 new_stack v326
 shipped_hooks
-v326() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.25 --to v0.3.26 --json); }
+mkdir -p "${stack}/bin" "${stack}/stub"
+cat > "${stack}/bin/docker" << EOF
+#!/bin/sh
+case "\$1" in cp)
+  echo "\$*" >> "${stack}/docker.log"
+  [ -z "\${CP_FAIL:-}" ] || exit 1
+  echo VAULT; exit 0 ;;
+esac
+. "${tmp}/v318/bin/docker"
+EOF
+chmod +x "${stack}/bin/docker"
+v326() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --from v0.3.25 --to v0.3.26 --json); }
+
+# Rebuilds follow COMPOSE_PROFILES, Hermes always reloads, an .env without pins
+# is untouched, and only an install with n8n gets the notice about its workflows.
 v326_args() {
   printf 'COMPOSE_PROFILES=%s\n' "$1" > "${stack}/.env"
   cp "${stack}/.env" "${tmp}/env326"
@@ -786,10 +802,68 @@ v326_args() {
   [ "$(cat "${stack}/up.args")" = "$2" ] || fail "v0.3.26 up.sh args on $1: $(cat "${stack}/up.args")"
   cmp -s "${stack}/.env" "${tmp}/env326" || fail "v0.3.26 changed .env: $(cat "${stack}/.env")"
 }
-v326_args core,web-browser,coding,email,email-drafts,mail,email-alias \
-  "--build web-browser --build opencode-mcp --build email-indexer --build email-mcp --build email-outbox --build mail-mcp --build alias-mcp --reload-hermes"
+v326_args core,web-browser,bitwarden,coding,email,email-drafts,mail,email-alias \
+  "--build web-browser --build bitwarden-broker --build opencode-mcp --build email-indexer --build email-mcp --build email-outbox --build mail-mcp --build alias-mcp --reload-hermes"
 case "$out" in *'"hooks":["v0.3.26"],"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.26 done line: $out" ;; esac
+[ ! -e "${stack}/data/backups" ] || fail "v0.3.26 made backups with nothing on"
 v326_args core,automation --reload-hermes
 case "$out" in *'"needs_user":[]'*'n8n-reimport WORKFLOWS=1'*) ;; *) fail "v0.3.26 n8n notice: $out" ;; esac
+
+echo n8nio/n8n:2.50.8 > "${stack}/stub/n8n.image"
+: > "${stack}/stub/n8n.running"
+: > "${stack}/stub/n8n_storage"
+echo twentycrm/twenty:v2.71.0 > "${stack}/stub/twenty-server.image"
+echo vikunja/vikunja:2.8.0 > "${stack}/stub/vikunja.image"
+echo vaultwarden/server:1.37.5@sha256:4fe1 > "${stack}/stub/vaultwarden.image"
+: > "${stack}/stub/vaultwarden.running"
+printf '%s\n' 'COMPOSE_PROFILES=core' 'AUTOMATION_ENABLED=1' 'TWENTY_LOCAL_ENABLED=1' 'VIKUNJA_LOCAL_ENABLED=1' \
+  'N8N_IMAGE=n8nio/n8n:2.50.8' 'TWENTY_IMAGE=twentycrm/twenty:v2.71.0' 'VIKUNJA_IMAGE=vikunja/vikunja:2.8.0' \
+  'SQL_MCP_IMAGE=crystaldba/postgres-mcp:0.3.0' 'MCP_SEARXNG_IMAGE=isokoliuk/mcp-searxng:2.12.0' \
+  'VAULTWARDEN_TLS_IMAGE=nginx:1.30.8-alpine' > "${stack}/.env"
+rm -f "${stack}/docker.log"
+out="$(v326)" || fail "v0.3.26 with pins failed: $out"
+for want in N8N_IMAGE=n8nio/n8n:2.50.21 TWENTY_IMAGE=twentycrm/twenty:v2.75.3 VIKUNJA_IMAGE=vikunja/vikunja:2.9.1 \
+  SQL_MCP_IMAGE=crystaldba/postgres-mcp:0.4.0 MCP_SEARXNG_IMAGE=isokoliuk/mcp-searxng:2.12.0 \
+  VAULTWARDEN_TLS_IMAGE=nginx:1.30.9-alpine; do
+  grep -qx "$want" "${stack}/.env" || fail "v0.3.26 .env lacks ${want}: $(cat "${stack}/.env")"
+done
+grep -q VIKUNJA_PROXY_IMAGE "${stack}/.env" && fail "v0.3.26 added an unset pin"
+case "$out" in *'MCP_SEARXNG_IMAGE=isokoliuk/mcp-searxng:2.12.0'*'twenty-before-v2.75.3-'*) ;; *) fail "v0.3.26 notices: $out" ;; esac
+[ "$(cat "${stack}"/data/backups/n8n-before-2.50.21-*.tar)" = TAR ] || fail "v0.3.26 no n8n backup"
+[ "$(cat "${stack}"/data/backups/vaultwarden-before-1.38.0-*.tar)" = VAULT ] || fail "v0.3.26 no Vaultwarden backup"
+[ "$(cat "${stack}"/data/backups/vikunja-before-2.9.1-*.sql)" = "-- DUMP" ] || fail "v0.3.26 no Vikunja dump"
+[ "$(cat "${stack}"/data/twenty/backups/twenty-before-v2.75.3-*.sql)" = "-- DUMP" ] || fail "v0.3.26 no Twenty dump"
+grep -qx 'stop id-n8n' "${stack}/docker.log" || fail "v0.3.26 n8n not stopped"
+[ "$(grep -nx 'stop id-vaultwarden' "${stack}/docker.log" | cut -d: -f1)" -lt "$(grep -n '^cp id-vaultwarden:/data -$' "${stack}/docker.log" | cut -d: -f1)" ] \
+  || fail "v0.3.26 copied Vaultwarden before stopping it"
+grep -q 'pg_dump -U postgres -n vikunja assistant$' "${stack}/docker.log" || fail "v0.3.26 Vikunja dump arguments"
+
+# A second run makes no new backup.
+rm "${stack}/docker.log"
+v326 > /dev/null || fail "v0.3.26 second run"
+grep -Eq '^(stop|cp|compose.* (run|exec|up) )' "${stack}/docker.log" && fail "v0.3.26 second run touched containers: $(cat "${stack}/docker.log")"
+
+# A failed Vaultwarden copy or Vikunja dump stops the upgrade before the start
+# and leaves no partial file.
+for case in CP_FAIL:vaultwarden DUMP_FAIL:vikunja; do
+  rm -f "${stack}/data/backups/${case#*:}"-* "${stack}/up.args"
+  set +e
+  out="$(export "${case%%:*}=1"; v326 2> /dev/null)"
+  rc=$?
+  set -e
+  [ "$rc" = 4 ] || fail "v0.3.26 ${case} exit ${rc}: $out"
+  [ -z "$(find "${stack}/data/backups" -name "${case#*:}-*")" ] || fail "v0.3.26 ${case} left a file"
+  [ ! -e "${stack}/up.args" ] || fail "v0.3.26 started after ${case}"
+  [ "$case" = DUMP_FAIL:vikunja ] || v326 > /dev/null || fail "v0.3.26 retry after ${case}"
+done
+
+# Every service already on its new image: nothing to back up.
+rm -rf "${stack}/data/backups" "${stack}/data/twenty"
+echo n8nio/n8n:2.50.21 > "${stack}/stub/n8n.image"
+echo twentycrm/twenty:v2.75.3 > "${stack}/stub/twenty-server.image"
+echo vikunja/vikunja:2.9.1 > "${stack}/stub/vikunja.image"
+echo vaultwarden/server:1.38.0@sha256:56a4 > "${stack}/stub/vaultwarden.image"
+v326 > /dev/null || fail "v0.3.26 on migrated services"
+[ ! -e "${stack}/data/backups" ] && [ ! -e "${stack}/data/twenty" ] || fail "v0.3.26 backed up migrated services"
 
 echo "ok upgrade.sh"

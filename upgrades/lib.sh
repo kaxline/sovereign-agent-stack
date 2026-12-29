@@ -11,7 +11,8 @@
 #
 # Below those are shared steps: rebuild_for_profiles, pin for .env image tags, the container helpers
 # (service_ids, service_image, stop_service, which need PROJECT set from
-# compose_project) and backup_hermes_home for a Hermes bump.
+# compose_project), backup_hermes_home for a Hermes bump, and backup_n8n,
+# backup_twenty, backup_vikunja and backup_vaultwarden for theirs.
 #
 # scripts/upgrade.sh runs the hooks and acts on the directives. Hooks must be
 # idempotent: an upgrade that fails halfway runs them again.
@@ -132,4 +133,99 @@ backup_hermes_home() {
   fi
   mv "${bak}.partial" "$bak"
   echo "backed up data/hermes to ${bak}" >&2
+}
+
+# The four backups below are for services that migrate their database on first
+# start, forward only. IMAGE is the one this release ships, VERSION names the
+# file. Each does nothing when the service is off or already runs IMAGE, or
+# when a backup from before VERSION exists. A failed backup stops the upgrade.
+
+# backup_n8n VERSION IMAGE: tar n8n's volume, with n8n stopped, to
+# data/backups/n8n-before-VERSION-<date>.tar.
+backup_n8n() {
+  local new vol out
+  enabled AUTOMATION_ENABLED && [[ -n "${PROJECT:-}" ]] || return 0
+  new="$(env_get N8N_IMAGE "$2")"
+  vol="$(docker volume ls -q --filter "label=com.docker.compose.project=${PROJECT}" \
+    --filter "label=com.docker.compose.volume=n8n_storage" 2> /dev/null | head -1 || true)"
+  [[ -n "$vol" && "$(service_image n8n)" != "$new" ]] || return 0
+  compgen -G "data/backups/n8n-before-$1-*.tar" > /dev/null && return 0
+  stop_service n8n
+  mkdir -p data/backups
+  out="data/backups/n8n-before-$1-$(date +%F).tar"
+  # tar in place of n8n's entrypoint: n8n itself doesn't start, so nothing
+  # migrates.
+  if ! (umask 077 && compose_with_profile automation run --rm --no-deps -T --entrypoint tar n8n \
+    -C /home/node -cf - .n8n > "${out}.partial"); then
+    rm -f "${out}.partial"
+    die "couldn't back up n8n's data (volume ${vol}) to ${out}"
+  fi
+  mv "${out}.partial" "$out"
+  echo "backed up n8n's data to ${out}" >&2
+}
+
+# pg_backup PROFILE SERVICE OUT PG_DUMP_ARG...: pg_dump from SERVICE's
+# container to OUT, starting SERVICE when it isn't running.
+pg_backup() {
+  local profile="$1" service="$2" out="$3"
+  shift 3
+  if [[ -z "$(service_ids "$service" running)" ]]; then
+    echo "starting ${service} for the dump" >&2
+    compose_with_profile "$profile" up -d --wait "$service" >&2 \
+      || die "couldn't start ${service} to dump it before the upgrade"
+  fi
+  mkdir -p "$(dirname "$out")"
+  if ! (umask 077 && compose_with_profile "$profile" exec -T "$service" \
+    pg_dump "$@" > "${out}.partial") || [[ ! -s "${out}.partial" ]]; then
+    rm -f "${out}.partial"
+    die "pg_dump of ${service} failed; the new version would migrate its database with no way back, so the upgrade stops here"
+  fi
+  mv "${out}.partial" "$out"
+}
+
+# backup_twenty VERSION IMAGE: dump the local Twenty's database to
+# <TWENTY_DATA_DIR>/backups/twenty-before-VERSION-<date>.sql.
+backup_twenty() {
+  local dir out
+  enabled TWENTY_LOCAL_ENABLED || return 0
+  [[ -n "${PROJECT:-}" ]] \
+    || die "the local Twenty instance is on, and backing up its database before $1 migrates it needs docker compose"
+  [[ "$(service_image twenty-server)" != "$(env_get TWENTY_IMAGE "$2")" ]] || return 0
+  dir="$(expand_user_path "$(env_get TWENTY_DATA_DIR ./data/twenty)")"
+  compgen -G "${dir}/backups/twenty-before-$1-*.sql" > /dev/null && return 0
+  out="${dir}/backups/twenty-before-$1-$(date +%F).sql"
+  pg_backup crm twenty-db "$out" -U twenty twenty
+  notice "Twenty's database from before $1 is in ${out}. A restore also needs TWENTY_ENCRYPTION_KEY and TWENTY_DB_PASSWORD from .env; keep them with it."
+}
+
+# backup_vikunja VERSION IMAGE: dump the bundled Vikunja's schema to
+# data/backups/vikunja-before-VERSION-<date>.sql.
+backup_vikunja() {
+  local out
+  enabled VIKUNJA_LOCAL_ENABLED && [[ -n "${PROJECT:-}" && -n "$(service_image vikunja)" ]] || return 0
+  [[ "$(service_image vikunja)" != "$(env_get VIKUNJA_IMAGE "$2")" ]] || return 0
+  compgen -G "data/backups/vikunja-before-$1-*.sql" > /dev/null && return 0
+  out="data/backups/vikunja-before-$1-$(date +%F).sql"
+  pg_backup todo postgres-db "$out" -U postgres -n vikunja "$(env_get DB_NAME assistant)"
+  echo "dumped Vikunja's schema to ${out}" >&2
+}
+
+# backup_vaultwarden VERSION IMAGE: tar the local Vaultwarden's /data, with it
+# stopped, to data/backups/vaultwarden-before-VERSION-<date>.tar. docker cp
+# reads the files as root, so it works where they belong to another user.
+backup_vaultwarden() {
+  local id out
+  [[ -n "${PROJECT:-}" ]] || return 0
+  id="$(service_ids vaultwarden | head -1)"
+  [[ -n "$id" && "$(service_image vaultwarden)" != "$2"* ]] || return 0
+  compgen -G "data/backups/vaultwarden-before-$1-*.tar" > /dev/null && return 0
+  stop_service vaultwarden
+  mkdir -p data/backups
+  out="data/backups/vaultwarden-before-$1-$(date +%F).tar"
+  if ! (umask 077 && docker cp "${id}:/data" - > "${out}.partial") || [[ ! -s "${out}.partial" ]]; then
+    rm -f "${out}.partial"
+    die "couldn't back up Vaultwarden's data to ${out}"
+  fi
+  mv "${out}.partial" "$out"
+  echo "backed up Vaultwarden's data to ${out}" >&2
 }
