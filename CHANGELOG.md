@@ -39,7 +39,8 @@ the stack under another app.
   mail, messages, calendars, homes and the other fenced servers stay out. To
   give it one, name every server it needs in its `enabled_toolsets`. The
   upgrade names the jobs that lose servers. A client with its own compose file
-  mounts `compose/hermes/patch-cron-own-list-fence.py` at `/bootstrap`. See
+  mounts `compose/hermes/patch-cron-own-list-fence.py` at `/bootstrap`. The cron
+  tool's description tells the model the new rule. See
   [docs/cron-fence.md](docs/cron-fence.md).
 
 ### Upgrade steps

@@ -59,6 +59,9 @@ covers existing jobs and new ones however they were created:
 - A profile with no `platform_toolsets.cron` still gives such jobs every server,
   until the fence has run on it.
 
+The overlay also puts this rule in the description of `enabled_toolsets` that the
+model reads when it creates a job.
+
 To give a job a fenced server, name it in the job's `enabled_toolsets`. The job then
 gets only the servers it names, so list every one it needs.
 

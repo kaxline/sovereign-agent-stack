@@ -11,6 +11,8 @@ Image part (patch-cron-own-list-fence.py; skips without the pinned image unless
 - patched, the job gets the servers platform_toolsets.cron allows, a pinned
   list whose only server was removed gives none, and every other kind of list
   resolves as before;
+- the cron tool's description states the patched rule, and no longer says a
+  list also gets every enabled server;
 - real runs through cron.scheduler.run_job, with a fake model that calls a
   fenced server's tool by name and through the tool_search bridge: both are
   refused for a job listing only native toolsets, and the call runs for a job
@@ -42,7 +44,7 @@ def host_checks() -> None:
 
 
 IMAGE_DRIVER = r'''
-import json, os, sys
+import json, os, subprocess, sys
 
 PATCH = "patch-cron-own-list-fence.py"
 RESOLVE = r"""
@@ -82,7 +84,6 @@ print(json.dumps({c: {j: sorted(t.removeprefix("mcp-") for t in resolve(
 
 
 def resolved():
-    import subprocess
     p = subprocess.run([sys.executable, "-c", RESOLVE], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     return json.loads(p.stdout.strip().splitlines()[-1])
@@ -107,6 +108,19 @@ for conf, want in default.items():
     for job in ("named", "prefixed", "own no_mcp", "zero"):
         assert got[job] == before[conf][job], (conf, job)
 print("resolver ok", flush=True)
+
+told = subprocess.run([sys.executable, "-c", """
+import json, sys
+sys.path.insert(0, "/opt/hermes")
+import tools.cronjob_tools as t
+print(json.dumps([v for v in vars(t).values() if isinstance(v, dict) and "parameters" in v]))
+"""], capture_output=True, text=True)
+assert told.returncode == 0, told.stderr
+rule = json.loads(told.stdout.strip().splitlines()[-1])[0]["parameters"]["properties"]["enabled_toolsets"]["description"]
+assert "all enabled MCP servers" not in rule, rule
+# v1.0.0 says nothing about servers a list doesn't name.
+if os.environ.get("AGENT_TAG") != "v1.0.0":
+    assert 'names no MCP server also gets the servers cron jobs get by default' in rule and '"no_mcp" gives none' in rule, rule
 
 # Real runs, as the hermes user: Hermes hands the job to a gateway, which won't start as root.
 import pwd
@@ -204,7 +218,7 @@ def main() -> int:
     host_checks()
     print("ok host checks")
     hermes_image.maybe_run(hermes_image.PATCH_PRELUDE + hermes_image.FAKE_MODEL_PRELUDE + IMAGE_DRIVER,
-                           docker_args=("--network", "none"))
+                           docker_args=("--network", "none", "-e", f"AGENT_TAG={hermes_image.image_tag()}"))
     print("OK cron own list fence")
     return 0
 
