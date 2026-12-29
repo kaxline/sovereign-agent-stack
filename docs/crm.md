@@ -276,11 +276,13 @@ about a second, and open chats can use it on their next turn.
 
 Hermes registers each workspace at `<url>/mcp?mode=meta`, where Twenty lists
 the same few tools however many objects the workspace has. Hermes keeps seven
-of them: `get_tool_catalog`, `learn_tools`, `execute_tool`,
-`list_object_metadata_names`, `list_skills`, `load_skills` and
-`search_help_center`. All seven are pinned. From v2.71 Twenty also lists
-`get_workspace_schema` and `search_records`; the add-on's tool list leaves
-them out, so Hermes sees the same seven on every version. Record tools such
+of them on v2.75.3: `get_tool_catalog`, `learn_tools`, `execute_tool`,
+`get_workspace_schema`, `list_skills`, `load_skills` and `search_help_center`.
+All of them are pinned. Between v2.71.0 and v2.75.3 Twenty dropped
+`list_object_metadata_names`, which named the objects, from this list.
+`get_workspace_schema`, listed since v2.71, names them with their fields. The
+add-on's tool list holds both, so a remote workspace on an older version keeps
+working. `search_records` is left out. Record tools such
 as `find_many_people` or `create_one_company` are listed by `get_tool_catalog`,
 described by `learn_tools` and run through `execute_tool`. On the read-only
 key, write tools are missing from the catalog.
@@ -297,7 +299,7 @@ prints each workspace's tool count and the same check.
 Hermes cuts a tool name longer than 64 characters with its `mcp__crm_<slug>__`
 prefix to 55 characters plus `_` and 8 hex digits of its SHA-256, and logs
 `exceeds the 64-char provider limit`. The tool stays callable under that name,
-and the pins use it. Of the seven tools, only `list_object_metadata_names` gets
+and the pins use it. Of these tools, only `list_object_metadata_names` gets
 that long, with a slug of 28 or more characters.
 
 ## Single and multi-workspace

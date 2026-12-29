@@ -104,6 +104,12 @@ run `echo '{"local": true}' | ./scripts/addon.sh configure vikunja`, then
   that reaches them under another name needs an override of `command`. A failed
   `execute_sql` is now an MCP tool error instead of ordinary text, and a `SET`
   no longer carries over to the next call.
+- `bitwarden-setup` sends a client name and version with its Vaultwarden calls.
+  Vaultwarden 1.38 refuses a sign-in without the version, so the broker image
+  has to be rebuilt along with the new Vaultwarden; the upgrade script does.
+- Hermes' `crm-*` servers list `get_workspace_schema`, because Twenty v2.75
+  no longer lists `list_object_metadata_names`. Both stay in the add-on's tool
+  list for remote workspaces on an older Twenty.
 - Hermes' Vikunja servers list three more tools: `project_views_list`,
   `buckets_list` and, with write access, `task_bucket_update`. Vikunja 2.9
   lists them directly and its `find_action` no longer names them. Existing

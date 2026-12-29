@@ -21,16 +21,16 @@ caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|||header X-Caldav-Username is empty or holds a control character|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
-crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||
-crm-bound|Twenty CRM|1|https://crm4.example.com/mcp?mode=meta|CRM_BOUND_KEY|<data>/twenty/secrets/bound.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-bound|Twenty CRM|1|https://crm4.example.com/mcp?mode=meta|CRM_BOUND_KEY|<data>/twenty/secrets/bound.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||untrusted
 crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|||file instances/broken.json is not a JSON object|Authorization|Bearer|||
 crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
-crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||
 crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|||key key_rw is missing; access is write|Authorization|Bearer|||
 crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|||key key_ro is holds a line break or control character; access is read|Authorization|Bearer|||
-crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||untrusted
 crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|||url must not carry a user name or password|Authorization|Bearer|||
 todos-*|Todo lists|1||||60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
 todos-main|Todo lists|1|http://vikunja:3456/api/v2/mcp|TODOS_MAIN_KEY|<data>/vikunja/secrets/main.token_rw|60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create||Authorization|Bearer|buckets_list do_action filter_syntax find_action labels_create labels_delete labels_list labels_read labels_update project_views_list projects_create projects_delete projects_list projects_read projects_update task_assignees_create task_assignees_delete task_assignees_list task_bucket_update task_comments_create task_comments_delete task_comments_list task_comments_read task_comments_update tasks_create tasks_delete tasks_list tasks_read tasks_update users_search||
@@ -61,13 +61,13 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||profile not in the ma
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||profile not in the manifest's mcp.profiles|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||profile not in the manifest's mcp.profiles|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
-crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||
 crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|||profile not in the instance's bind|Authorization|Bearer|||untrusted
 crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|||file instances/broken.json is not a JSON object|Authorization|Bearer|||
 crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
-crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||
 crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|||key key_ro is missing; this profile is read-only|Authorization|Bearer|||
 crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|||key key_ro is holds a line break or control character; this profile is read-only|Authorization|Bearer|||
 crm-shared|Twenty CRM|0||CRM_SHARED_KEY||60|||profile api-server is not served by a shared instance unless its bind names it|Authorization|Bearer|||untrusted
@@ -101,16 +101,16 @@ caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|||header X-Caldav-Username is empty or holds a control character|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
-crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||
 crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|||profile not in the instance's bind|Authorization|Bearer|||untrusted
 crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|||file instances/broken.json is not a JSON object|Authorization|Bearer|||
 crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
-crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||
 crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|||key key_rw is missing; access is write|Authorization|Bearer|||
 crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|||key key_ro is holds a line break or control character; access is read|Authorization|Bearer|||
-crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||untrusted
 crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|||url must not carry a user name or password|Authorization|Bearer|||
 todos-*|Todo lists|1||||60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
 todos-main|Todo lists|1|http://vikunja:3456/api/v2/mcp|TODOS_MAIN_KEY|<data>/vikunja/secrets/main.token_rw|60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create||Authorization|Bearer|buckets_list do_action filter_syntax find_action labels_create labels_delete labels_list labels_read labels_update project_views_list projects_create projects_delete projects_list projects_read projects_update task_assignees_create task_assignees_delete task_assignees_list task_bucket_update task_comments_create task_comments_delete task_comments_list task_comments_read task_comments_update tasks_create tasks_delete tasks_list tasks_read tasks_update users_search||
@@ -160,7 +160,7 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||flag CALDAV_MCP_ENABL
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
-crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||untrusted
@@ -169,7 +169,7 @@ crm-local|Twenty CRM|0||CRM_LOCAL_KEY||60|||flag TWENTY_MCP_ENABLED is off|Autho
 crm-main|Twenty CRM|0||CRM_MAIN_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-nokey|Twenty CRM|0||CRM_NOKEY_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-readonly|Twenty CRM|0||CRM_READONLY_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
-crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||untrusted
 crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 todos-*|Todo lists|0||||60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
 todos-main|Todo lists|0||TODOS_MAIN_KEY||60|||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
@@ -200,7 +200,7 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||flag CALDAV_MCP_ENABL
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
-crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||untrusted
@@ -240,7 +240,7 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||flag CALDAV_MCP_ENABL
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
-crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-bound|Twenty CRM|0||CRM_BOUND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||untrusted
@@ -249,7 +249,7 @@ crm-local|Twenty CRM|0||CRM_LOCAL_KEY||60|||flag TWENTY_MCP_ENABLED is off|Autho
 crm-main|Twenty CRM|0||CRM_MAIN_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-nokey|Twenty CRM|0||CRM_NOKEY_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-readonly|Twenty CRM|0||CRM_READONLY_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
-crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||untrusted
 crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 todos-*|Todo lists|0||||60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
 todos-main|Todo lists|0||TODOS_MAIN_KEY||60|||flag VIKUNJA_MCP_ENABLED is off|Authorization|Bearer|||
@@ -337,7 +337,7 @@ gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid instances-plan default env=on
-crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid vault-plan default env=on
@@ -348,7 +348,7 @@ gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid instances-plan api-server env=on
-crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid vault-plan api-server env=on
@@ -359,7 +359,7 @@ gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid instances-plan browser env=on
-crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid vault-plan browser env=on
@@ -376,7 +376,7 @@ gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid instances-plan default env=off
-crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid vault-plan default env=off
@@ -387,7 +387,7 @@ gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid instances-plan api-server env=off
-crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid vault-plan api-server env=off
@@ -398,7 +398,7 @@ gptr|gptr|0||http://gptr-mcp:8000/sse|0|0|http|||http://gptr-mcp:8000/sse
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid instances-plan browser env=off
-crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## invalid vault-plan browser env=off
@@ -618,23 +618,23 @@ caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|||header X-Caldav-Username is empty or holds a control character|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
-crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
+crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||
-crm-bound|Twenty CRM|1|https://crm4.example.com/mcp?mode=meta|CRM_BOUND_KEY|<data>/twenty/secrets/bound.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-bound|Twenty CRM|1|https://crm4.example.com/mcp?mode=meta|CRM_BOUND_KEY|<data>/twenty/secrets/bound.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||untrusted
 crm-broken|Twenty CRM|0||CRM_BROKEN_KEY||60|||file instances/broken.json is not a JSON object|Authorization|Bearer|||
 crm-local|Twenty CRM|0|http://twenty-server:3000/mcp?mode=meta|CRM_LOCAL_KEY||60|||gate local is set and TWENTY_LOCAL_ENABLED is off|Authorization|Bearer|||
-crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||
+crm-main|Twenty CRM|1|https://crm.example.com/mcp?mode=meta|CRM_MAIN_KEY|<data>/twenty/secrets/main.key_rw|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||
 crm-nokey|Twenty CRM|0|https://crm3.example.com/mcp?mode=meta|CRM_NOKEY_KEY||60|||key key_rw is missing; access is write|Authorization|Bearer|||
 crm-readonly|Twenty CRM|0|https://crm2.example.com/mcp?mode=meta|CRM_READONLY_KEY||60|||key key_ro is holds a line break or control character; access is read|Authorization|Bearer|||
-crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center||untrusted
+crm-shared|Twenty CRM|1|https://peer.example.com/crm?mode=meta|CRM_SHARED_KEY|<data>/twenty/secrets/shared.key_ro|60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||Authorization|Bearer|get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center||untrusted
 crm-userinfo|Twenty CRM|0||CRM_USERINFO_KEY||60|||url must not carry a user name or password|Authorization|Bearer|||
 todos-*|Todo lists|1||||60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create|VIKUNJA_MCP_ENABLED|||||
 todos-main|Todo lists|1|http://vikunja:3456/api/v2/mcp|TODOS_MAIN_KEY|<data>/vikunja/secrets/main.token_rw|60||tasks_list tasks_read tasks_create tasks_update projects_list projects_create||Authorization|Bearer|buckets_list do_action filter_syntax find_action labels_create labels_delete labels_list labels_read labels_update project_views_list projects_create projects_delete projects_list projects_read projects_update task_assignees_create task_assignees_delete task_assignees_list task_bucket_update task_comments_create task_comments_delete task_comments_list task_comments_read task_comments_update tasks_create tasks_delete tasks_list tasks_read tasks_update users_search||
 todos-remote|Todo lists|1|https://todo.example.com/api/v2/mcp|TODOS_REMOTE_KEY|<data>/vikunja/secrets/remote.token_ro|60||tasks_list tasks_read projects_list||Authorization|Bearer|buckets_list do_action filter_syntax find_action labels_list labels_read project_views_list projects_list projects_read task_assignees_list task_comments_list task_comments_read tasks_list tasks_read users_search||
 stderr: warning: twenty: skipping instance file Bad_Name.json: a slug is lowercase letters, digits and -, starting with a letter
 ## cli instances-plan invalid-addons data api-server exit=0
-crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
+crm-*|twenty|0||||||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|invalid manifest|||||
 stderr: warning: skipping gptr: version must be semver
 stderr: warning: skipping twenty: version must be semver
 ## cli services addons sql exit=0

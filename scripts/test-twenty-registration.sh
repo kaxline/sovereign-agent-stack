@@ -36,7 +36,7 @@ logged() { printf '%s' "$logs" | grep -q -- "$1"; }
 instance() { printf '%s\n' "$2" > "${store}/instances/$1.json"; }
 key() { printf '%s' "$2" > "${store}/secrets/$1"; }
 
-PINS="get_tool_catalog learn_tools execute_tool list_object_metadata_names list_skills load_skills search_help_center"
+PINS="get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center"
 SPEC="crm-=$(printf '%s' "$PINS" | tr ' ' ',')"
 
 [ "$(addon_instance_key_env crm-main)" = "CRM_MAIN_KEY" ] || fail "crm-main -> CRM_MAIN_KEY"

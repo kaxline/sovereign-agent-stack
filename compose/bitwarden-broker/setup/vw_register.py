@@ -52,6 +52,9 @@ KDF_PBKDF2 = 0
 KDF_ARGON2ID = 1
 REGISTER_ITERATIONS = 600_000
 DEVICE_TYPE_LINUX_CLI = "25"
+# Vaultwarden 1.38 refuses a sign-in without a client version. This is the bw version the
+# Dockerfile installs; scripts/test-bitwarden-setup.sh fails when the two differ.
+CLIENT_VERSION = "2026.11.2"
 PLAN_FREE = 0
 ADMIN_COOKIE = "VW_ADMIN"
 
@@ -112,7 +115,8 @@ def opener() -> urllib.request.OpenerDirector:
 def _call(method: str, url: str, *, body=None, form: dict | None = None, token: str | None = None,
           cookie: str | None = None, what: str | None = None, error: type[VwError] = VwError):
     """Send one request; return the JSON response, its text when it is not JSON, or None when empty."""
-    headers = {"Accept": "application/json", "Device-Type": DEVICE_TYPE_LINUX_CLI}
+    headers = {"Accept": "application/json", "Device-Type": DEVICE_TYPE_LINUX_CLI,
+               "Bitwarden-Client-Name": "cli", "Bitwarden-Client-Version": CLIENT_VERSION}
     data = None
     if form is not None:
         data = urllib.parse.urlencode(form).encode("utf-8")

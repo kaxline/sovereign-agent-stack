@@ -26,7 +26,7 @@ for a lookup, search each and say where you found it.
 
 ## Find, learn, call
 
-The seven tools are the same on every workspace. Records are reached through
+Every workspace has the same few tools. Records are reached through
 three of them:
 
 1. `get_tool_catalog` lists the record tools by category (`find_many_people`,
@@ -43,8 +43,9 @@ Filters are field names at the top level of `arguments`, not under a
 `and`, `or` and `not`. Search before creating, so you don't add a person or
 company twice.
 
-`list_object_metadata_names` names the objects in this workspace, custom
-ones included. `search_help_center` answers how-to questions about Twenty itself.
+`get_workspace_schema` describes this workspace in one call: its objects,
+custom ones included, with their fields, relations and option values. An older
+Twenty has `list_object_metadata_names` instead, which only names the objects. `search_help_center` answers how-to questions about Twenty itself.
 
 ## Unattended runs
 

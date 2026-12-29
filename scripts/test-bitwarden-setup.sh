@@ -20,6 +20,7 @@ import http.server
 import json
 import os
 import pty
+import re
 import secrets
 import select
 import signal
@@ -83,6 +84,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         if self.path == "/identity/connect/token":
             form = {k: v[0] for k, v in parse_qs(body).items()}
             st["token_scope"] = form.get("scope")
+            st["client_version"] = self.headers.get("Bitwarden-Client-Version")
             if st.get("redirect"):
                 self.send_response(307)
                 self.send_header("Location", f"{BASE}/redirected")
@@ -330,6 +332,9 @@ check([c[1] for c in r.api["calls"]][:2] == ["/identity/accounts/prelogin", "/id
 check(r.api["calls"][:1] and json.loads(r.api["calls"][0][2]) == {"email": USER_EMAIL},
       "create-collection: prelogin body")
 check(r.api["token_ok"] is True, "create-collection: token request had the wrong master password hash")
+bw_pin = re.search(r"^ARG BW_CLI_VERSION=(\S+)", (ROOT / "compose/bitwarden-broker/Dockerfile").read_text(), re.M)
+check(bw_pin and r.api["client_version"] == bw_pin[1],
+      f"create-collection: client version {r.api['client_version']}, not the Dockerfile's bw version")
 check(r.api["invites"] == [{"emails": [AGENT_EMAIL], "groups": [], "type": 2, "collections": [],
                             "permissions": {}}], f"create-collection: invites {r.api['invites']}")
 agent = [m for m in r.vault["members"] if m["email"] == AGENT_EMAIL]
