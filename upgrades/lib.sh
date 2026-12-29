@@ -9,7 +9,7 @@
 #   needs_user ID MESSAGE  something the upgrade can't do for the user
 #   notice MESSAGE         a behaviour change worth reading, no action needed
 #
-# Below those are shared steps: pin for .env image tags, the container helpers
+# Below those are shared steps: rebuild_for_profiles, pin for .env image tags, the container helpers
 # (service_ids, service_image, stop_service, which need PROJECT set from
 # compose_project) and backup_hermes_home for a Hermes bump.
 #
@@ -23,6 +23,14 @@ source "${UPGRADE_ROOT}/scripts/lib/env.sh"
 source "${UPGRADE_ROOT}/scripts/lib/hermes_profiles.sh"
 
 rebuild() { printf 'rebuild\t%s\n' "$1"; }
+# rebuild_for_profiles PROFILE:SERVICE...: rebuild each SERVICE whose PROFILE
+# COMPOSE_PROFILES lists.
+rebuild_for_profiles() {
+  local pair
+  for pair in "$@"; do
+    if has_compose_profile "${pair%%:*}"; then rebuild "${pair#*:}"; fi
+  done
+}
 reload_hermes() { printf 'reload_hermes\n'; }
 needs_user() { printf 'needs_user\t%s\t%s\n' "$1" "$2"; }
 notice() { printf 'notice\t%s\n' "$1"; }

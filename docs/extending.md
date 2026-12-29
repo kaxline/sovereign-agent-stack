@@ -1048,7 +1048,9 @@ send `{"local": false}` to `configure twenty`, then run `enable twenty`: it
 syncs `COMPOSE_PROFILES`, stops twenty-server, twenty-worker, twenty-db and
 twenty-redis, and reloads Hermes. While `local` has never been stored, `list`
 shows its default (`false`) even when the flag is on in `.env`, and `enable`
-leaves the flag as it is.
+leaves the flag as it is. Vikunja's `local` defaults to `true`: until its
+`init` has been recorded, `enable` turns `VIKUNJA_LOCAL_ENABLED` on unless
+`false` is stored.
 
 `configure` takes the same lock as `enable` (see [Lock and
 rollback](#lock-and-rollback)), so a call made while another change runs fails
@@ -1294,6 +1296,8 @@ with `docker compose run --rm --no-deps -T`. `addon.sh` appends `--json`, and
   one-shot in step `start` then creates.
 - `init` runs once, in `enable`. `data/addons/<short-id>/state.json` records the
   manifest version and time after it succeeds. `enable --reinit` runs it again.
+  A hook that had nothing to set up puts `"skipped": true` on its `done` line;
+  it isn't recorded, and the next `enable` runs it again.
 - `connect` reads the staged instance values on stdin. A secret setting marked
   `"transient": true` in `instances.settings` is passed to the hook and never
   stored: it gets no file under `secrets/` and no key in the instance JSON,
@@ -1510,6 +1514,9 @@ one `done` line whose `action` is `disable`. Step `delete` does, in order:
    with target `postgres-db`. A failed drop is `command_failed` with the
    schema as target.
 4. Deletion of each `data.paths` directory, then `data/addons/<short-id>`.
+   When a directory holds files of another user, as Twenty's Postgres leaves
+   on Linux, a root container of the Hermes image with only that directory
+   mounted empties it first.
 
 A `data.paths` entry is `{"env": <NAME>, "default": "./data/..."}`. Its path
 is the value of `NAME` from the environment, then `.env`, else the default,

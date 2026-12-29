@@ -350,7 +350,15 @@ class SimpleLogin(Client):
             ids = self._mailbox_ids() if self.extra_mailbox else None
             a = self._alias(self._request("POST", "/api/alias/random/new", {"hostname": host}, {"note": note}))
             if a and ids:
-                self._request("PATCH", f"/api/aliases/{a['id']}", body={"mailbox_ids": [int(i) for i in ids]})
+                try:
+                    self._request("PATCH", f"/api/aliases/{a['id']}", body={"mailbox_ids": [int(i) for i in ids]})
+                except AliasError:
+                    # Left in place, the next create would reuse it without the extra mailbox.
+                    try:
+                        self._delete(a["id"])
+                    except AliasError:
+                        pass
+                    raise
             return a
         ids = self._mailbox_ids()
         options = self._request("GET", "/api/v5/alias/options", {"hostname": host}) or {}

@@ -219,6 +219,7 @@ setup_todo_profile() {
   ./scripts/todo.sh prepare
   upsert_env .env VIKUNJA_MCP_ENABLED 1
   upsert_env .env VIKUNJA_LOCAL_ENABLED 1
+  keep_stored_local_setting vikunja
   log "Enabled Vikunja (todo profile). After make up: make todo-init (account + MCP tokens). See docs/todo.md"
 }
 

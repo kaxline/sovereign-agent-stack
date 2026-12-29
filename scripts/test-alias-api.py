@@ -162,6 +162,26 @@ for service in ("simplelogin", "addy"):
             e = err_of(mk(fake, extra_mailbox=bad).check)
             c.expect(e is not None and e.name == "no_mailbox", f"{tag}: check resolves extra_mailbox {bad}: {e!r}")
 
+        if service == "simplelogin":
+            # The mailboxes go in a second request. When it fails, the new
+            # alias is deleted, so the next create makes one with both.
+            sl = mk(fake, extra_mailbox="second@example.org")
+            count = len([a for a in fake.aliases if not a["deleted"]])
+            fake.fail_method("PATCH", 500)
+            e = err_of(sl.create, "https://patchfail.example.org", today=TODAY)
+            c.expect(e is not None and e.name == "service_error" and "500" in str(e),
+                     f"{tag}: a failed mailbox update is reported: {e!r}")
+            c.expect(len([a for a in fake.aliases if not a["deleted"]]) == count,
+                     f"{tag}: a failed mailbox update leaves no alias")
+            x = ok(sl.create, "https://patchfail.example.org", today=TODAY)
+            c.expect(x and x["reused"] is False and fake.alias(x["id"])["mailbox_ids"] == [default_id, second_id],
+                     f"{tag}: the next create makes an alias with both mailboxes: {x}")
+            fake.fail_method("PATCH", 500)
+            fake.fail_method("DELETE", 503)
+            e = err_of(sl.create, "https://cleanupfail.example.org", today=TODAY)
+            c.expect(e is not None and "500" in str(e) and "503" not in str(e),
+                     f"{tag}: a failed cleanup keeps the first error: {e!r}")
+
         # service errors
         for status in (500, 429):
             fake.fail_next(status)

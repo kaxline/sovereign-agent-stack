@@ -27,7 +27,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"query\": \"{{ $json.body.question || $json.body.query }}\",\n  \"mode\": \"{{ $json.body.mode || 'mix' }}\",\n  \"include_references\": true\n}",
+        "jsonBody": "={\n  \"query\": {{ JSON.stringify($json.body.question || $json.body.query || '') }},\n  \"mode\": {{ JSON.stringify($json.body.mode || 'mix') }},\n  \"include_references\": true\n}",
         "options": {
           "timeout": 600000
         }

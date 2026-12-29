@@ -67,6 +67,14 @@ if [ "$1" = version ]; then
   echo "${STUB_PLATFORM:-linux/arm64}"
   exit 0
 fi
+if [ "$1 $2 $3" = "run --rm --user" ]; then
+  [ "${DOCKER_FAIL_ROOT:-0}" = 1 ] && exit 1
+  if [ -n "${STUB_ROOT_EMPTIES:-}" ]; then
+    chmod -R u+rwx "$STUB_ROOT_EMPTIES"
+    find "$STUB_ROOT_EMPTIES" -mindepth 1 -delete
+  fi
+  exit 0
+fi
 if [ "$1 $2" = "ps -q" ]; then
   [ "${STUB_PG_RUNNING:-0}" = 1 ] && echo 0123456789ab
   exit 0
@@ -681,6 +689,35 @@ expect_rc "an error line with exit 0 still fails" 4
 r=0; json_ok "$out" error 'last["error"] == "bad_slug" and ("init","done") not in steps and ("init","error") in steps' || r=1
 check "an error line with exit 0 shows init error, not done" "$r"
 unset FIXTURE_INIT_MODE FIXTURE_INIT_ERROR 2> /dev/null || true
+# A done line with "skipped" isn't recorded, so the next enable runs init again.
+rm -f "${root}/data/addons/hooked/state.json"
+FIXTURE_DONE_EXTRA=',"skipped":true' addon_json enable hooked --json
+unset FIXTURE_DONE_EXTRA
+expect_rc "enable with a skipped init" 0
+if [ ! -e "${root}/data/addons/hooked/state.json" ]; then ok "a skipped init is not recorded"; else bad "a skipped init is not recorded"; fi
+addon_json enable hooked --json
+if [ -e "${root}/data/addons/hooked/state.json" ]; then ok "the next enable runs init and records it"; else bad "the next enable runs init and records it"; fi
+rm -f "${root}/data/addons/hooked/state.json"
+addon disable hooked
+
+# Vikunja's local setting defaults to true and setup.sh seeds its gate as 0.
+vikunja_plan() {
+  python3 "${REPO}/scripts/lib/addon_cli.py" --addons-dir "${REPO}/addons" --data-root "${tmp}/vdata" "$@" 2>&1
+}
+vikunja_gate() { vikunja_plan plan-enable vikunja | sed -n 's/^flag VIKUNJA_LOCAL_ENABLED //p'; }
+if [ "$(vikunja_gate)" = 1 ]; then ok "a first enable vikunja turns the bundled server on"; else bad "a first enable vikunja turns the bundled server on"; fi
+vikunja_plan mark-init vikunja < /dev/null
+if [ -z "$(vikunja_gate)" ]; then ok "after init, an unstored local setting leaves the flag alone"; else bad "after init, an unstored local setting leaves the flag alone"; fi
+rm -rf "${tmp}/vdata"
+printf '{"local":false}' | vikunja_plan configure vikunja --flags '{}' > /dev/null
+if [ "$(vikunja_gate)" = 0 ]; then ok "a stored local=false keeps the bundled server off"; else bad "a stored local=false keeps the bundled server off"; fi
+rm -rf "${tmp}/vdata"
+vikunja_plan plan-enable twenty > "${tmp}/twenty.plan"
+if grep -q '^flag TWENTY_MCP_ENABLED 1' "${tmp}/twenty.plan" && ! grep -q '^flag TWENTY_LOCAL_ENABLED' "${tmp}/twenty.plan"; then
+  ok "a first enable twenty leaves TWENTY_LOCAL_ENABLED alone"
+else
+  bad "a first enable twenty leaves TWENTY_LOCAL_ENABLED alone"
+fi
 
 # connect and disconnect. hooked has connect and disconnect script hooks
 # (scripts/fixture-connect.sh logs "fixture-connect MODE ARGV" to STUB_LOG);
@@ -866,7 +903,7 @@ if [ "$(plan_hook hooked init)" = "script
 scripts/fixture-init.sh
 budget
 --json" ]; then ok "plan-hook prints script and its argv"; else bad "plan-hook prints script and its argv"; fi
-python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "$ADDONS_DIR" --data-root "${root}/data" mark-init fixture
+python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "$ADDONS_DIR" --data-root "${root}/data" mark-init fixture < /dev/null
 if [ -z "$(plan_hook fixture init)" ] && [ -n "$(plan_hook fixture init --reinit)" ]; then ok "plan-hook skips a recorded init unless --reinit"; else bad "plan-hook skips a recorded init unless --reinit"; fi
 if [ -z "$(plan_hook toggled init)" ]; then ok "plan-hook prints nothing for an absent hook"; else bad "plan-hook prints nothing for an absent hook"; fi
 case "$(plan_hook fixture upgrade)" in *"unknown hook"*) ok "plan-hook refuses the removed upgrade hook" ;; *) bad "plan-hook refuses the removed upgrade hook" ;; esac
@@ -1032,16 +1069,30 @@ leaks="$(grep -r -l -e s3cr3t-value -e tok3n-value "$root" "${tmp}/hosttmp" 2> /
 if [ -z "$leaks" ]; then ok "no secret value in any file outside data/addons/<id>/secrets"; else bad "secret value in: ${leaks}"; fi
 
 # A failure inside addon_cli.py is one error line, exit 1, no traceback.
+mkdir -p "${root}/data/readonly"
+: > "${root}/data/readonly/file"
+chmod 500 "${root}/data/readonly"
+n=$((n + 1)); out="${tmp}/out/${n}"; rc=0
+python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "$ADDONS_DIR" --data-root "${root}/data" \
+  delete-path "${root}/data/readonly/file" --repo "$root" --sid fixture > "$out" 2>&1 || rc=$?
+chmod 700 "${root}/data/readonly"
+rm -rf "${root}/data/readonly"
+expect_rc "an unexpected failure exits 1" 1
+if [ "$(wc -l < "$out" | tr -d ' ')" = 1 ] && grep -q '^error: PermissionError: ' "$out"; then
+  ok "an unexpected failure is one error line"
+else
+  bad "an unexpected failure is one error line"; sed 's/^/    /' "$out"
+fi
 mkdir -p "${root}/data/addons/fixture/locked"
 : > "${root}/data/addons/fixture/locked/file"
 chmod 500 "${root}/data/addons/fixture/locked"
 addon disable fixture --purge
 chmod 700 "${root}/data/addons/fixture/locked"
 expect_rc "a purge that cannot delete exits 4 (command_failed)" 4
-if grep -q '^error: PermissionError: ' "$out" && ! grep -q Traceback "$out"; then
-  ok "an unexpected failure is one error line"
+if grep -q "^error: can't delete .*: permission denied" "$out" && ! grep -q Traceback "$out"; then
+  ok "a purge that cannot delete names the path"
 else
-  bad "an unexpected failure is one error line"; sed 's/^/    /' "$out"
+  bad "a purge that cannot delete names the path"; sed 's/^/    /' "$out"
 fi
 
 : > "$STUB_LOG"
@@ -1443,6 +1494,34 @@ python3 "${root}/scripts/lib/addon_cli.py" --addons-dir "$ADDONS_DIR" --data-roo
 if [ "$r" = 2 ] && [ -d "${root}/data/addons/other" ]; then ok "delete-path allows only data/addons/<its sid>"; else bad "delete-path allows only data/addons/<its sid>: exit ${r}"; fi
 rmdir "${root}/data/addons/other"
 if [ -f "${root}/data/hermes/keep" ] && [ -d "${root}/data/fixture" ]; then ok "a refused delete-path deletes nothing"; else bad "a refused delete-path deletes nothing"; fi
+
+# Files another user owns: a directory the caller can't write stands in for
+# Postgres's. The docker stub plays the root container.
+if [ "$(id -u)" = 0 ]; then
+  echo "skip: root can delete anything  # strict-ok: needs a non-root user"
+else
+  seed_data
+  chmod 500 "${root}/data/fixture/sub"
+  : > "$STUB_LOG"
+  STUB_ROOT_EMPTIES="${root}/data/fixture" addon_json remove fixture --delete-data --json
+  unset STUB_ROOT_EMPTIES
+  expect_rc "remove with files of another user" 0
+  if [ ! -e "${root}/data/fixture" ]; then ok "remove deletes files of another user"; else bad "remove deletes files of another user"; fi
+  if [ "$(grep -c '^run --rm --user 0:0' "$STUB_LOG")" = 1 ] \
+    && logged "--network none --mount type=bind,source=${root}/data/fixture,target=/data --entrypoint find"; then
+    ok "one root container ran, with only that directory mounted"
+  else
+    bad "one root container ran, with only that directory mounted"; cat "$STUB_LOG"
+  fi
+  seed_data
+  chmod 500 "${root}/data/fixture/sub"
+  DOCKER_FAIL_ROOT=1 addon_json remove fixture --delete-data --json
+  unset DOCKER_FAIL_ROOT
+  expect_rc "remove when the root container fails exits 4" 4
+  r=0; json_ok "$out" error 'last["error"] == "command_failed" and last["step"] == "delete" and last["target"] == os.environ["TEST_ROOT"] + "/data/fixture"' || r=1
+  check "a failed root container is command_failed at step delete" "$r"
+  chmod 700 "${root}/data/fixture/sub"
+fi
 
 # disable --purge: one lock, one done line with action disable.
 seed_data

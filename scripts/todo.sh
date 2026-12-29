@@ -347,7 +347,7 @@ cmd_init() {
   fi
   if ! env_true VIKUNJA_LOCAL_ENABLED; then
     note "The bundled Vikunja is off (VIKUNJA_LOCAL_ENABLED=0), so there is no account or token to set up. Turn it on with ./scripts/setup.sh --todo or addon.sh enable vikunja, then run make todo-init."
-    jl_done "\"message\":\"bundled server off\",\"mcp\":[]"
+    jl_done "\"message\":\"bundled server off\",\"mcp\":[],\"skipped\":true"
     return 0
   fi
   require_running

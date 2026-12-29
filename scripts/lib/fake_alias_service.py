@@ -54,6 +54,7 @@ class FakeService:
         self.foreign_ids: set[str] = set()
         self.requests: list[tuple[str, str, dict, object]] = []
         self._fail: list[int] = []
+        self._fail_method: dict[str, int] = {}
         self._delay: list[float] = []
         self._next_id = 100
         self._lock = threading.Lock()
@@ -68,6 +69,10 @@ class FakeService:
     # --- test controls -----------------------------------------------------
     def fail_next(self, status: int) -> None:
         self._fail.append(status)
+
+    def fail_method(self, method: str, status: int) -> None:
+        """The next METHOD request gets STATUS."""
+        self._fail_method[method] = status
 
     def delay_next(self, seconds: float) -> None:
         self._delay.append(seconds)
@@ -130,6 +135,8 @@ class FakeService:
                 fake.requests.append((method, self.path, dict(self.headers.items()), body))
                 if fake._delay:
                     time.sleep(fake._delay.pop(0))
+                if method in fake._fail_method:
+                    return self._send(fake._fail_method.pop(method), {"error": "induced failure"})
                 if fake._fail:
                     return self._send(fake._fail.pop(0), {"error": "induced failure"})
                 if fake.service == "simplelogin":

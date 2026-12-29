@@ -363,11 +363,21 @@ disable vikunja`. The bootstrap drops each `todos-<slug>` entry and its key
 from the profiles. The schema and its data stay in Postgres.
 
 To run the bundled server no longer and keep Hermes connected to remote
-instances, set `VIKUNJA_LOCAL_ENABLED=0` (`addon.sh configure vikunja
-'{"local": false}'`, then `enable vikunja`) and run `make ensure-local`, which
-removes the `todo` profile from `COMPOSE_PROFILES`. `ensure-local` starts and
-stops nothing: stop the running containers with `docker compose stop vikunja
-vikunja-proxy`. While the flag is 0, Hermes gets no entry for `main`.
+instances, store the setting and enable the add-on again:
+
+```bash
+echo '{"local": false}' | ./scripts/addon.sh configure vikunja
+```
+
+```bash
+./scripts/addon.sh enable vikunja
+```
+
+This sets `VIKUNJA_LOCAL_ENABLED=0`, removes the `todo` profile from
+`COMPOSE_PROFILES`, stops both containers and reloads Hermes. While the flag is
+0, Hermes gets no entry for `main`. Send `{"local": true}` the same way to turn
+the server back on. For remote instances only, run the first command before the
+first `enable`, which otherwise starts the bundled server.
 
 `./scripts/addon.sh remove vikunja --delete-data`, while the add-on is off,
 deletes the lists: it drops the `vikunja` schema and role

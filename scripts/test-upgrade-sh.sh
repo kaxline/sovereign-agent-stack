@@ -773,4 +773,23 @@ v325_args core,bitwarden,client-gateway,coding,detector,email \
   "--build client-gateway --build bitwarden-broker --build bitwarden-signin --build opencode-mcp --build detector --reload-hermes"
 v325_args core --reload-hermes
 
+# --- v0.3.26 -------------------------------------------------------------------
+# Rebuilds follow COMPOSE_PROFILES, Hermes always reloads, .env is untouched and
+# only an install with n8n gets the notice about its workflows.
+new_stack v326
+shipped_hooks
+v326() { (cd "$stack" && bash scripts/upgrade.sh --from v0.3.25 --to v0.3.26 --json); }
+v326_args() {
+  printf 'COMPOSE_PROFILES=%s\n' "$1" > "${stack}/.env"
+  cp "${stack}/.env" "${tmp}/env326"
+  out="$(v326)" || fail "v0.3.26 hook failed on $1: $out"
+  [ "$(cat "${stack}/up.args")" = "$2" ] || fail "v0.3.26 up.sh args on $1: $(cat "${stack}/up.args")"
+  cmp -s "${stack}/.env" "${tmp}/env326" || fail "v0.3.26 changed .env: $(cat "${stack}/.env")"
+}
+v326_args core,web-browser,coding,email,email-drafts,mail,email-alias \
+  "--build web-browser --build opencode-mcp --build email-indexer --build email-mcp --build email-outbox --build mail-mcp --build alias-mcp --reload-hermes"
+case "$out" in *'"hooks":["v0.3.26"],"needs_user":[],"notices":[]'*) ;; *) fail "v0.3.26 done line: $out" ;; esac
+v326_args core,automation --reload-hermes
+case "$out" in *'"needs_user":[]'*'n8n-reimport WORKFLOWS=1'*) ;; *) fail "v0.3.26 n8n notice: $out" ;; esac
+
 echo "ok upgrade.sh"

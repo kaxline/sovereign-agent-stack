@@ -606,11 +606,22 @@ def cmd_plan_enable(args) -> None:
     gates = set(_gate_flags(manifest))
     flags = {manifest["builtin"]["flag"]: "1"}
     # A gate flag that a bool setting owns follows the stored setting, so
-    # enabling after a disable (which zeroes every gate) restores it.
+    # enabling after a disable (which zeroes every gate) restores it. Until
+    # init has run, a setting that was never stored and defaults to true counts
+    # as stored: setup.sh seeds every gate flag as 0. After that, an unstored
+    # setting's flag is the user's own and stays.
     stored = store.stored(manifest, store.addon_dir(args.data_root, manifest))
+    try:
+        first = "init" not in store.state(manifest, args.data_root)
+    except store.StateError:
+        first = False  # plan-hook reports it, at step init
     for name, spec in manifest.get("settings", {}).items():
-        if spec.get("type") == "bool" and spec.get("flag") in gates and name in stored:
+        if spec.get("type") != "bool" or spec.get("flag") not in gates:
+            continue
+        if name in stored:
             flags[spec["flag"]] = "1" if stored[name] else "0"
+        elif first and spec.get("default") is True:
+            flags[spec["flag"]] = "1"
     services, oneshots, gated, mounts, hermes_user = [], [], [], [], []
     runs_once, as_hermes = _oneshots(), _hermes_user()
     for key, svc in manifest.get("services", {}).items():
@@ -715,7 +726,16 @@ def cmd_plan_hook(args) -> None:
 
 
 def cmd_mark_init(args) -> None:
+    """Records init. stdin is the hook's output: a `done` line with
+    `"skipped": true` had nothing to set up, so the next enable runs it again."""
     manifest = _manifest(args.addons_dir, args.sid)
+    done = None
+    for line in sys.stdin.buffer.read().decode("utf-8", errors="replace").splitlines():
+        obj = _json_object(line)
+        if obj is not None and obj.get("phase") == "done":
+            done = obj
+    if done is not None and done.get("skipped") is True:
+        return
     at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     store.set_state(manifest, args.data_root, "init", {"version": manifest["version"], "at": at})
 
@@ -1010,6 +1030,11 @@ def _own_sid(manifest: dict, sid: str) -> str:
     return short
 
 
+# delete-path's exit code for a directory it may delete that holds files of
+# another user. addon.sh's delete_path empties it as root, then asks again.
+FOREIGN_FILES = 5
+
+
 def cmd_delete_path(args) -> None:
     path = args.path
     roots = DataRoots(args.repo, args.data_root)
@@ -1026,7 +1051,10 @@ def cmd_delete_path(args) -> None:
     except FileNotFoundError:
         return
     if stat.S_ISDIR(st.st_mode):
-        shutil.rmtree(path)
+        try:
+            shutil.rmtree(path)
+        except PermissionError as exc:
+            raise Fail(f"can't delete {exc.filename}: permission denied", FOREIGN_FILES) from None
     else:
         os.unlink(path)
 
