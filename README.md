@@ -95,6 +95,7 @@ whether its profile is on.
 | **`email`** | `EMAIL_ENABLED` | Read-only search over IMAP accounts, indexed in a container ([docs/email.md](docs/email.md)) |
 | **`email-drafts`** | `EMAIL_DRAFTS_ENABLED` | Hermes queues drafts that are saved to the account's Drafts mailbox over IMAP; nothing is sent |
 | **`email-alias`** | `EMAIL_ALIAS_ENABLED` | Hermes makes a separate SimpleLogin or addy.io alias for each site it signs up to ([docs/email-aliases.md](docs/email-aliases.md)) |
+| **`home-assistant`** | `HOME_ASSISTANT_ENABLED` | Your own Home Assistant as Hermes tools, read-only unless you choose write access; starts nothing ([docs/home-assistant.md](docs/home-assistant.md)) |
 | **`mail`** | `MAIL_MCP_ENABLED` | Read-only search over Apple Mail, indexed on the host |
 | **`mail-drafts`** | `MAIL_DRAFTS_ENABLED` | Hermes queues drafts for Mail's Drafts folder |
 | **`messages`** | `MESSAGES_MCP_ENABLED` | Read-only iMessage/SMS history, indexed on the host |
@@ -127,6 +128,7 @@ flag, such as `core` or one from your own override file, are never changed.
 - **Localhost binds** for SearXNG, GPT Researcher, and the Hermes dashboard/API/WebUI. Nothing is LAN-exposed by default.
 - **Hermes LightRAG MCP allowlist:** unattended API sessions get five read-oriented tools out of seventeen, and the bootstrap **drops unfiltered clone duplicates** so a `--clone`d profile cannot route around the allowlist.
 - **CalDAV calendars stay attended:** calendar is personal data, so `caldav-<slug>` is registered on the dashboard and WebUI profiles only, never on the unattended API profile or in cron jobs. Account passwords live in the add-on store under `data/addons/caldav/secrets/` and are referenced from Hermes MCP headers under `data/hermes/`.
+- **Home Assistant is read-only by choice of tools, not by token:** a read-only home gets no control tools, but Home Assistant has no read-only token, so code that runs in `hermes` can use the token to control devices. The API profile gets no home. See [docs/home-assistant.md](docs/home-assistant.md#security).
 - **Vikunja token scopes:** unattended API sessions get a read-only Vikunja token (12 list/read tools); the dashboard and WebUI get read/write. Vikunja enforces the scopes itself. The web app needs no password: a loopback-only proxy signs you in (`make todo-open`).
 - **Per-profile API keys** for the Hermes `api-server` and `browser` gateways. Sharing one key fails closed.
 - **OpenCode secret shadowing:** mount `compose/opencode/blank` over project `.env` files via gitignored `docker-compose.override.yml`.
@@ -155,6 +157,7 @@ See [SECURITY.md](SECURITY.md).
 | [Shared database](docs/database.md) | Postgres schema-per-integration + SQL MCP (`db`) |
 | [Todo lists](docs/todo.md) | Vikunja web app + MCP (`todo`) |
 | [CRM](docs/crm.md) | Twenty, local (`crm`) or remote, + MCP |
+| [Home Assistant](docs/home-assistant.md) | See and control your home (`home-assistant`) |
 | [Bitwarden](docs/bitwarden.md) | Browser logins from Bitwarden (`bitwarden`, `vault`) |
 | [Hermes WebUI](docs/hermes-webui.md) | Chat UI + lean gateway mode |
 | [Knowledge bases](docs/knowledge-bases.md) | Corpora, ingest, hot-workspace switching (`rag`) |
