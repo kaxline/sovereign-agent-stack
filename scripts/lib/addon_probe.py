@@ -267,10 +267,12 @@ class Server:
             self._tools = names
         return list(self._tools)
 
-    def call(self, tool: str, arguments: dict | None = None) -> str:
+    def call(self, tool: str, arguments: dict | None = None, *, allow_error: bool = False) -> str:
+        """The text the tool returned. A result with isError raises, unless
+        allow_error, for a server that reports an expected state that way."""
         self._initialize()
         result = self._rpc("tools/call", {"name": tool, "arguments": arguments or {}})
-        if result.get("isError"):
+        if result.get("isError") and not allow_error:
             raise Failure("check_failed", f"The tool {tool} returned an error. Check the URL and the login details.")
         return "\n".join(part.get("text", "") for part in result.get("content") or [] if part.get("type") == "text")
 
