@@ -17,7 +17,7 @@ services:
     # Not hardened: writes .local-storage and generated config under /app (untested)
     profiles: ["crm"]
     container_name: ${CONTAINER_PREFIX:-}twenty-server
-    image: ${TWENTY_IMAGE:-twentycrm/twenty:v2.71.0}
+    image: ${TWENTY_IMAGE:-twentycrm/twenty:v2.75.3}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${TWENTY_PORT:-3000}:3000"
@@ -72,7 +72,7 @@ services:
     # Not hardened: same image as twenty-server (untested)
     profiles: ["crm"]
     container_name: ${CONTAINER_PREFIX:-}twenty-worker
-    image: ${TWENTY_IMAGE:-twentycrm/twenty:v2.71.0}
+    image: ${TWENTY_IMAGE:-twentycrm/twenty:v2.75.3}
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/opt/stack/secrets-entrypoint.sh"]
     command: ["yarn", "worker:prod"]

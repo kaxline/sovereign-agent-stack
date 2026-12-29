@@ -690,7 +690,8 @@ def inside_main() -> int:
 
         def grant_status(spoof: str | None = None) -> tuple[int, str | None]:
             """One password grant for a made-up account; ``(status, Retry-After)``."""
-            headers = {"Content-Type": "application/x-www-form-urlencoded"}
+            headers = {"Content-Type": "application/x-www-form-urlencoded",
+                       "Bitwarden-Client-Version": vw.CLIENT_VERSION}
             if spoof:
                 headers.update({"X-Real-IP": spoof, "X-Forwarded-For": spoof})
             req = urllib.request.Request(

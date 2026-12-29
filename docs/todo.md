@@ -57,8 +57,8 @@ instance's `access` (`read` or `write`) decides which levels Hermes gets.
 
 | Hermes profile | Used by | Token | Tools |
 |---|---|---|---|
-| `api-server` | unattended API / n8n / Boundary | `token_ro` | 12 on 2.8.0: list and read tasks, projects, labels, comments, assignees; kanban views and buckets via `find_action`. No `users_search` |
-| default | dashboard, CLI | `token_rw` | 27 on 2.8.0: the above plus `users_search`, create, update, delete; also create, rename and delete buckets and move tasks between them |
+| `api-server` | unattended API / n8n / Boundary | `token_ro` | 14 on 2.9.1: list and read tasks, projects, labels, comments, assignees; list project views and kanban buckets, and a bucket's tasks via `find_action`. No `users_search` |
+| default | dashboard, CLI | `token_rw` | 30 on 2.9.1: the above plus `users_search`, create, update, delete, and moving tasks between buckets; also create, rename and delete buckets via `find_action` |
 | `browser` | Hermes WebUI | `token_rw` | same as default |
 
 Vikunja filters the tool list by the token's scopes and refuses any call
@@ -347,8 +347,8 @@ SQL. Vikunja owns its tables, and `agent_rw` cannot write them.
 | `VIKUNJA_LOCAL_ENABLED` | `0` | `1` runs the bundled Vikunja and `vikunja-proxy` (profile `todo`). While `0`, Hermes gets no entry for a local instance. The add-on's `local` setting (default true) owns it once stored: change it with `scripts/addon.sh configure vikunja` and `enable vikunja`. `setup.sh --todo` sets it |
 | `VIKUNJA_MCP_ENABLED` | `0` | `1` registers every stored instance on Hermes (profile `todo-mcp`, which starts nothing). `setup.sh --todo` sets it |
 | `VIKUNJA_MCP_TIMEOUT` | `60` | Seconds Hermes waits for a call |
-| `VIKUNJA_IMAGE` | `vikunja/vikunja:2.8.0` | MCP needs 2.7.0 or later |
-| `VIKUNJA_PROXY_IMAGE` | `nginx:1.30.8-alpine` | The loopback proxy |
+| `VIKUNJA_IMAGE` | `vikunja/vikunja:2.9.1` | MCP needs 2.7.0 or later |
+| `VIKUNJA_PROXY_IMAGE` | `nginx:1.30.9-alpine` | The loopback proxy |
 
 ## Backup
 
@@ -417,7 +417,7 @@ web app is a client of the same REST API, which any other UI can use:
 
 Vikunja is licensed [AGPL-3.0-or-later](https://github.com/go-vikunja/vikunja/blob/main/LICENSE).
 This stack runs the unmodified upstream image (`VIKUNJA_IMAGE`, default
-`vikunja/vikunja:2.8.0`), which Docker pulls from Docker Hub. Its source is the
+`vikunja/vikunja:2.9.1`), which Docker pulls from Docker Hub. Its source is the
 matching tag at <https://github.com/go-vikunja/vikunja>. The repo's own files
 for this profile are MIT, like the rest of the repo, because they are separate
 programs that only use Vikunja's HTTP API:

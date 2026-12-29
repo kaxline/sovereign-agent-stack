@@ -229,6 +229,14 @@ class Case:
         self.expect(prompt)
         self.send(text + "\n")
 
+    def drain(self) -> None:
+        """Waits for the child to exit, reading as it does: on macOS a process
+        leaving its terminal stays in exit until the output is read."""
+        end = time.monotonic() + WAIT
+        while self.proc.poll() is None and self._read(0.1):
+            assert time.monotonic() < end, "the child did not exit"
+        self.proc.wait(WAIT)
+
     def finish(self, rc: int) -> str:
         """The whole output, after checking what every run must leave: the exit
         status, a terminal that echoes, no secret on it, no lock, no staged
@@ -239,7 +247,7 @@ class Case:
             assert time.monotonic() < end and self._read(0.1), "no status line"
         text = self.text()
         got = re.search(r"RC=(\d+) ECHO=(\d)", text)
-        self.proc.wait(WAIT)
+        self.drain()
         assert int(got.group(1)) == rc, f"exit {got.group(1)}, want {rc}"
         assert got.group(2) == "1", "the terminal was left with echo off"
         for secret in SECRETS:
@@ -257,9 +265,10 @@ class Case:
                 os.killpg(self.proc.pid, signal.SIGKILL)  # the group this case started
             except OSError:
                 pass
-            self.proc.wait()
         if self.master >= 0:
-            os.close(self.master)
+            os.close(self.master)  # before the wait: see drain
+        if self.proc:
+            self.proc.wait()
 
     # --- what was stored ------------------------------------------------------
 

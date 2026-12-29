@@ -109,7 +109,7 @@ corpora by a per-workspace node label. See [Knowledge bases](../knowledge-bases.
 | Store | Service | Image | Profiles |
 |---|---|---|---|
 | Shared Postgres | `postgres-db`, plus the one-shot `db-provision` | `postgres:18-alpine` (`DB_IMAGE`) | `db`, `todo`, and any profile appended to `x-db-profiles` |
-| SQL access for Hermes | `sql-mcp-ro`, `sql-mcp-rw` | `crystaldba/postgres-mcp:0.3.0` (`SQL_MCP_IMAGE`) | same |
+| SQL access for Hermes | `sql-mcp-ro`, `sql-mcp-rw` | `crystaldba/postgres-mcp:0.4.0` (`SQL_MCP_IMAGE`) | same |
 | Graph store | `neo4j` (container `lightrag-neo4j`) | `neo4j:5.26-community` (`NEO4J_IMAGE`) | `neo4j`, `rag` (`x-neo4j-profiles`) |
 
 `db-provision` runs `compose/postgres/provision.sh` on every `up` and reconciles roles,

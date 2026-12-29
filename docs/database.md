@@ -207,7 +207,7 @@ A `DB_DATA_DIR` outside the repo stays; delete it yourself to start over.
 | `DB_NAME` | `assistant` | Database name |
 | `DB_DATA_DIR` | `./data/db` | Cluster bind mount |
 | `DB_BACKUP_DIR` | `./data/db-backups` | `make db-backup` output |
-| `DB_IMAGE` / `SQL_MCP_IMAGE` | `postgres:18-alpine` / `crystaldba/postgres-mcp:0.3.0` | Image pins |
+| `DB_IMAGE` / `SQL_MCP_IMAGE` | `postgres:18-alpine` / `crystaldba/postgres-mcp:0.4.0` | Image pins |
 | `SQL_MCP_ENABLED` | `0` (setup `--db` sets `1`) | Hermes registers `mcp_servers.sql` |
 | `SQL_MCP_RO_URL` / `SQL_MCP_RW_URL` | `http://sql-mcp-{ro,rw}:8000/sse` | Endpoints the bootstrap registers |
 | `SQL_MCP_TIMEOUT` | `60` | Seconds Hermes waits for a call |
