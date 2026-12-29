@@ -14,22 +14,21 @@ the stack under another app.
   2026.12.2 or later, read-only unless you choose write access. It runs no
   container and is off by default. Its MCP servers are named `house-<slug>`;
   the bootstrap removes any server under the `house-` prefix that has no
-  connected home. See [docs/home-assistant.md](docs/home-assistant.md).
+  connected home. A client with its own compose file passes
+  `HOME_ASSISTANT_ENABLED` to both Hermes bootstraps and mounts
+  `<data root>/addons/home-assistant` at
+  `/bootstrap/addon-data/home-assistant`, read-only. See
+  [docs/home-assistant.md](docs/home-assistant.md).
 - `home` is a new `permissions.reads` class, for the state of a home.
 - A `check.py` can read a tool's error result with
   `server.call(..., allow_error=True)`.
 
 ### Changed
 
-- `scripts/addon.sh connect` in a terminal ends with a line naming the instance
-  and its access level, for example
-  `caldav work is connected with read access.` See
-  [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
 - `scripts/addon.sh check` in a terminal also shows what write access would
   include, and `connect`, `check` and `access` show the `note` in a check's
   result. Counts are separated by semicolons.
 
-## v0.3.26 — 2026-12-28
 ## v0.3.26 — 2026-12-29
 
 ### Upgrade steps
