@@ -405,6 +405,19 @@ want "check: the stored secret is used" \
 addon "" check remote --instance main
 if [ "$rc" = 0 ] && [ ! -s "$out" ] && grep -q '^Connected\.$' "$err"; then ok "check: human mode says Connected"; else bad "check: human mode says Connected"; shown; fi
 
+export PROBE_LINE='{"phase":"done","result":{"version":"1.2.3","note":"Remote 1.2.3."},"writeIncludes":[{"key":"locks","label":"locks","count":2},{"key":"doors","label":"doors, garage doors or gates","count":1},{"key":"blinds","label":"blinds","count":0}]}'
+addon "" check remote --instance main
+if [ "$rc" = 0 ] && [ ! -s "$out" ] && grep -qx 'Connected\. Remote 1\.2\.3\.' "$err" \
+  && grep -qx 'Write access would include: 2 locks; 1 doors, garage doors or gates' "$err"; then
+  ok "check: human mode shows the note and the counts above zero"
+else
+  bad "check: human mode shows the note and the counts above zero"; shown
+fi
+export PROBE_LINE='{"phase":"done","result":{"note":7}}'
+addon "" check remote --instance main
+if [ "$rc" = 0 ] && grep -qx 'Connected\.' "$err"; then ok "check: a note that isn't text isn't shown"; else bad "check: a note that isn't text isn't shown"; shown; fi
+export PROBE_LINE="$DONE_LINE"
+
 addon "" check remote --instance nobody --json
 is "check: an unknown slug is not_found" 2 'last["error"] == "not_found"'
 addon "" check hooked --instance work --json

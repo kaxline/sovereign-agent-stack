@@ -1245,11 +1245,8 @@ cmd_connect() {
   HOOK_REDACT=""
   run_check "$sid" "$slug"
   if [[ "$prompted" == 1 ]]; then
-    if [[ "$CHECK_APPLIES" == 1 && "$CHECK_DONE" == 0 ]]; then
-      echo "Not checked: the add-on's service is off." >&2
-    else
-      echo "Connected." >&2
-    fi
+    # With nothing to check, a connect hook has connected it.
+    if [[ "$CHECK_APPLIES" == 1 ]]; then say_checked; else echo "Connected." >&2; fi
     if [[ "$CONNECT_HOOK" != 1 ]]; then
       connect_level
       stage_level "$sid"
@@ -1307,7 +1304,8 @@ cmd_check() {
   run_check "$sid" "$slug" "$stored"
   [[ "$CHECK_APPLIES" == 1 ]] || ev_fail bad_input "" "${sid} has no connection check" ""
   if [[ "$EV_JSON" != 1 ]]; then
-    if [[ "$CHECK_DONE" == 1 ]]; then echo "Connected." >&2; else echo "Not checked: the add-on's service is off." >&2; fi
+    say_checked
+    say_includes
   fi
   EV_RESULT="$CHECK_RESULT" EV_INCLUDES="$CHECK_INCLUDES" EV_CHECKED="$(check_skipped)" ev_done "$sid" check
 }
@@ -1341,9 +1339,7 @@ cmd_access() {
   if [[ "$level" == write ]]; then
     # An endpoint instance has no check.
     [[ "$kind" == endpoint ]] || run_check "$sid" "$slug" --stored
-    if [[ "$EV_JSON" != 1 && "$CHECK_APPLIES" == 1 ]]; then
-      if [[ "$CHECK_DONE" == 1 ]]; then echo "Connected." >&2; else echo "Not checked: the add-on's service is off." >&2; fi
-    fi
+    [[ "$EV_JSON" == 1 || "$CHECK_APPLIES" != 1 ]] || say_checked
     if [[ -t 0 && "$EV_JSON" != 1 ]] && ! ask_access; then
       echo "Access is unchanged." >&2
       return 0

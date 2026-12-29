@@ -324,7 +324,7 @@ def write_answer(answer: str, bind: dict):
         caldav(case, line=INCLUDES)
         caldav_values(case)
         case.expect("Connected.")
-        case.expect("Write access would include: 2 locks, 4 scripts\n")
+        case.expect("Write access would include: 2 locks; 4 scripts\n")
         case.answer(QUESTION, answer)
         text = case.finish(0)
         assert case.instance("caldav") == {"url": "https://example.com/dav/", "username": "alice-example",
@@ -637,7 +637,7 @@ def access_answer(answer: str, bind: dict):
     def run(case: Case) -> None:
         change_access(case)
         case.expect("Connected.")
-        case.expect("Write access would include: 2 locks, 4 scripts\n")
+        case.expect("Write access would include: 2 locks; 4 scripts\n")
         case.answer(QUESTION, answer)
         text = case.finish(0)
         assert case.instance("caldav") == {**CAL_STORED, "bind": bind}, case.instance("caldav")

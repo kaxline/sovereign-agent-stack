@@ -16,6 +16,22 @@ CHECK_RESULT=""
 CHECK_INCLUDES=""
 # The counts above zero as a terminal shows them, or empty.
 CHECK_SUMMARY=""
+# The result's `note`, one sentence for a terminal, or empty.
+CHECK_NOTE=""
+
+# say_checked: what run_check found, for a terminal.
+say_checked() {
+  if [[ "$CHECK_DONE" == 1 ]]; then
+    printf 'Connected.%s\n' "${CHECK_NOTE:+ $CHECK_NOTE}" >&2
+  else
+    echo "Not checked: the add-on's service is off." >&2
+  fi
+}
+
+# say_includes: what write access would include, when the check counted anything.
+say_includes() {
+  [[ -z "$CHECK_SUMMARY" ]] || printf 'Write access would include: %s\n' "$CHECK_SUMMARY" >&2
+}
 
 # The terminal. Prompts go to stderr and are read from /dev/tty.
 # TTY_SAVED holds the settings `stty -g` printed while echo is off.
@@ -130,7 +146,7 @@ EOF_QUESTIONS
 # ask_access: the write question, after what write access would include when
 # the check counted anything. 0 for y or Y only.
 ask_access() {
-  [[ -z "$CHECK_SUMMARY" ]] || printf 'Write access would include: %s\n' "$CHECK_SUMMARY" >&2
+  say_includes
   prompt_read 0 'Let the agent make changes? [y/N] '
   [[ "$PROMPT_ANSWER" == [yY] ]]
 }
@@ -164,6 +180,7 @@ run_check() {
   CHECK_RESULT=""
   CHECK_INCLUDES=""
   CHECK_SUMMARY=""
+  CHECK_NOTE=""
   [[ -z "$stored" ]] || in=""
   CLI_IN="$in" cli_checked check check-request "$sid" "$slug" ${stored:+--stored} --flags "$(env_flags_json)"
   case "$CLI_OUT" in
@@ -189,6 +206,7 @@ run_check() {
   # shellcheck disable=SC2034 # read by addon.sh
   CHECK_INCLUDES="$(sed -n 4p "$parsed")"
   CHECK_SUMMARY="$(sed -n 5p "$parsed")"
+  CHECK_NOTE="$(sed -n 6p "$parsed")"
   # shellcheck disable=SC2034 # read by addon.sh
   CHECK_DONE=1
 }

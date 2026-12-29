@@ -14,6 +14,9 @@ the stack under another app.
   and its access level, for example
   `caldav work is connected with read access.` See
   [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
+- `scripts/addon.sh check` in a terminal also shows what write access would
+  include, and `connect`, `check` and `access` show the `note` in a check's
+  result. Counts are separated by semicolons.
 
 ## v0.3.26 — 2026-12-28
 
