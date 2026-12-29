@@ -167,7 +167,7 @@ last=""
 # no_leak LABEL: no token or password in any output or logged argv, and no
 # temp directory left behind.
 no_leak() {
-  if cat "$out" "$err" "$CALL_LOG" | grep -Eq "SECRET|$PW"; then
+  if grep -Eq "SECRET|$PW" "$out" "$err" "$CALL_LOG"; then
     fail "$1: a token or password reached stdout, stderr or an argv ($(grep -hE "SECRET|$PW" "$out" "$err" "$CALL_LOG" | head -2))"
   fi
   [ -z "$(ls -A "$TMPDIR")" ] || fail "$1: temp files left behind ($(ls "$TMPDIR"))"

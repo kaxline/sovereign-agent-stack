@@ -170,7 +170,7 @@ run() {
     "$todo" key "$@" $flag > "$out" 2> "$err" < /dev/null || rc=$?
   fi
   # Neither the password nor a token on stderr or in an argv.
-  if cat "$err" "$CALL_LOG" | grep -Eq "SECRET|$PW"; then
+  if grep -Eq "SECRET|$PW" "$err" "$CALL_LOG"; then
     fail "key $*: a token or password reached stderr or an argv ($(grep -hE "SECRET|$PW" "$err" "$CALL_LOG" | head -2))"
   fi
   [ -z "$(ls -A "$TMPDIR")" ] || fail "key $*: temp files left behind"
