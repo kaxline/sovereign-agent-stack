@@ -550,7 +550,10 @@ said "$d/broker-api/api-token" || fail "api-token --print writes the path"
 # before compose reads the mount.
 grep -A1 -E '^ensure-local:' "${ROOT}/Makefile" | grep -q 'scripts/up.sh --prepare' \
   || fail "make ensure-local runs scripts/up.sh --prepare"
-fn_source "${ROOT}/scripts/lib/local-files.sh" prepare_local_stack | grep -q 'vault.sh api-token' \
+# Captured first: piped into grep -q, fn_source can die of SIGPIPE when grep
+# exits at the match, and pipefail then fails the check.
+prepare_src="$(fn_source "${ROOT}/scripts/lib/local-files.sh" prepare_local_stack)" || exit 1
+grep -q 'vault.sh api-token' <<< "$prepare_src" \
   || fail "prepare_local_stack runs vault.sh api-token"
 awk '/^prepare_local_stack$/ { a = NR } /PREPARE_ONLY" == 1/ { p = NR } END { exit !(a && p && a < p) }' "${ROOT}/scripts/up.sh" \
   || fail "scripts/up.sh runs prepare_local_stack before --prepare stops"
