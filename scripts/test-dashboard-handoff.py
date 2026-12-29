@@ -170,7 +170,7 @@ class Dashboard:
         self.wait()
 
     def remove(self) -> None:
-        subprocess.run(["docker", "rm", "-f", self.name], capture_output=True)
+        subprocess.run(["docker", "rm", "-fv", self.name], capture_output=True)
 
 
 def live_checks(tag: str) -> None:
