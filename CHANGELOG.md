@@ -8,6 +8,48 @@ the stack under another app.
 
 ## Unreleased
 
+### Breaking
+
+- Hermes Agent v1.0.0 -> v1.1.2 and WebUI 0.52.786 -> 0.52.797. This includes
+  v1.0.1's fix for a high-severity dashboard vulnerability
+  (GHSA-jhq9-2fj9-wjvq).
+- `browser_exec` now goes through Hermes' approval for whole scripts, as
+  `execute_code` already did. With `approvals.mode: smart`, the default, the
+  approval model reviews each script and you are asked when it doesn't
+  approve; with `manual` you are asked each time. The prompt is the usual
+  approval request, with **once**, **deny**, **session** and **always**. The
+  client gateway sends it as `session/request_permission`, and the runs API
+  as `approval.request`.
+- A turn with nobody to answer is refused `browser_exec`: cron jobs, `-q` runs
+  (Kanban workers are one), webhooks and API requests without an approval
+  channel. The stack's cron fence already leaves the browser out of cron jobs,
+  so this affects a job whose own `enabled_toolsets` names it.
+  `approvals.cron_mode: approve` (cron jobs) or
+  `approvals.single_query_mode: approve` (`-q` runs and Kanban workers) in the
+  profile allows it again, and also approves every other script and dangerous
+  command in those turns.
+- Terminal commands no longer see secrets that belong to Hermes, a plugin or an
+  MCP server's headers. Name a variable in `terminal.env_passthrough` to let it
+  through.
+- The API server refuses `X-Hermes-Session-Key` on a request without the API
+  key (403).
+
+### Upgrade steps
+
+- `upgrades/v0.3.27.sh`, which `scripts/upgrade.sh` runs, moves
+  `HERMES_AGENT_IMAGE_TAG` from v1.0.0 to v1.1.2 and `HERMES_WEBUI_IMAGE_TAG`
+  from 0.52.786 to 0.52.797; a tag of your own stays, with a notice. Before
+  that, with the agent tag at v1.0.0 or unset, it stops `hermes-webui` and
+  `hermes` and copies `data/hermes` to `data/hermes.bak-<date>-pre-v1.1.2`. A
+  failed copy stops the upgrade. It then reloads Hermes and rebuilds
+  `bitwarden-signin` (with `BITWARDEN_ENABLED`) and `client-gateway` (with
+  `client-gateway` in `COMPOSE_PROFILES`).
+- To go back, stop `hermes-webui`, `client-gateway` and `hermes`, put that copy
+  back as `data/hermes`, restore both tags and start again. Chats from after
+  the upgrade are lost.
+- By hand: stop `hermes-webui` and `hermes`, make the copy, then
+  `make hermes-upgrade AGENT=v1.1.2 WEBUI=0.52.797`.
+
 ### Added
 
 - The `home-assistant` add-on connects one or more Home Assistant installs,
@@ -25,6 +67,16 @@ the stack under another app.
 
 ### Changed
 
+- New Hermes defaults that the stack leaves as they are: the next compaction
+  summary is written in the background before a chat fills up, which sends extra
+  model requests (`compression.prepare_ahead: false` turns it off); plugins
+  update themselves daily (`hermes plugins auto-update off`); Hermes suggests
+  cron jobs on its own (`cron.proactive: false`); a `/goal` pauses after 250
+  turns instead of 20 (`goals.max_turns`).
+- A chat with a history budget doesn't use a summary prepared in the
+  background, which would cover more history than the budget allows.
+- The overlays run on Hermes v1.0.0 and v1.1.2. `patch-tool-search-visible.py`
+  does nothing on v1.1.2, where `tool_search` finds loaded tools itself.
 - `scripts/addon.sh check` in a terminal also shows what write access would
   include, and `connect`, `check` and `access` show the `note` in a check's
   result. Counts are separated by semicolons.

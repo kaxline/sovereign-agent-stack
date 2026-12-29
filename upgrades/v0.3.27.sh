@@ -30,4 +30,4 @@ fi
 rebuild_for_profiles client-gateway:client-gateway
 reload_hermes
 
-notice "Hermes Agent is now v1.1.2 and WebUI 0.52.797. Hermes now applies its script approval to browser_exec. Cron jobs and other turns with nobody to answer are refused it, so a scheduled job that uses the browser stops working; CHANGELOG.md v0.3.27 has the setting that allows it and what that opens up."
+notice "Hermes Agent is now v1.1.2 and WebUI 0.52.797. Hermes now asks for approval of browser_exec scripts, and refuses them in turns with nobody to answer: Kanban workers, and a cron job whose own enabled_toolsets names the browser. CHANGELOG.md v0.3.27 has the settings."
