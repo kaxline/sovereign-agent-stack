@@ -1352,8 +1352,12 @@ declining stores nothing. An add-on with a `connect` hook asks this before the
 hook runs; the others ask after the [check](#checking-a-connection), with what
 write access includes.
 
+The last line says what was stored, for example
+`caldav work is connected with read access.` An add-on with one access level
+leaves the level out.
+
 Optional settings and settings with a default aren't asked for; `connect` names
-them when it finishes. To set one, pass all the values as one JSON object on
+them just before that line. To set one, pass all the values as one JSON object on
 stdin, which asks nothing. An add-on without an `mcp.instances` entry
 (Bitwarden) takes JSON only.
 

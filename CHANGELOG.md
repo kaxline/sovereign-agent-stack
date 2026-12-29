@@ -7,6 +7,16 @@ how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
 ## v0.3.26 — 2026-12-29
+## Unreleased
+
+### Changed
+
+- `scripts/addon.sh connect` in a terminal ends with a line naming the instance
+  and its access level, for example
+  `caldav work is connected with read access.` See
+  [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
+
+## v0.3.26 — 2026-12-28
 
 ### Upgrade steps
 
