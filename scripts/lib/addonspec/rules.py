@@ -16,7 +16,7 @@ CORE_MCP_NAMES = {"searxng"}
 CORE_VAULT_NAMES = {"vault", "op", "bw"}
 
 READ_CLASSES = {"mail", "messages", "contacts", "calendar", "projects", "memory", "sessions",
-                "credentials"}
+                "credentials", "home"}
 # An add-on reading these may not let a client allow its entries in cron
 # (permissions.cronClientAllow): text from them could steer an unattended job.
 CRON_CLIENT_REFUSED_READS = {"mail", "messages", "credentials"}

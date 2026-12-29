@@ -130,8 +130,25 @@ for mode in ("hang", "trickle"):
 error_is("refused port", probe("refused port", f"http://127.0.0.1:{free_port()}/mcp"), "server_unreachable")
 error_is("unknown host", probe("unknown host", "http://no-such-host.invalid/mcp"), "server_unreachable")
 
+
+def script(name, body):
+    path = f"/tmp/{name}/check.py"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as out:
+        out.write(body)
+    return path
+
+
 server = fake.start("tool_error")
 error_is("tool_error", probe("tool_error", server.url, check={"tool": "list_things"}), "check_failed", "list_things")
+
+server = fake.start("tool_error")
+line = probe("allow_error", server.url, script=script(
+    "allow", "def check(server, values):\n"
+             "    return {'result': {'length': len(server.call('get_thing', allow_error=True))}}\n"))
+checks.expect(line.get("result") == {"length": len(fake.TOOL_TEXT)}, f"allow_error: {line}")
+error_is("error not allowed", probe("error not allowed", server.url, script=script(
+    "strict", "def check(server, values):\n    server.call('get_thing')\n")), "check_failed", "get_thing")
 
 if os.path.exists("/certs/cert.pem"):
     server = fake.start("ok", cert_dir="/certs")
@@ -144,14 +161,6 @@ if os.path.exists("/certs/cert.pem"):
 
 
 # check.py.
-def script(name, body):
-    path = f"/tmp/{name}/check.py"
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as out:
-        out.write(body)
-    return path
-
-
 server = fake.start("ok")
 line = probe("check.py", server.url, errors=["old_version"], script=script("full", """
 import os, sys

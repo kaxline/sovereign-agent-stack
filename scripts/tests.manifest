@@ -92,6 +92,8 @@ scripts/test-compose-floor.sh                   ci
 scripts/test-compose-hardening.py               ci docker
 scripts/test-compose-include.py                 ci docker
 scripts/test-compose-tmpfs-options.py           ci docker
+scripts/test-home-assistant-check.py            ci image
+scripts/test-home-assistant-registration.sh     ci image
 scripts/test-n8n-workflows.py                   ci
 scripts/test-profile-names-fixed.py             ci docker
 scripts/test-cont-init-env.py                   ci docker

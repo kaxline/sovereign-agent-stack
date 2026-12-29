@@ -488,6 +488,8 @@ services:
       - CALDAV_MCP_TIMEOUT=${CALDAV_MCP_TIMEOUT:-60}
       # Email aliases: one MCP entry per account in the add-on's instance store. docs/email-aliases.md
       - EMAIL_ALIAS_ENABLED=${EMAIL_ALIAS_ENABLED:-0}
+      # Home Assistant: one MCP entry per home in the add-on's instance store.
+      - HOME_ASSISTANT_ENABLED=${HOME_ASSISTANT_ENABLED:-0}
       # Twenty CRM: one MCP entry per workspace in the add-on's instance store. docs/crm.md
       - TWENTY_MCP_ENABLED=${TWENTY_MCP_ENABLED:-0}
       - TWENTY_MCP_TIMEOUT=${TWENTY_MCP_TIMEOUT:-60}
@@ -572,6 +574,8 @@ services:
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/actual/instances:/bootstrap/addon-data/actual/instances:ro
       # CalDAV accounts: instances/<slug>.json and secrets/<slug>.password.
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/caldav:/bootstrap/addon-data/caldav:ro
+      # Home Assistant homes: instances/<slug>.json and secrets/<slug>.token.
+      - ${ASSISTANT_DATA_ROOT:-./data}/addons/home-assistant:/bootstrap/addon-data/home-assistant:ro
       # Email alias accounts: instances/<slug>.json and secrets/<slug>.api_key.
       - ${ASSISTANT_DATA_ROOT:-./data}/addons/email-alias:/bootstrap/addon-data/email-alias:ro
       # Vikunja list stores: instances/<slug>.json and secrets/<slug>.token_ro|token_rw.

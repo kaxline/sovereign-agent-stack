@@ -6,6 +6,29 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
+## Unreleased
+
+### Added
+
+- The `home-assistant` add-on connects one or more Home Assistant installs,
+  2026.12.2 or later, read-only unless you choose write access. It runs no
+  container and is off by default. Its MCP servers are named `house-<slug>`;
+  the bootstrap removes any server under the `house-` prefix that has no
+  connected home. A client with its own compose file passes
+  `HOME_ASSISTANT_ENABLED` to both Hermes bootstraps and mounts
+  `<data root>/addons/home-assistant` at
+  `/bootstrap/addon-data/home-assistant`, read-only. See
+  [docs/home-assistant.md](docs/home-assistant.md).
+- `home` is a new `permissions.reads` class, for the state of a home.
+- A `check.py` can read a tool's error result with
+  `server.call(..., allow_error=True)`.
+
+### Changed
+
+- `scripts/addon.sh check` in a terminal also shows what write access would
+  include, and `connect`, `check` and `access` show the `note` in a check's
+  result. Counts are separated by semicolons.
+
 ## v0.3.26 — 2026-12-29
 
 ### Upgrade steps
