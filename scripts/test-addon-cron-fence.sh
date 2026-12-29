@@ -132,6 +132,11 @@ seed_list terminal browser searxng; fence_mail_from_cron ""
 echo "own-browser:$(cron_list)"
 seed_list terminal web; fence_mail_from_cron ""
 echo "own-no-mcp:$(cron_list)"
+# Hermes takes mcp-<server> for <server> on a hand-written list.
+printf 'mcp_servers:\n  mail:\n    url: http://mail-mcp:8000/mcp\n  searxng:\n    url: http://searxng-mcp:8000/mcp\n  notes:\n    url: http://notes.example.com/mcp\nplatform_toolsets:\n  cron:\n  - terminal\n  - mcp-mail\n  - mcp-searxng\n' > /h/config.yaml
+fence_mail_from_cron ""
+echo "own-prefixed:$(cron_list)"
+seed_list terminal web; fence_mail_from_cron "" >/dev/null
 first="$(cat /h/config.yaml)"; fence_mail_from_cron "" >/dev/null
 [ "$(cat /h/config.yaml)" = "$first" ] && echo "own-idempotent"
 ADDONS_DIR=/w/addons-off; seed; fence_mail_from_cron ""
@@ -327,6 +332,7 @@ expect "old-pin:$core,searxng" "a list an earlier bootstrap pinned is rewritten 
 expect "own-bundle:$core,searxng" "a hand-written hermes-cron is replaced by its toolsets without browser"
 expect "own-browser:terminal,searxng" "browser is taken out of a hand-written list"
 expect "own-no-mcp:terminal,web,searxng" "a hand-written list naming no MCP server gets the unfenced ones"
+expect "own-prefixed:terminal,mcp-searxng" "mcp-mail comes off a hand-written list; mcp-searxng counts as a named server"
 expect "own-idempotent" "a second run leaves a hand-written list alone"
 expect "shared:/w/hh/config.yaml $core,searxng" "the sweep fences the default profile"
 expect "shared:/w/hh/profiles/api-server/config.yaml $core,searxng" "the sweep fences the bootstrap's own profile"

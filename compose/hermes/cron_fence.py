@@ -194,6 +194,13 @@ def fence(cfg_path: Path, manifest_py: str, addons_dir: str, data_dir: str) -> l
     except (OSError, ValueError):
         managed = False
     others = sorted(enabled - mail) or ["no_mcp"]
+
+    def server_name(entry):
+        """The server a list entry names: Hermes takes mcp-<server> for <server> too."""
+        name = str(entry)
+        bare = name.removeprefix("mcp-")
+        return bare if name not in servers and bare in servers else name
+
     # A fenced plugin toolset named in a cron list would be on despite known_plugin_toolsets.
     listed_ts = plugin_ts & names(current)
 
@@ -221,11 +228,11 @@ def fence(cfg_path: Path, manifest_py: str, addons_dir: str, data_dir: str) -> l
     if current is None or managed:
         desired = hermes.core + others
     else:
-        desired = [t for t in current if t not in mail and str(t) not in listed_ts]
+        desired = [t for t in current if server_name(t) not in mail and str(t) not in listed_ts]
         if hermes.configurable is not None:
             desired = hermes.without_browser(desired)
-        if not set(desired) & (enabled | {"no_mcp"}):
-            # A list naming no MCP server gets all of them, mail included.
+        if not {server_name(t) for t in desired} & (enabled | {"no_mcp"}):
+            # Cron jobs would get no MCP server; without patch-cron-own-list-fence.py, all of them.
             desired += others
     if desired == current:
         notes.append(f"cron jobs on {profile} already can't reach {', '.join(fenced)} unless they ask")
