@@ -7,16 +7,6 @@ how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
 ## v0.3.26 — 2026-12-29
-## Unreleased
-
-### Changed
-
-- `scripts/addon.sh connect` in a terminal ends with a line naming the instance
-  and its access level, for example
-  `caldav work is connected with read access.` See
-  [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
-
-## v0.3.26 — 2026-12-28
 
 ### Upgrade steps
 
@@ -61,7 +51,9 @@ run `echo '{"local": true}' | ./scripts/addon.sh configure vikunja`, then
   `--endpoint`) asks for the values instead of reading JSON: it turns the
   add-on on if it is off, asks for each required instance setting and key with
   secrets hidden, and, when the instance has an access level to choose, asks
-  whether the agent may make changes. Enter means read. See
+  whether the agent may make changes. Enter means read. It ends with a line
+  naming the instance and its access level, for example
+  `caldav work is connected with read access.` See
   [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
 - `connect` checks an instance from Hermes' networks before storing it, for
   every add-on with per-instance MCP servers and no `instances.connect` hook. A
