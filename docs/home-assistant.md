@@ -2,7 +2,7 @@
 
 The built-in add-on `home-assistant` ([addons/home-assistant/addon.json](../addons/home-assistant/addon.json)) connects the agent to a Home Assistant you already run, through its Model Context Protocol Server integration. It can answer "is the garage open?" and, if you give a home write access, open or close it. It runs no container: Hermes connects to `<your URL>/api/mcp/assist` with your token. It is switched on by `HOME_ASSISTANT_ENABLED` (compose profile `home-assistant`) and is off by default.
 
-Home Assistant must be 2026.12.2 or later. The agent sees what you expose to Assist, Home Assistant's voice assistant, and gets current state only: no history, camera images, or editing of automations and dashboards.
+Home Assistant must be 2026.12.2 or later. The add-on's tools cover what you expose to Assist, Home Assistant's voice assistant: current state, calendar events and to-do lists, but no history, camera images, or editing of automations and dashboards. The token itself reaches more; see [Security](#security).
 
 ## Setup
 
@@ -22,7 +22,7 @@ scripts/addon.sh connect home-assistant --instance main
 Home Assistant URL: http://192.0.2.10:8123
 Long-lived access token of a non-administrator user (hidden):
 Connected. Home Assistant 2026.12.3; 47 entities and 4 scripts are exposed to Assist.
-Write access would include: 2 locks; 1 doors, garage doors or gates; 3 other covers (blinds, or no type set); 4 scripts, which can do anything they were written to do
+Write access would include: 2 locks; 2 doors, garage doors or gates; 3 other covers (blinds, or no type set); 4 scripts, which can do anything they were written to do
 Let the agent make changes? [y/N]
 home-assistant main is connected with read access.
 ```
@@ -51,7 +51,7 @@ Each home has its own level. Read is the default.
 | read | `homeassistant__GetLiveContext`, `llm__GetDateTime`, `calendar__get_events`, `todo__get_items`, `media_player__search_media` |
 | write | the above, `intent__HassTurnOn`, `intent__HassTurnOff`, and every other tool the endpoint offers |
 
-"Every other tool" includes `assist_satellite__broadcast`, which speaks a message through speakers in the house, and one `script__<name>` tool for each exposed script. A script does whatever it was written to do, which can include opening a door or sending a notification.
+"Every other tool" includes `assist_satellite__broadcast`, which speaks a message through speakers in the house, and one `script__<name>` tool for each exposed script. A script does whatever it was written to do, which can include opening a door or sending a notification. These stay within what you exposed, so the add-on doesn't count as sending messages as you.
 
 Write access covers everything the home exposes, doors and locks included, and there is no approval prompt per action.
 
@@ -81,11 +81,11 @@ scripts/addon.sh disconnect home-assistant --instance cabin
 
 `--force` replaces a connected home and asks for everything again. The `house-` prefix belongs to this add-on: the bootstrap removes any server under it that has no connected home, so don't name a server you add by hand `house-...`.
 
-A cron job gets a home only when its own `enabled_toolsets` names the server, such as `house-main`, and then has the same level as chat: with write access it could open a garage. A job whose `enabled_toolsets` names no MCP server at all is not covered by the fence and gets every enabled server, homes included ([Cron fence](cron-fence.md)). For routines such as locking up at night, use a Home Assistant automation.
+A cron job with no `enabled_toolsets` of its own gets no home. A job with its own list gets the homes it names, such as `house-main`. If that list names no MCP server and doesn't include `no_mcp`, the job gets every enabled server on its profile, homes included ([Cron fence](cron-fence.md)). A job that has a home has the same access as chat, so with write access it could open a garage. For routines such as locking up at night, use a Home Assistant automation.
 
 ## Addresses and certificates
 
-Give the address alone, with `http` or `https` and the port: no path, query or user name. A trailing `/` is accepted.
+Give the address alone, with `http` or `https`, and the port if it isn't the default: no path, query or user name. A trailing `/` is accepted.
 
 - A `.local` name such as `homeassistant.local` may not resolve inside a container. Use the IP address, and give Home Assistant a fixed one in your router.
 - For Home Assistant on the same computer as the stack, use `http://host.docker.internal:8123`.
@@ -98,7 +98,7 @@ A failed check stores nothing.
 
 | Error | Cause and fix |
 |---|---|
-| `bad_input` | The URL has a path, query or user name, or a value can't be sent. Give the address alone, such as `http://192.0.2.10:8123` |
+| `bad_input` | The URL lacks `http://` or `https://`, has a path, query or user name, or the URL or token holds characters that can't be sent. Give the address alone, such as `http://192.0.2.10:8123` |
 | `login_refused` | Home Assistant refused the token. Create a new long-lived access token and paste all of it |
 | `admin_token` | The token belongs to an administrator. Make a user that isn't one, and create the token as that user |
 | `old_version` | Home Assistant is older than 2026.12.2. Update it |
@@ -110,22 +110,20 @@ A failed check stores nothing.
 | `check_failed` | Home Assistant answered something the check can't use, such as a status or reply it didn't expect. The message says which |
 | `exists` | That slug is already connected. Choose another, or add `--force` |
 
-A home with nothing exposed still connects, and the line after `Connected.` says to choose what to expose under **Settings > Voice assistants > Expose**.
+A home with nothing exposed still connects, and the message after `Connected.` says to choose what to expose under **Settings > Voice assistants > Expose**.
 
 ## Security
 
 The model gets only the tools for a home's level, `api-server` gets none, and a non-administrator's token can't change Home Assistant's settings or users.
 
-**Read-only is not enforced by Home Assistant.** It has no read-only token you can make in its UI, and a normal user's token reaches every entity through the REST API, exposed or not. The token is in the `hermes` container: in `data/hermes/.env` and in the `browser` profile's `.env`, as `HOUSE_<SLUG>_TOKEN`. The agent's shell runs in `hermes-worker`, which has no secrets, but `browser_exec` code runs in `hermes`, and so does the shell with `HERMES_TERMINAL_BACKEND=local`. A web page that got the agent to run code there could unlock a door, even in a home connected read-only.
+**Read-only is not enforced by Home Assistant.** It has no read-only token you can make in its UI, and a normal user's token reaches every entity through the REST API, exposed or not. The token is in the `hermes` container: in `data/hermes/.env` and in the `browser` profile's `.env`, as `HOUSE_<SLUG>_TOKEN`. The agent's shell runs in `hermes-worker`, which has no secrets, but `browser_exec` code runs in `hermes`, and so does the shell with `HERMES_TERMINAL_BACKEND=local`. A web page that got the agent to run code there could unlock a door, even in a home connected read-only. Any code that runs in `hermes` can use the token to control devices, whatever the home's level.
+
+What you expose later reaches the agent with no new question, and over `http` the token crosses the network unencrypted.
 
 The stack also keeps the token in `data/addons/home-assistant/secrets/<slug>.token`, beside the home's settings in `instances/<slug>.json`. Treat `data/` like a password store. Deleting the token in Home Assistant ends its access.
 
-Names and states of your devices are text from outside the stack, and reach the model marked as untrusted tool results, as other add-ons' results do.
+Names and states of your devices are text from outside the stack, and reach the model marked as untrusted tool results, as other add-ons' results do. Script names and descriptions also arrive as tool definitions, which aren't marked.
 
 ## Trying it on your home
 
-The check's requests and Hermes' registration of the tools were tried against Home Assistant 2026.12.3 in a throwaway container with made-up entities. Nothing has been tried against a home with real devices, and Podman and Linux are untested. To try yours without giving write access, connect, answer `n`, then ask the agent about something you exposed. To rerun the check later:
-
-```bash
-scripts/addon.sh check home-assistant --instance main
-```
+The check's requests and Hermes' registration of the tools were tried against Home Assistant 2026.12.3 in a throwaway container with made-up entities. Nothing has been tried against a home with real devices, and Podman and Linux are untested. To try yours without giving write access, connect, answer `n`, then ask the agent about something you exposed.

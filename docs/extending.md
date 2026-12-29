@@ -1399,7 +1399,7 @@ the check counted what write access includes, `writeIncludes`:
 
 In a terminal, `check` prints `Connected.`, then the result's `note` when the
 check gives one, and a line with the counts above zero. `connect` and `access`
-print the same before they ask about changes. A `note` is one sentence that
+print the same before they ask about changes. A `note` is a short message that
 holds no names from the person's data.
 
 When the URL is on one of the add-on's own services and the add-on or that
