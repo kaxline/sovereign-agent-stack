@@ -1397,6 +1397,11 @@ the check counted what write access includes, `writeIncludes`:
 {"phase":"done","id":"<short id>","action":"check","restart":[],"mcp":[],"result":{"version":"1.2.3"},"writeIncludes":[{"key":"locks","label":"locks","count":2}]}
 ```
 
+In a terminal, `check` prints `Connected.`, then the result's `note` when the
+check gives one, and a line with the counts above zero. `connect` and `access`
+print the same before they ask about changes. A `note` is a short message that
+holds no names from the person's data.
+
 When the URL is on one of the add-on's own services and the add-on or that
 service's gate is off, nothing can answer: `connect` stores the instance
 unchecked and `done` has `"checked":false`.

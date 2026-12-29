@@ -147,12 +147,13 @@ class Case:
             (addons / sid).mkdir(parents=True)
             (addons / sid / "addon.json").write_text(json.dumps(fixture, indent=2) + "\n")
             env += f"{sid.upper()}_ADDON_ENABLED=1\n"
-        for sid in ("caldav", "bitwarden"):
+        for sid in ("caldav", "bitwarden", "home-assistant"):
             shutil.copytree(ROOT / "addons" / sid, addons / sid)
         (self.root / ".env").write_text(env)
         # A manifest's check.py has to exist in the stack too.
-        (self.root / "addons" / "caldav").mkdir(parents=True)
-        shutil.copy(ROOT / "addons/caldav/check.py", self.root / "addons/caldav/check.py")
+        for sid in ("caldav", "home-assistant"):
+            (self.root / "addons" / sid).mkdir(parents=True)
+            shutil.copy(ROOT / "addons" / sid / "check.py", self.root / "addons" / sid / "check.py")
         self.addons = addons
         self.store = self.root / "data" / "addons"
         self.store.mkdir(parents=True)
@@ -324,7 +325,7 @@ def write_answer(answer: str, bind: dict):
         caldav(case, line=INCLUDES)
         caldav_values(case)
         case.expect("Connected.")
-        case.expect("Write access would include: 2 locks, 4 scripts\n")
+        case.expect("Write access would include: 2 locks; 4 scripts\n")
         case.answer(QUESTION, answer)
         text = case.finish(0)
         assert case.instance("caldav") == {"url": "https://example.com/dav/", "username": "alice-example",
@@ -333,6 +334,27 @@ def write_answer(answer: str, bind: dict):
         assert case.reloaded()
         assert "weren't asked for" not in text, "CalDAV has no optional settings"
         ends_with(text, f"caldav main is connected with {'write' if bind == RW else 'read'} access.")
+    return run
+
+
+def home_answer(answer: str, level: str):
+    """The shipped home-assistant add-on: an access setting and one secret."""
+    def run(case: Case) -> None:
+        case.set_flag("HOME_ASSISTANT_ENABLED", "1")
+        line = json.loads(INCLUDES)
+        line["result"] = {"note": "Home Assistant 2026.12.3; 9 entities are exposed to Assist."}
+        case.start("home-assistant", line=json.dumps(line))
+        case.answer("Home Assistant URL: ", "http://192.0.2.10:8123")
+        case.answer("Long-lived access token of a non-administrator user (hidden): ", PASSWORD)
+        case.expect("Connected. Home Assistant 2026.12.3; 9 entities are exposed to Assist.\n")
+        case.expect("Write access would include: 2 locks; 4 scripts\n")
+        case.answer(QUESTION, answer)
+        text = case.finish(0)
+        stored = case.instance("home-assistant")
+        # A setting at its default isn't always stored.
+        assert stored["url"] == "http://192.0.2.10:8123" and stored.get("access", "read") == level, stored
+        assert case.secret("home-assistant", "token") == PASSWORD
+        ends_with(text, f"home-assistant main is connected with {level} access.")
     return run
 
 
@@ -637,7 +659,7 @@ def access_answer(answer: str, bind: dict):
     def run(case: Case) -> None:
         change_access(case)
         case.expect("Connected.")
-        case.expect("Write access would include: 2 locks, 4 scripts\n")
+        case.expect("Write access would include: 2 locks; 4 scripts\n")
         case.answer(QUESTION, answer)
         text = case.finish(0)
         assert case.instance("caldav") == {**CAL_STORED, "bind": bind}, case.instance("caldav")
@@ -706,6 +728,8 @@ CASES = {
     "access_endpoint": case_access_endpoint,
     "enter_means_read": write_answer("", RO),
     "y_means_write": write_answer("y", RW),
+    "home_enter_means_read": home_answer("", "read"),
+    "home_y_means_write": home_answer("y", "write"),
     "other_text_means_read": write_answer("yes please", RO),
     "counts_all_zero": case_counts_all_zero,
     "trimmed": case_trimmed,

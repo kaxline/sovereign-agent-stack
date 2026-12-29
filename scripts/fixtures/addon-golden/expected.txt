@@ -21,6 +21,7 @@ caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|||header X-Caldav-Username is empty or holds a control character|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
+house-*|Home Assistant|1||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||
 crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||
@@ -61,6 +62,7 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||profile not in the ma
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||profile not in the manifest's mcp.profiles|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||profile not in the manifest's mcp.profiles|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
+house-*|Home Assistant|1||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||
 crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||
@@ -101,6 +103,7 @@ caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|||header X-Caldav-Username is empty or holds a control character|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
+house-*|Home Assistant|1||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||
 crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||
@@ -160,6 +163,7 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||flag CALDAV_MCP_ENABL
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
+house-*|Home Assistant|0||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||
 crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
@@ -200,6 +204,7 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||flag CALDAV_MCP_ENABL
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
+house-*|Home Assistant|0||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||
 crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
@@ -240,6 +245,7 @@ caldav-home|CalDAV calendars|0||CALDAV_HOME_PASSWORD||60|||flag CALDAV_MCP_ENABL
 caldav-nopass|CalDAV calendars|0||CALDAV_NOPASS_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 caldav-work|CalDAV calendars|0||CALDAV_WORK_PASSWORD||60|||flag CALDAV_MCP_ENABLED is off|||||
 alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
+house-*|Home Assistant|0||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||
 crm-*|Twenty CRM|0||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||flag TWENTY_MCP_ENABLED is off|Authorization|Bearer|||
@@ -307,6 +313,9 @@ http://caldav-mcp:8080/mcp
 
 ## addons services gptr
 ['gptr-mcp']
+
+## addons services home-assistant
+[]
 
 ## addons services lightrag
 ['lightrag', 'lightrag-mcp']
@@ -618,6 +627,7 @@ caldav-home|CalDAV calendars|1|http://caldav-mcp:8080/mcp|CALDAV_HOME_PASSWORD|<
 caldav-nopass|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_NOPASS_PASSWORD||60|||key password is missing|||||
 caldav-work|CalDAV calendars|0|http://caldav-mcp:8080/mcp|CALDAV_WORK_PASSWORD||60|||header X-Caldav-Username is empty or holds a control character|||||
 alias-*|Email aliases|1||API_KEY||60||alias_create alias_list alias_disable|EMAIL_ALIAS_ENABLED|||||
+house-*|Home Assistant|1||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||
 crm-*|Twenty CRM|1||||60||get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names list_skills load_skills search_help_center|TWENTY_MCP_ENABLED|||||
 crm-badaccess|Twenty CRM|0||CRM_BADACCESS_KEY||60|||access access must be read or write|Authorization|Bearer|||
 crm-badbind|Twenty CRM|0||CRM_BADBIND_KEY||60|||bind api-server may only be ro|Authorization|Bearer|||

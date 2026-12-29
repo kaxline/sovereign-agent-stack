@@ -51,10 +51,10 @@ runs in the Hermes image through stack_python, so the host needs no python3.
         connect hook. An endpoint instance with --stored exits 2.
     check-result SID EXIT
         Reads the probe's stdout on stdin, EXIT its container's status, and
-        prints five lines: an error code (empty on success), its message, the
+        prints six lines: an error code (empty on success), its message, the
         `result` as compact JSON and `writeIncludes` as compact JSON
-        (addon_check.reply), then the counts above zero as "2 locks, 4
-        scripts". Each is empty when there is none.
+        (addon_check.reply), then the counts above zero as "2 locks; 4
+        scripts", then the result's `note`. Each is empty when there is none.
     prompts SID
         What connect asks in a terminal, one tab-separated line per question:
         name, type, label, options (comma-separated) and required or key
@@ -525,13 +525,15 @@ def cmd_check_request(args) -> None:
 
 
 def cmd_check_result(args) -> None:
-    """Five lines: error code, message, result, writeIncludes, and the counts
-    above zero as a terminal shows them."""
+    """Six lines: error code, message, result, writeIncludes, the counts above
+    zero as a terminal shows them, and the result's `note` when it is text."""
     manifest = _manifest(args.addons_dir, args.sid)
     text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     reply = addon_check.reply(manifest, text, args.exit, clean_line, _hook_result_object)
-    counts = ", ".join(f"{i['count']} {i['label']}" for i in json.loads(reply[3] or "[]") if i["count"])
-    for item in (*reply, counts):
+    # "; " because a label may hold commas.
+    counts = "; ".join(f"{i['count']} {i['label']}" for i in json.loads(reply[3] or "[]") if i["count"])
+    note = json.loads(reply[2] or "{}").get("note")
+    for item in (*reply, counts, note if isinstance(note, str) else ""):
         print(item.replace("\n", " "))
 
 
