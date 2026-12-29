@@ -6,7 +6,7 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
-## v0.3.26 — 2026-12-28
+## v0.3.26 — 2026-12-29
 
 ### Upgrade steps
 
@@ -17,7 +17,8 @@ release:
   v0.3.25's values. A value of your own stays, with a notice.
 - Backs up the services whose new version migrates its database on first start,
   forward only, each once and only while the service is still on an older
-  image. A failed backup stops the upgrade.
+  image. It also does this after `docker compose down`, when only the data is
+  left. A failed backup stops the upgrade.
   - n8n, stopped first: `data/backups/n8n-before-2.50.21-<date>.tar`
   - Vikunja's schema: `data/backups/vikunja-before-2.9.1-<date>.sql`
   - the local Vaultwarden's data folder, stopped first:

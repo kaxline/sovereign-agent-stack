@@ -164,16 +164,20 @@ backup_n8n() {
   echo "backed up n8n's data to ${out}" >&2
 }
 
+# start_for_dump PROFILE SERVICE: start SERVICE when it isn't running.
+start_for_dump() {
+  [[ -z "$(service_ids "$2" running)" ]] || return 0
+  echo "starting $2 for the dump" >&2
+  compose_with_profile "$1" up -d --wait "$2" >&2 \
+    || die "couldn't start $2 to dump it before the upgrade"
+}
+
 # pg_backup PROFILE SERVICE OUT PG_DUMP_ARG...: pg_dump from SERVICE's
 # container to OUT, starting SERVICE when it isn't running.
 pg_backup() {
   local profile="$1" service="$2" out="$3"
   shift 3
-  if [[ -z "$(service_ids "$service" running)" ]]; then
-    echo "starting ${service} for the dump" >&2
-    compose_with_profile "$profile" up -d --wait "$service" >&2 \
-      || die "couldn't start ${service} to dump it before the upgrade"
-  fi
+  start_for_dump "$profile" "$service"
   mkdir -p "$(dirname "$out")"
   if ! (umask 077 && compose_with_profile "$profile" exec -T "$service" \
     pg_dump "$@" > "${out}.partial") || [[ ! -s "${out}.partial" ]]; then
@@ -199,30 +203,44 @@ backup_twenty() {
 }
 
 # backup_vikunja VERSION IMAGE: dump the bundled Vikunja's schema to
-# data/backups/vikunja-before-VERSION-<date>.sql.
+# data/backups/vikunja-before-VERSION-<date>.sql. Without a container (after
+# docker compose down) the database says whether there is anything to dump.
 backup_vikunja() {
-  local out
-  enabled VIKUNJA_LOCAL_ENABLED && [[ -n "${PROJECT:-}" && -n "$(service_image vikunja)" ]] || return 0
-  [[ "$(service_image vikunja)" != "$(env_get VIKUNJA_IMAGE "$2")" ]] || return 0
+  local out image db tables
+  enabled VIKUNJA_LOCAL_ENABLED && [[ -n "${PROJECT:-}" ]] || return 0
+  image="$(service_image vikunja)"
+  [[ "$image" != "$(env_get VIKUNJA_IMAGE "$2")" ]] || return 0
   compgen -G "data/backups/vikunja-before-$1-*.sql" > /dev/null && return 0
+  db="$(env_get DB_NAME assistant)"
+  if [[ -z "$image" ]]; then
+    [[ -d "$(expand_user_path "$(env_get DB_DATA_DIR ./data/db)")" ]] || return 0
+    start_for_dump todo postgres-db
+    tables="$(compose_with_profile todo exec -T postgres-db psql -U postgres -d "$db" -tAc \
+      "SELECT count(*) FROM pg_tables WHERE schemaname = 'vikunja'")" \
+      || die "couldn't check whether Vikunja has data to back up before $1 migrates it"
+    [[ "$tables" != 0 ]] || return 0
+  fi
   out="data/backups/vikunja-before-$1-$(date +%F).sql"
-  pg_backup todo postgres-db "$out" -U postgres -n vikunja "$(env_get DB_NAME assistant)"
+  pg_backup todo postgres-db "$out" -U postgres -n vikunja "$db"
   echo "dumped Vikunja's schema to ${out}" >&2
 }
 
 # backup_vaultwarden VERSION IMAGE: tar the local Vaultwarden's /data, with it
-# stopped, to data/backups/vaultwarden-before-VERSION-<date>.tar. docker cp
-# reads the files as root, so it works where they belong to another user.
+# stopped, to data/backups/vaultwarden-before-VERSION-<date>.tar. It runs tar in
+# the image, as root, so it works without a container and where the files belong
+# to another user. Vaultwarden itself doesn't start, so nothing migrates.
 backup_vaultwarden() {
-  local id out
-  [[ -n "${PROJECT:-}" ]] || return 0
-  id="$(service_ids vaultwarden | head -1)"
-  [[ -n "$id" && "$(service_image vaultwarden)" != "$2"* ]] || return 0
+  local dir out
+  dir="$(expand_user_path "$(env_get BITWARDEN_HOST_DATA_DIR ./data/addons/bitwarden)")/vaultwarden"
+  [[ -d "$dir" && "$(service_image vaultwarden)" != "$2"* ]] || return 0
   compgen -G "data/backups/vaultwarden-before-$1-*.tar" > /dev/null && return 0
+  [[ -n "${PROJECT:-}" ]] \
+    || die "backing up Vaultwarden's data before $1 migrates it needs docker compose"
   stop_service vaultwarden
   mkdir -p data/backups
   out="data/backups/vaultwarden-before-$1-$(date +%F).tar"
-  if ! (umask 077 && docker cp "${id}:/data" - > "${out}.partial") || [[ ! -s "${out}.partial" ]]; then
+  if ! (umask 077 && compose_with_profile vault run --rm --no-deps -T --entrypoint tar vaultwarden \
+    -C / -cf - data > "${out}.partial") || [[ ! -s "${out}.partial" ]]; then
     rm -f "${out}.partial"
     die "couldn't back up Vaultwarden's data to ${out}"
   fi
