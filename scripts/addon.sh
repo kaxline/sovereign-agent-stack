@@ -1216,7 +1216,7 @@ stage_level() {
 }
 
 cmd_connect() {
-  local sid="${1:-}" slug prompted=0
+  local sid="${1:-}" slug prompted=0 state=connected
   [[ -n "$sid" ]] || usage_error "connect needs a short id"
   shift
   instance_args connect "$@"
@@ -1261,8 +1261,12 @@ cmd_connect() {
   EV_ACCOUNT="$HOOK_ACCOUNT" EV_MESSAGE="$HOOK_MESSAGE" EV_RESULT="${HOOK_RESULT:-$CHECK_RESULT}" \
     EV_INCLUDES="$CHECK_INCLUDES" EV_CHECKED="$(check_skipped)" \
     EV_REPLACED="${#replace_args[@]}" ev_done "$sid" connect "$HOOK_MCP"
-  if [[ "$prompted" == 1 && -n "$CONNECT_SKIPPED" ]]; then
-    printf "Other settings weren't asked for: %s. See %s.\n" "$CONNECT_SKIPPED" "$CONNECT_DOCS" >&2
+  if [[ "$prompted" == 1 ]]; then
+    [[ -z "$CONNECT_SKIPPED" ]] \
+      || printf "Other settings weren't asked for: %s. See %s.\n" "$CONNECT_SKIPPED" "$CONNECT_DOCS" >&2
+    # Last, below the bootstrap's log, which has pushed "Connected." out of sight.
+    [[ "$CHECK_APPLIES" != 1 || "$CHECK_DONE" == 1 ]] || state="stored but not checked"
+    printf '%s %s is %s%s.\n' "$sid" "$slug" "$state" "${CONNECT_LEVEL:+ with ${CONNECT_LEVEL} access}" >&2
   fi
 }
 

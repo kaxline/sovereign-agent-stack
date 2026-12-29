@@ -1009,7 +1009,7 @@ with tempfile.TemporaryDirectory() as tmp:
 # A line whose name ends in * describes the add-on: on is its flag, pins the bare
 # pin names, reason the flag's name.
 TW = json.loads((ROOT / "addons" / "twenty" / "addon.json").read_text())
-TW_PINS = ("get_tool_catalog learn_tools execute_tool list_object_metadata_names "
+TW_PINS = ("get_tool_catalog learn_tools execute_tool get_workspace_schema list_object_metadata_names "
            "list_skills load_skills search_help_center")
 FAKE_KEYS = {"main.key_ro": "ro-fake-main", "main.key_rw": "rw-fake-main",
              "remote.key_rw": "rw-fake-remote", "lookup.key_ro": "ro-fake-lookup",

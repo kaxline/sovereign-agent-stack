@@ -52,7 +52,7 @@ x-sql-mcp: &service-sql-mcp
     file: ./compose/base.yml
     service: hardened
   profiles: *db-profiles
-  image: ${SQL_MCP_IMAGE:-crystaldba/postgres-mcp:0.3.0}
+  image: ${SQL_MCP_IMAGE:-crystaldba/postgres-mcp:0.4.0}
   restart: unless-stopped
   # db only: no internet egress, unreachable from hermes-worker and the
   # other services on the default network.
@@ -272,7 +272,7 @@ services:
       service: hardened
     profiles: ["core"]
     container_name: ${CONTAINER_PREFIX:-}mcp-searxng
-    image: ${MCP_SEARXNG_IMAGE:-isokoliuk/mcp-searxng:2.13.0}
+    image: ${MCP_SEARXNG_IMAGE:-isokoliuk/mcp-searxng:2.15.1}
     restart: unless-stopped
     environment:
       - SEARXNG_URL=${WEB_SEARCH_URL:-http://searxng:8080}
@@ -370,7 +370,7 @@ services:
       - DATABASE_URI=postgresql://agent_ro:${DB_AGENT_RO_PASSWORD:-}@postgres-db:5432/${DB_NAME:-assistant}
     # restricted = read-only transaction, COMMIT/ROLLBACK rejected, time limit.
     # A second guard; agent_ro's grants already deny every write.
-    command: ["--access-mode=restricted", "--transport=sse", "--sse-host=0.0.0.0", "--sse-port=8000"]
+    command: ["--access-mode=restricted", "--transport=sse", "--sse-host=0.0.0.0", "--sse-port=8000", "--allowed-hosts=sql-mcp-ro"]
 
   sql-mcp-rw:
     <<: *service-sql-mcp
@@ -378,7 +378,7 @@ services:
     environment:
       - DATABASE_URI=postgresql://agent_rw:${DB_AGENT_RW_PASSWORD:-}@postgres-db:5432/${DB_NAME:-assistant}
     # Writes are bounded by agent_rw's grants: CREATE/DML in schema agent only.
-    command: ["--access-mode=unrestricted", "--transport=sse", "--sse-host=0.0.0.0", "--sse-port=8000"]
+    command: ["--access-mode=unrestricted", "--transport=sse", "--sse-host=0.0.0.0", "--sse-port=8000", "--allowed-hosts=sql-mcp-rw"]
 
   # ----------------------------------------------------------------------
   # Ollama — optional in-compose LLM for zero-config demos (CPU)

@@ -6,6 +6,15 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
+## Unreleased
+
+### Changed
+
+- `scripts/addon.sh connect` in a terminal ends with a line naming the instance
+  and its access level, for example
+  `caldav work is connected with read access.` See
+  [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
+
 ## v0.3.26 — 2026-12-28
 
 ### Upgrade steps
@@ -13,9 +22,19 @@ the stack under another app.
 `upgrades/v0.3.26.sh` does these when `scripts/upgrade.sh` crosses this
 release:
 
+- Moves the image pins listed under Changed in `.env`, where they still hold
+  v0.3.25's values. A value of your own stays, with a notice.
+- Backs up the services whose new version migrates its database on first start,
+  forward only, each once and only while the service is still on an older
+  image. A failed backup stops the upgrade.
+  - n8n, stopped first: `data/backups/n8n-before-2.50.21-<date>.tar`
+  - Vikunja's schema: `data/backups/vikunja-before-2.9.1-<date>.sql`
+  - the local Vaultwarden's data folder, stopped first:
+    `data/backups/vaultwarden-before-1.38.0-<date>.tar`
+  - the local Twenty: `<TWENTY_DATA_DIR>/backups/twenty-before-v2.75.3-<date>.sql`
 - Rebuilds the images whose behaviour changed, for the profiles
-  `COMPOSE_PROFILES` lists: `web-browser`, `opencode-mcp`, `email-indexer`,
-  `email-mcp`, `email-outbox`, `mail-mcp` and `alias-mcp`.
+  `COMPOSE_PROFILES` lists: `web-browser`, `bitwarden-broker`, `opencode-mcp`,
+  `email-indexer`, `email-mcp`, `email-outbox`, `mail-mcp` and `alias-mcp`.
 - Reloads Hermes for the changed bootstrap, `007-profile-ownership` and the
   fabricated-result guard, with both bootstraps run in full.
 - With the `automation` profile on, prints a notice about the n8n starter
@@ -23,7 +42,12 @@ release:
   replaces it, and any edits you made to those workflows.
 
 `vikunja-proxy` has a new environment variable, so compose recreates it on the
-next start. There is no data to convert, no new mount and no `.env` key to set.
+next start. There is no new mount and no `.env` key to set. If you move the pin
+without `scripts/upgrade.sh`, make the four backups yourself before the start.
+
+If you share Vikunja projects by link with people you don't fully trust, delete
+and recreate those links after the upgrade: before 2.9 any signed-in user could
+read them, and a link already read keeps working.
 
 If you ran `addon.sh enable vikunja` on an earlier release and got no server,
 run `echo '{"local": true}' | ./scripts/addon.sh configure vikunja`, then
@@ -70,6 +94,37 @@ run `echo '{"local": true}' | ./scripts/addon.sh configure vikunja`, then
 
 ### Changed
 
+- Image pins:
+
+  | Service | From | To |
+  |---|---|---|
+  | n8n | 2.50.8 | 2.50.21 |
+  | mcp-searxng | 2.13.0 | 2.15.1 |
+  | Twenty | v2.71.0 | v2.75.3 |
+  | postgres-mcp | 0.3.0 | 0.4.0 |
+  | Vikunja | 2.8.0 | 2.9.1 |
+  | Vaultwarden (by digest) | 1.37.5 | 1.38.0 |
+  | nginx (`vikunja-proxy`, `vaultwarden-tls`) | 1.30.8 | 1.30.9 |
+  | Bitwarden CLI | 2026.11.1 | 2026.11.2 |
+
+  The broker and `web-browser` images also move to a newer `debian:trixie-slim`.
+- `sql-mcp-ro` and `sql-mcp-rw` run with `--allowed-hosts` set to their service
+  name, because postgres-mcp 0.4.0 answers 421 to any other `Host`. A client
+  that reaches them under another name needs an override of `command`. A failed
+  `execute_sql` is now an MCP tool error instead of ordinary text, and a `SET`
+  no longer carries over to the next call.
+- `bitwarden-setup` sends a client name and version with its Vaultwarden calls.
+  Vaultwarden 1.38 refuses a sign-in without the version, so the broker image
+  has to be rebuilt along with the new Vaultwarden; the upgrade script does.
+- Hermes' `crm-*` servers list `get_workspace_schema`, because Twenty v2.75
+  no longer lists `list_object_metadata_names`. Both stay in the add-on's tool
+  list for remote workspaces on an older Twenty.
+- Hermes' Vikunja servers list three more tools: `project_views_list`,
+  `buckets_list` and, with write access, `task_bucket_update`. Vikunja 2.9
+  lists them directly and its `find_action` no longer names them. Existing
+  tokens keep working, so `todo.sh init` need not run again.
+- `web_url_read` returns slightly different Markdown (code fences, list and
+  table spacing), so character offsets saved from before don't line up.
 - While the add-on is on, `addon.sh connect caldav` now stores nothing and
   fails when the calendar server refuses the URL, username or password
   (`login_refused`), can't be reached (`server_unreachable`), times out
@@ -81,6 +136,15 @@ run `echo '{"local": true}' | ./scripts/addon.sh configure vikunja`, then
 
 ### Security
 
+- n8n, mcp-searxng and Twenty ran on Node.js 26 releases with CVE-2026-143945,
+  memory corruption in `JSON.parse` that can run an attacker's code. The new
+  images carry Node.js 26.15.1.
+- Vikunja 2.9 fixes 26 advisories, one of them high: any signed-in user could
+  read every link share on the server.
+- postgres-mcp 0.4.0 closes several ways past restricted mode, which
+  `sql-mcp-ro` uses. `agent_ro`'s grants denied writes all along.
+- Vaultwarden 1.38.0 fixes two medium advisories (admin panel role changes and
+  account recovery enrollment). nginx 1.30.9 fixes six CVEs.
 - The `web-browser` service's agent client could attach any file in the
   browser's container to a page and read it back, including the viewer
   password, the credential client's token and Chromium's profile. The gateway
