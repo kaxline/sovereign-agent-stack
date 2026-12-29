@@ -198,12 +198,9 @@ bootstraps keep write entries out of that list (the manifest sets
 `permissions.cron` to `"ro"`). A job that reads a budget, such as a weekly
 spending summary, goes on `api-server`, where every budget is read-only.
 
-The fence only edits `platform_toolsets.cron`, so a job with its own
-`enabled_toolsets` isn't covered. If that list names no MCP server, the job
-gets every MCP server on its profile, and a list that names a `budget-<slug>`
-entry gets it too. On `default` and `browser` that entry is the read/write
-instance when the bind says `rw`. Give such jobs the MCP servers they need by
-name, or `no_mcp`.
+A job whose own `enabled_toolsets` names no MCP server follows the same list. A
+job that names a `budget-<slug>` entry gets it, and on `default` and `browser`
+that entry is the read/write instance when the bind says `rw`.
 
 ## The bundled server and the add-on switches
 

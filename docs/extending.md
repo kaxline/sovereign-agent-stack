@@ -741,9 +741,9 @@ doesn't reach cron jobs without their own `enabled_toolsets` until the fence
 runs again. The next stack start runs it, since your edit changes the
 bootstrap's state hash.
 
-Removing a server matters more. If it was the only MCP server on the list,
-the list names none, and Hermes then gives those jobs every enabled server,
-fenced ones included, until the fence runs again.
+If you remove the only MCP server on the list, those jobs get no MCP server
+until the fence runs again. A job whose own `enabled_toolsets` names no server
+follows the same list.
 
 After adding or removing servers, run this once your `config.yaml` writes have
 finished:
@@ -774,7 +774,7 @@ mcp_servers:
     cron_fence: allowed     # in cron jobs, although CalDAV is fenced
 ```
 
-| `cron_fence` | Cron jobs without their own `enabled_toolsets` |
+| `cron_fence` | Cron jobs that name no MCP server in `enabled_toolsets` |
 |---|---|
 | absent | follow the fence |
 | `fenced` | don't get the server, whatever its address |

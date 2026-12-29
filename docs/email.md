@@ -1083,9 +1083,9 @@ it. The job runs as often as the reader app indexes (every 15 minutes by
 default). If an agent run fails, that batch isn't retried: Hermes records the
 new watermark before the run.
 
-**Other cron jobs don't get mail.** A Hermes cron job with no tool list of
-its own gets every MCP server on its profile, and a list that names no MCP
-server gets them all too. So on every profile, the default and each
+**Other cron jobs don't get mail.** Upstream Hermes gives a cron job with no
+tool list of its own, or with a list that names no MCP server, every MCP server
+on its profile. So on every profile, the default and each
 one under `data/hermes/profiles/` (agents from `make agent-create` included),
 the bootstraps set `platform_toolsets.cron` to Hermes's default cron
 toolsets (without `browser`) plus every other MCP server, leaving out `mail`
@@ -1098,9 +1098,8 @@ Add-ons whose manifest doesn't set `permissions.cron` to `true` are left out
 of the same list (see [addons/README.md](../addons/README.md)). Diagrams of
 the fence are in [cron-fence.md](cron-fence.md).
 
-A job with its own `enabled_toolsets` isn't covered by that list. If it
-names no MCP server it still gets mail, so give it the MCP servers it needs
-by name (or `no_mcp`). `make doctor` lists every cron job that can read mail
+A job whose own `enabled_toolsets` names no MCP server gets the ones on that
+list too. A job that names `mail` gets it. `make doctor` lists every cron job that can read mail
 alongside anything else (`scripts/check-mail-cron.py`, which reads job names
 and tool settings, never prompts).
 

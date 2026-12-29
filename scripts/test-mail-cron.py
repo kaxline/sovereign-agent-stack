@@ -73,7 +73,8 @@ def main() -> int:
         expect("(paused)" in line, "paused jobs are labelled")
 
         got = flagged(home(tmp, "b", SERVERS, [dict(j) for j in jobs], profile="browser"))
-        expect("no list" in got and "mail only" not in got, f"named profiles are checked too: {got}")
+        # With no platform_toolsets.cron at all, naming no server still means every server.
+        expect("no list" in got and "web only" in got and "mail only" not in got, f"named profiles are checked too: {got}")
 
         no_mail = SERVERS.replace("mail-mcp:8000", "elsewhere:1")
         expect(flagged(home(tmp, "c", no_mail, [{"name": "x"}])) == set(), "profiles without mail are skipped")
@@ -82,13 +83,25 @@ def main() -> int:
         expect(flagged(home(tmp, "d", off, [{"name": "x"}])) == set(), "a disabled mail server doesn't count")
 
         block = SERVERS + "platform_toolsets:\n  cli:\n  - hermes-cli\n  cron:\n  - hermes-cron\n  - searxng\n"
-        got = flagged(home(tmp, "e", block, [{"name": "no list"}, {"name": "web only", "enabled_toolsets": ["web"]}]))
-        expect(got == {"web only"}, f"a cron list without mail covers jobs with no list of their own: {got}")
+        got = flagged(home(tmp, "e", block, [{"name": "no list"}, {"name": "web only", "enabled_toolsets": ["web"]},
+                                          {"name": "typo", "enabled_toolsets": ["maill"]},
+                                          {"name": "prefixed", "enabled_toolsets": ["mcp-mail", "web"]}]))
+        expect(got == {"prefixed"}, f"a cron list without mail covers every job that names no server: {got}")
+        listed = cmc.own_lists(tmp / "e")
+        expect([line.split("'")[1:] for line in listed] == [["web only", ": drafts, mail"], ["typo", ": drafts, mail"]],
+               f"--own-lists names the jobs and what they don't get: {listed}")
+        expect(not any(SECRET_PROMPT in line for line in listed), "prompts never appear in --own-lists")
+        expect(cmc.own_lists(tmp / "a") == [], "a profile with no cron list has nothing to report")
+        zero = [{"name": "zero", "enabled_toolsets": []}]
+        expect(flagged(home(tmp, "zero", SERVERS, zero)) == set(), "an empty list means no tools")
+        expect(cmc.own_lists(tmp / "zero") == [], "an empty list names its choice")
+        null = SERVERS + "platform_toolsets:\n  cron:\n"
+        expect(flagged(home(tmp, "null", null, [{"name": "x"}])) == {"x"}, "a key with no value is no list")
         indented = SERVERS + "platform_toolsets:\n  cron:\n    - hermes-cron\n    - no_mcp\n"
         expect(flagged(home(tmp, "f", indented, [{"name": "x"}])) == set(), "indented list and no_mcp")
         flow = SERVERS + "platform_toolsets:\n  cron: [web]\n"
-        expect(flagged(home(tmp, "g", flow, [{"name": "x"}])) == {"x"},
-               "a cron list naming no MCP server still gets mail")
+        expect(flagged(home(tmp, "g", flow, [{"name": "x"}])) == set(),
+               "a cron list naming no MCP server gives none")
         messages = SERVERS + "  messages:\n    url: http://messages-mcp:8000/mcp\n"
         got = flagged(home(tmp, "h", messages, [
             {"name": "messages only", "enabled_toolsets": ["messages"]},

@@ -81,7 +81,7 @@ scripts/addon.sh disconnect home-assistant --instance cabin
 
 `--force` replaces a connected home and asks for everything again. The `house-` prefix belongs to this add-on: the bootstrap removes any server under it that has no connected home, so don't name a server you add by hand `house-...`.
 
-A cron job with no `enabled_toolsets` of its own gets no home. A job with its own list gets the homes it names, such as `house-main`. If that list names no MCP server and doesn't include `no_mcp`, the job gets every enabled server on its profile, homes included ([Cron fence](cron-fence.md)). A job that has a home has the same access as chat, so with write access it could open a garage. For routines such as locking up at night, use a Home Assistant automation.
+A cron job gets a home only if its own `enabled_toolsets` names it, such as `house-main` ([Cron fence](cron-fence.md)). A job that has a home has the same access as chat, so with write access it could open a garage. For routines such as locking up at night, use a Home Assistant automation.
 
 ## Addresses and certificates
 

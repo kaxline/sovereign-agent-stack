@@ -906,10 +906,35 @@ grep -qx 'stop id-hermes-webui' "${stack}/docker.log" || fail "v0.3.27 hermes-we
   || fail "v0.3.27 up.sh args: $(cat "${stack}/up.args")"
 case "$out" in *'v1.1.2'*browser_exec*) ;; *) fail "v0.3.27 notice: $out" ;; esac
 
-# A second run (pin now v1.1.2) makes no new backup and stops nothing.
+case "$out" in *'own tool list'* | *'check your cron jobs'*) fail "v0.3.27 cron notice without jobs: $out" ;; esac
+
+# A second run (pin now v1.1.2) makes no new backup and stops nothing. Cron jobs
+# whose own list names no server are named, with what they lose, never prompts.
+testkit_stack "$stack" scripts/check-mail-cron.py scripts/lib/python.sh scripts/lib/hermes_profiles.py
+mkdir -p "${stack}/data/hermes/profiles/browser/cron"
+cat > "${stack}/data/hermes/profiles/browser/config.yaml" << 'EOF'
+mcp_servers:
+  house-main:
+    url: http://homeassistant.example.com:8123/api/mcp
+  searxng:
+    url: http://mcp-searxng:3000/mcp
+platform_toolsets:
+  cron:
+  - terminal
+  - searxng
+EOF
+cat > "${stack}/data/hermes/profiles/browser/cron/jobs.json" << 'EOF'
+{"jobs": [
+  {"id": "a1", "name": "brief", "prompt": "SECRET-PROMPT", "enabled_toolsets": ["terminal"]},
+  {"id": "a2", "name": "lights", "prompt": "SECRET-PROMPT", "enabled_toolsets": ["house-main"]},
+  {"id": "a3", "name": "plain", "prompt": "SECRET-PROMPT"}
+]}
+EOF
 rm -f "${stack}/docker.log"
 : > "${stack}/stub/hermes.running"
-v327 > /dev/null || fail "v0.3.27 second run"
+out="$(v327)" || fail "v0.3.27 second run"
+case "$out" in *"browser: cron job a1 'brief': house-main"*) ;; *) fail "v0.3.27 cron job notice: $out" ;; esac
+case "$out" in *SECRET-PROMPT* | *"'lights'"* | *"'plain'"*) fail "v0.3.27 cron job notice says too much: $out" ;; esac
 [ "$(find "${stack}/data" -maxdepth 1 -name 'hermes.bak-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.27 second backup"
 grep -q '^stop' "${stack}/docker.log" && fail "v0.3.27 second run stopped: $(cat "${stack}/docker.log")"
 

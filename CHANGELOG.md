@@ -34,6 +34,13 @@ the stack under another app.
   through; Hermes refuses its own model provider keys there.
 - The API server refuses `X-Hermes-Session-Key` on a request without the API
   key (403).
+- A cron job whose own `enabled_toolsets` names no MCP server no longer gets
+  every server on its profile. It gets the ones a job with no list gets, so
+  mail, messages, calendars, homes and the other fenced servers stay out. To
+  give it one, name every server it needs in its `enabled_toolsets`. The
+  upgrade names the jobs that lose servers. A client with its own compose file
+  mounts `compose/hermes/patch-cron-own-list-fence.py` at `/bootstrap`. See
+  [docs/cron-fence.md](docs/cron-fence.md).
 
 ### Upgrade steps
 
@@ -78,6 +85,12 @@ the stack under another app.
   has its stored tool results shortened.
 - The overlays run on Hermes v1.0.0 and v1.1.2. `patch-tool-search-visible.py`
   does nothing on v1.1.2, where `tool_search` finds loaded tools itself.
+- Removing the only MCP server on `platform_toolsets.cron` leaves cron jobs with
+  no MCP server until the fence runs again, instead of every enabled one.
+- `make doctor` reports an error when the running Hermes lacks the overlay that
+  keeps cron jobs' own tool lists inside the fence.
+- A hand-written `platform_toolsets.cron` naming a fenced server as
+  `mcp-<server>` loses it, as the bare name already did.
 - `scripts/addon.sh check` in a terminal also shows what write access would
   include, and `connect`, `check` and `access` show the `note` in a check's
   result. Counts are separated by semicolons.

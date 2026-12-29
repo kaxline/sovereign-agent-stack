@@ -15,6 +15,7 @@
 04 patch-tool-search-always-include.py  # tool_search always includes the core tools
 04 patch-tool-search-keywords.py        # tool_search indexes mcp_servers.<name>.search_keywords
 04 patch-cron-scheduler-delivery.py     # cron delivers to Signal with the adapter disabled
+04 patch-cron-own-list-fence.py         # a cron job's own list that names no MCP server follows the cron fence
 05 patch-text-tool-call-recovery.py     # recover tool calls a weak model wrote as text
 05 patch-fabricated-result.py           # stop turns that claim a write without a tool call, or ask for a password in chat
 05 patch-block-native-web-tools.py      # rewrite native web_search/web_extract to MCP SearXNG

@@ -90,7 +90,9 @@ Independent agents created with `make agent-create` are further profiles
 ### Scheduler
 
 Hermes cron jobs run on a profile. A job with its own `enabled_toolsets` gets
-those; one without gets `platform_toolsets.cron`. `fence_mail_from_cron`
+those; one without gets `platform_toolsets.cron`. A job whose own list names no
+MCP server, and has no `no_mcp`, gets the MCP servers on `platform_toolsets.cron`
+as well (`patch-cron-own-list-fence.py`; upstream gives it every one). `fence_mail_from_cron`
 pins `platform_toolsets.cron` on every profile, the default and each one
 under `profiles/` (agents from `make agent-create` included), to the toolsets
 Hermes' `hermes-cron` bundle turns on, without `browser`, plus every MCP
@@ -116,7 +118,7 @@ The list names the servers present when the fence ran. A client that adds or
 removes servers in a profile's `mcp_servers` runs `scripts/cron-fence.sh
 [--profile NAME]` afterwards, or the change reaches cron at the next bootstrap
 run. Until then an added server is missing from cron, and removing the only
-server on the list gives cron jobs every enabled server
+server on the list leaves cron jobs with no MCP server
 ([extending.md](../extending.md#servers-you-add-and-cron-jobs)).
 Diagrams of these rules are in [cron-fence.md](../cron-fence.md).
 

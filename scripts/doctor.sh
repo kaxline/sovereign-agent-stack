@@ -323,6 +323,11 @@ PY
     else
       warn "runtime still defers SearXNG — recreate hermes after bootstrap (always_include overlay)"
     fi
+    if docker compose exec -T hermes grep -q 'assistant-stack: cron own list fence' /opt/hermes/cron/scheduler.py 2>/dev/null; then
+      ok "cron jobs with their own tool list follow the cron fence"
+    else
+      bad "the cron fence overlay isn't applied: a cron job whose own tool list names no MCP server gets every server on its profile, fenced ones included — make hermes-recreate; if it stays, this Hermes version needs an updated patch-cron-own-list-fence.py (docs/cron-fence.md)"
+    fi
   fi
 fi
 

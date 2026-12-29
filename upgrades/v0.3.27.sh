@@ -30,4 +30,23 @@ fi
 rebuild_for_profiles client-gateway:client-gateway
 reload_hermes
 
+# --- Cron jobs with their own tool list ---------------------------------------------
+# A job whose enabled_toolsets names no MCP server used to get every server on
+# its profile and now gets the ones the cron fence allows. Names the jobs that
+# lose servers; reads job names and tool lists, never prompts.
+if compgen -G "data/hermes/cron/jobs.json" > /dev/null || compgen -G "data/hermes/profiles/*/cron/jobs.json" > /dev/null; then
+  # python.sh reads ROOT for the Hermes image's tag and mounts.
+  # shellcheck disable=SC2034
+  ROOT="$UPGRADE_ROOT"
+  # shellcheck source=../scripts/lib/python.sh
+  source scripts/lib/python.sh
+  if own_lists="$(fast_python scripts/check-mail-cron.py --own-lists --hermes-home data/hermes < /dev/null)"; then
+    while IFS= read -r line; do
+      [[ -z "$line" ]] || notice "This cron job's own tool list names no MCP server, so it no longer gets the fenced ones on its profile. If it needs one, add every server it uses to its enabled_toolsets (docs/cron-fence.md). ${line}"
+    done <<< "$own_lists"
+  else
+    notice "Couldn't check your cron jobs. One whose own enabled_toolsets names no MCP server no longer gets mail, calendars, homes or other fenced servers; name the servers it needs (docs/cron-fence.md)."
+  fi
+fi
+
 notice "Hermes Agent is now v1.1.2 and WebUI 0.52.797. Hermes now asks for approval of browser_exec scripts, and refuses them in turns with nobody to answer: Kanban workers, and a cron job whose own enabled_toolsets names the browser. CHANGELOG.md v0.3.27 has the settings."

@@ -6,12 +6,12 @@ The bootstraps' cron fence (`fence_mail_from_cron` in
 and add-ons without `permissions.cron: true` away from Hermes cron jobs that
 don't ask for them. The rules are in
 [contracts/agent.md](contracts/agent.md#scheduler); the tests are
-`scripts/test-addon-cron-fence.sh`.
+`scripts/test-addon-cron-fence.sh` and `scripts/test-cron-own-list-fence.py`.
 
 ## Why cron needs a fence
 
 A cron job runs with nobody watching. If it has no `enabled_toolsets` of its own,
-or has a list that names no MCP server, Hermes gives it every enabled MCP server
+or has a list that names no MCP server, upstream Hermes gives it every enabled MCP server
 on its profile, alongside web search, the browser and a shell. Text the job reads
 from mail or messages could then steer it into sending that data somewhere else.
 
@@ -37,11 +37,37 @@ flowchart TD
     start["Cron job runs"] --> own{"Has its own<br/>enabled_toolsets?"}
     own -- yes --> names{"Names at least one<br/>MCP server or no_mcp?"}
     names -- yes --> exact["Exactly that list<br/>a fenced tool only if named"]
-    names -- no --> allmcp["That list plus every enabled MCP server<br/>gap: the fence does not cover it,<br/>make doctor flags mail jobs"]
+    names -- no --> allmcp["That list plus the MCP servers<br/>a job with no list would get"]
     own -- no --> platform{"platform_toolsets.cron<br/>set on the profile?"}
     platform -- yes --> fenced["The fence's list:<br/>cron toolsets without browser<br/>plus unfenced MCP servers"]
     platform -- no --> everything["hermes-cron bundle plus every MCP server<br/>browser and mail included"]
 ```
+
+A name counts as `<server>` or `mcp-<server>`, and a server that is configured but
+disabled still counts as named. An empty list (`[]`) gives a job no tools at all.
+
+### A job's own list that names no server
+
+Upstream Hermes adds every enabled server to such a list, fenced ones included.
+`compose/hermes/patch-cron-own-list-fence.py` changes that when the job runs, so it
+covers existing jobs and new ones however they were created:
+
+- The job gets the MCP servers `platform_toolsets.cron` allows. A misspelt server
+  name is treated the same way.
+- If `platform_toolsets.cron` names no server that is still configured, jobs that
+  rely on it get no MCP server. Upstream gives them all.
+- A profile with no `platform_toolsets.cron` still gives such jobs every server,
+  until the fence has run on it.
+
+To give a job a fenced server, name it in the job's `enabled_toolsets`. The job then
+gets only the servers it names, so list every one it needs.
+
+If a Hermes upgrade moves the code the overlay edits, Hermes starts without it and
+the old behaviour is back. `make doctor` reports that as an error, and
+`scripts/test-cron-own-list-fence.py --image` fails.
+
+The fence decides which tools a job is given. It doesn't isolate a job that has a
+terminal from the rest of the Hermes container.
 
 ## Agent profiles
 
@@ -123,7 +149,7 @@ flowchart TD
     cur -- "unset, or matches<br/>.mail-cron-toolsets.json" --> pin["Pin: Hermes cron toolsets without browser<br/>+ every unfenced MCP server<br/>record it in .mail-cron-toolsets.json"]
     cur -- "written by hand" --> strip["Keep it, minus fenced servers and browser<br/>hermes-cron / hermes-cli expanded<br/>to their toolsets without browser"]
     strip --> nomcp{"Names any MCP server<br/>or no_mcp?"}
-    nomcp -- no --> addothers["Append the unfenced MCP servers<br/>else Hermes would add all of them"]
+    nomcp -- no --> addothers["Append the unfenced MCP servers<br/>else jobs would get none"]
     nomcp -- yes --> write(["write config.yaml"])
     addothers --> write
     pin --> write
