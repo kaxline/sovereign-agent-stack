@@ -34,7 +34,14 @@ reload_hermes
 # A job whose enabled_toolsets names no MCP server used to get every server on
 # its profile and now gets the ones the cron fence allows. Names the jobs that
 # lose servers; reads job names and tool lists, never prompts.
-if compgen -G "data/hermes/cron/jobs.json" > /dev/null || compgen -G "data/hermes/profiles/*/cron/jobs.json" > /dev/null; then
+has_cron_jobs=0
+# shellcheck disable=SC2329  # hermes_each_live_profile calls it
+note_cron_jobs() {
+  if [[ -f "$2/cron/jobs.json" ]]; then has_cron_jobs=1; fi
+}
+note_cron_jobs default data/hermes
+hermes_each_live_profile data/hermes note_cron_jobs
+if [[ "$has_cron_jobs" == 1 ]]; then
   # python.sh reads ROOT for the Hermes image's tag and mounts.
   # shellcheck disable=SC2034
   ROOT="$UPGRADE_ROOT"
