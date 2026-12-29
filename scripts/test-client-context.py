@@ -64,6 +64,7 @@ def test_compose_ephemeral() -> None:
 
 
 IMAGE_DRIVER = r'''
+import inspect
 import os
 import sys
 import threading
@@ -185,20 +186,25 @@ assert cc.SESSION_KEY not in server._sessions["s3"], "null clears"
 
 # Turn input: session context in the system prompt, turn context as a one-shot note.
 agent = SimpleNamespace(ephemeral_system_prompt="Base.")
-def fake_prepare(sid, sess, st, text, images):
+def fake_prepare(sid, sess, st, text, images, display_metadata=None):
+    seen_metadata.append(display_metadata)
     st.agent = agent
     return ("p", "m", 80, None)
+seen_metadata = []
 prepare = cc.wrap_prepare_turn_input(fake_prepare)
 s3 = server._sessions["s3"]
 s3[cc.SESSION_KEY] = "Room: ops"
 s3[cc.TURN_KEY] = "Answering: Ada"
-prepare("s3", s3, SimpleNamespace(agent=None), "hi", [])
+prepare("s3", s3, SimpleNamespace(agent=None), "hi", [], {"k": 1})
+assert seen_metadata == [{"k": 1}], "v1.1.2's extra argument reaches upstream"
 assert cc.TURN_KEY not in s3, "turn context is consumed"
 assert agent.ephemeral_system_prompt == "Base.\n\n" + cc.session_block("Room: ops")
 assert agent._gateway_turn_context_notes == cc.turn_block("Answering: Ada")
 
 from agent.turn_context import _merge_gateway_notes
-merged = _merge_gateway_notes(agent, [{"role": "user", "content": "hi"}], 0, "")
+# v1.1.2 takes the spoken-turn note as a fifth argument.
+spoken = [""] if "spoken_note" in inspect.signature(_merge_gateway_notes).parameters else []
+merged = _merge_gateway_notes(agent, [{"role": "user", "content": "hi"}], 0, "", *spoken)
 assert merged == cc.turn_block("Answering: Ada"), "upstream picks the note up for the user message"
 assert agent._gateway_turn_context_notes == "", "upstream consumes it once"
 

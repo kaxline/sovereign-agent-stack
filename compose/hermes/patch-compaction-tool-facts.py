@@ -38,12 +38,14 @@ def main() -> None:
     install(BOOTSTRAP / "compaction_tool_facts.py", AGENT / "compaction_tool_facts.py", TAG)
     compressor = AGENT / "context_compressor.py"
     # The wrapped methods may live in context_compressor_*.py split modules.
-    sources = "".join(p.read_text(encoding="utf-8") for p in AGENT.glob("context_compressor_*.py"))
+    # or, from v1.1.2, in agent/compaction/.
+    split = [*AGENT.glob("context_compressor_*.py"), *(AGENT / "compaction").glob("*.py")]
+    sources = "".join(p.read_text(encoding="utf-8") for p in split)
     if compressor.is_file():
         sources += compressor.read_text(encoding="utf-8")
     for needle in REQUIRED:
         if needle not in sources:
-            fail(TAG, f"anchor missing in {AGENT}/context_compressor*.py: expected {needle!r}, found 0")
+            fail(TAG, f"anchor missing in {AGENT}/context_compressor*.py and compaction/: expected {needle!r}, found 0")
     edit(compressor, [], INSTALL_TAG, TAG, label="context_compressor.py", append=INSTALL,
          requires=["class ContextCompressor"])
 

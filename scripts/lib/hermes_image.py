@@ -151,6 +151,7 @@ def drive(holds, reasoning, content="", messages=None):
     msg = SimpleNamespace(
         content=content, tool_calls=None, reasoning=reasoning, reasoning_content=reasoning,
         reasoning_details=None, codex_reasoning_items=None, codex_message_items=None,
+        reasoning_promotion_veto=False,  # read by v1.1.2
         finish_reason="stop",
     )
     messages = messages or [

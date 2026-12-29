@@ -10,7 +10,7 @@ does not invite another web_search/web_extract attempt.
 """
 from __future__ import annotations
 
-from overlay_patch import ROOT, edit
+from overlay_patch import ROOT, edit, one_of
 
 # v0.23.6 moved handle_function_call from model_tools.py (now a shim) to tools/calls.py.
 TARGET = ROOT / "tools" / "calls.py"
@@ -86,8 +86,18 @@ PATCH = PATCH.replace("                CONVERSATION_ID_ARG\n", "                
                       if TARGET.name == "calls.py" else "")
 
 
+# v1.1.2 also re-judges approvals.tools when the coercion changed the arguments. The rewritten
+# call leaves tool_policy_checked at its default, so the policy judges the MCP tool too.
+_COERCE = "    function_args = coerce_tool_args(function_name, function_args)\n"
+_COERCE_V112 = _COERCE + """    # The caller cleared the args it passed; a coercion rewrite here must be judged again.
+    tool_policy_checked = tool_policy_checked and function_args == received_args
+"""
+
+
 def main() -> None:
-    edit(TARGET, [(NEEDLE, PATCH)], MARKER, TAG)
+    edit(TARGET, [one_of((NEEDLE, PATCH),
+                         (NEEDLE.replace(_COERCE, _COERCE_V112), PATCH.replace(_COERCE, _COERCE_V112)))],
+         MARKER, TAG)
 
 
 if __name__ == "__main__":

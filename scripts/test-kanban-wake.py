@@ -73,7 +73,8 @@ db.create_session("sess-b", "tui", parent_session_id="sess-a")
 db.create_session("sess-z", "tui")
 db.close()
 live_b = {"session_key": "sess-b", "profile_home": None}
-assert server._notif_resolve_event_key("sess-a", live_b) == "sess-b", "lineage resolves to the tip"
+resolve = getattr(server, "_notif_resolve_event_key", None) or server._NotifLineage(None, live_b)
+assert resolve("sess-a", live_b) == "sess-b", "lineage resolves to the tip"
 
 conn = kbc.connect()
 kd._profile_exists_fn = lambda: None

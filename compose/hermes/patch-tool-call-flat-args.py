@@ -23,10 +23,10 @@ from __future__ import annotations
 
 from overlay_patch import BOOTSTRAP, ROOT, edit, install
 
-# v0.23.6 moved tools.tool_search_validation to tools.deferral and left a generated shim.
-TARGET = ROOT / "tools" / "deferral.py"
-if not TARGET.is_file():
-    TARGET = ROOT / "tools" / "tool_search_validation.py"
+# normalize_tool_call_entries: session_rules.tool_call_entries from v1.1.2, tools.deferral from
+# v0.23.6, tools.tool_search_validation before that. Each move left an import or a shim behind.
+TARGET = next((p for p in (ROOT / "session_rules" / "tool_call_entries.py", ROOT / "tools" / "deferral.py")
+               if p.is_file()), ROOT / "tools" / "tool_search_validation.py")
 MARKER = "# assistant-stack: tool_call arg shape fixes"
 TAG = "[patch-tool-call-flat-args]"
 

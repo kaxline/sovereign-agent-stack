@@ -69,6 +69,24 @@ COMPLETE_FIELDS = '''    # assistant-stack: history budget
 '''
 
 
+# The end of _make_agent. v1.1.2 also records that the route outlives the notice.
+FALLBACK_LINES = (
+    "        agent._pending_fallback_notice = fallback_notice\n",
+    "        agent._pending_fallback_notice = fallback_notice\n"
+    "        agent._pre_agent_fallback = True  # The route outlives the one-shot notice.\n",
+)
+STAMP_AGENT = '''    # assistant-stack: history budget
+    try:
+        from agent.history_budget_hook import agent_store, stamp_agent_budget
+        stamp_agent_budget(
+            agent, session, session_db if session_db is not None else _get_db(), session_id or key)
+    except Exception:
+        logger.debug("history budget stamp failed", exc_info=True)
+        agent.history_budget = None
+    return agent
+'''
+
+
 def _model_config_edit() -> one_of:
     """The model_config anchor under each tag: v0.23.6 moved tools.approval_yolo to approval.yolo,
     and v1.0.0 falls back to model_config when with_session_yolo returns nothing."""
@@ -81,6 +99,35 @@ def _model_config_edit() -> one_of:
     return one_of(*pairs)
 
 
+def _micro_compaction_edits() -> list[FileEdit]:
+    """Keep micro-compaction off a budgeted session's transcript. v1.1.2 has no micro-compaction."""
+    if not (AGENT / "micro_compaction.py").is_file():
+        return []
+    return [
+        FileEdit(AGENT / "micro_compaction.py", [('''        if not self._micro_compact_enabled:
+            return messages
+
+        # Cadence gate: each pass breaks prompt cache once. Counted per invocation so a no-op turn
+''',
+                '''        if not self._micro_compact_enabled or getattr(self, "_history_budget_blocks_archive", False):
+            return messages
+
+        # Cadence gate: each pass breaks prompt cache once. Counted per invocation so a no-op turn
+''')],
+                 label="micro_compact", marker="_history_budget_blocks_archive"),
+        FileEdit(AGENT / "micro_compaction.py", [('''        (nothing written); the caller must then discard the pass. Any other outcome returns True."""
+        session_db, session_id = getattr(self, "_session_db", None), getattr(self, "_session_id", "")
+''',
+                '''        (nothing written); the caller must then discard the pass. Any other outcome returns True."""
+        # assistant-stack: history budget — do not archive the stored transcript.
+        if getattr(self, "_history_budget_blocks_archive", False):
+            return True
+        session_db, session_id = getattr(self, "_session_db", None), getattr(self, "_session_id", "")
+''')],
+                 label="micro_compact db", marker="history budget — do not archive"),
+    ]
+
+
 def main() -> None:
     install(BOOTSTRAP / "history_budget.py", AGENT / "history_budget.py", TAG)
     install(BOOTSTRAP / "history_budget_hook.py", AGENT / "history_budget_hook.py", TAG)
@@ -90,7 +137,7 @@ def main() -> None:
     # _make_agent lives in tui_gateway/agent_factory.py; bind_module rebinds it
     # against server.py globals, so logger and _get_db resolve.
     factory = GATEWAY / "agent_factory.py"
-    # Every anchor in all eight files is checked before any is written.
+    # Every anchor in all these files is checked before any is written.
     edit_files([
         FileEdit(GATEWAY / "methods_session.py", [('''def _create_session(rid, params: dict, *, copy_parent_history: bool = False) -> dict:
     """``session.create``; ``copy_parent_history`` (``session.branch_stored``) reads the parent's
@@ -232,20 +279,7 @@ def _(rid, params: dict) -> dict:
                  label="resume helper", marker="def _apply_resume_history_budget"),
         FileEdit(GATEWAY / "session_workdir.py", [_model_config_edit()],
                  label="model_config", marker='model_config["history_budget"]'),
-        FileEdit(factory, [('''        agent._pending_fallback_notice = fallback_notice
-    return agent
-''',
-                '''        agent._pending_fallback_notice = fallback_notice
-    # assistant-stack: history budget
-    try:
-        from agent.history_budget_hook import agent_store, stamp_agent_budget
-        stamp_agent_budget(
-            agent, session, session_db if session_db is not None else _get_db(), session_id or key)
-    except Exception:
-        logger.debug("history budget stamp failed", exc_info=True)
-        agent.history_budget = None
-    return agent
-''')],
+        FileEdit(factory, [one_of(*[(line + "    return agent\n", line + STAMP_AGENT) for line in FALLBACK_LINES])],
                  label="make_agent", marker="stamp_agent_budget("),
         FileEdit(GATEWAY / "prompt_turn.py", [one_of(*[
             (line, line + COMPLETE_FIELDS) for line in COMPLETE_PAYLOAD_LINES])],
@@ -266,27 +300,7 @@ def _(rid, params: dict) -> dict:
         agent, force=force, defer_notification=defer_context_engine_notification, trigger=trigger,
 ''')],
                  label="compress_context", marker="agent_has_history_budget(agent)"),
-        FileEdit(AGENT / "micro_compaction.py", [('''        if not self._micro_compact_enabled:
-            return messages
-
-        # Cadence gate: each pass breaks prompt cache once. Counted per invocation so a no-op turn
-''',
-                '''        if not self._micro_compact_enabled or getattr(self, "_history_budget_blocks_archive", False):
-            return messages
-
-        # Cadence gate: each pass breaks prompt cache once. Counted per invocation so a no-op turn
-''')],
-                 label="micro_compact", marker="_history_budget_blocks_archive"),
-        FileEdit(AGENT / "micro_compaction.py", [('''        (nothing written); the caller must then discard the pass. Any other outcome returns True."""
-        session_db, session_id = getattr(self, "_session_db", None), getattr(self, "_session_id", "")
-''',
-                '''        (nothing written); the caller must then discard the pass. Any other outcome returns True."""
-        # assistant-stack: history budget — do not archive the stored transcript.
-        if getattr(self, "_history_budget_blocks_archive", False):
-            return True
-        session_db, session_id = getattr(self, "_session_db", None), getattr(self, "_session_id", "")
-''')],
-                 label="micro_compact db", marker="history budget — do not archive"),
+        *_micro_compaction_edits(),
         FileEdit(AGENT / "context_compressor.py", label="select_context", append=SELECT_CONTEXT_HOOK,
                  requires=["class ContextCompressor"], marker="_history_budget_select_context"),
         FileEdit(GATEWAY / "server.py", label="server install", append=INSTALL, requires=[SERVER_TAIL_ANCHOR],

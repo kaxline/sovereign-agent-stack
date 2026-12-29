@@ -16,7 +16,7 @@ into /opt/hermes/agent/ and:
 """
 from __future__ import annotations
 
-from overlay_patch import BOOTSTRAP, ROOT, FileEdit, edit_files, install
+from overlay_patch import BOOTSTRAP, ROOT, FileEdit, edit_files, install, one_of
 
 HELPER_SRC = BOOTSTRAP / "fabricated_result.py"
 HELPER_DST = ROOT / "agent" / "fabricated_result.py"
@@ -25,6 +25,9 @@ PERSIST = ROOT / "agent" / "session_persistence.py"
 COMPRESSOR = ROOT / "agent" / "context_compressor.py"
 TURNS = ROOT / "session_rules" / "turns.py"  # v0.23.6
 SCAFFOLDING = ROOT / "agent" / "conversation_compression_scaffolding.py"
+# v1.1.2 moved the scaffolding flags here and left a shim behind. Its compressor asks
+# session_rules/turns.py whether a user turn is synthetic, so it needs no edit of its own.
+SCAFFOLDING_V112 = ROOT / "agent" / "compaction" / "_scaffolding.py"
 TAG = "[patch-fabricated-result]"
 MARKER = "# assistant-stack: fabricated result without a tool call"
 
@@ -166,7 +169,8 @@ NEW_TURNS_COMPRESS = """        _LENGTH_CONTINUATION_OUTPUT_LIMIT,
     } or text.startswith((
         _BACKGROUND_PROCESS_NOTIFICATION_PREFIX,"""
 
-TURNS_ANCHOR = "def _is_synthetic_compression_user_turn("
+# v1.1.2 dropped the underscore.
+TURNS_ANCHORS = ("def _is_synthetic_compression_user_turn(", "def is_synthetic_compression_user_turn(")
 
 TURNS_HELPER = '''def _stack_fabricated_nudges() -> tuple:
     """assistant-stack: nudges from agent.fabricated_result."""
@@ -179,6 +183,19 @@ TURNS_HELPER = '''def _stack_fabricated_nudges() -> tuple:
 '''
 
 OLD_SCAFFOLD = """    "_dropped_toolcall_nudge",
+)
+
+
+def has_scaffolding_flag("""
+
+OLD_SCAFFOLD_V112 = """    "_dropped_toolcall_nudge", "_kanban_stop_synthetic",
+)
+
+
+def has_scaffolding_flag("""
+
+NEW_SCAFFOLD_V112 = """    "_dropped_toolcall_nudge", "_kanban_stop_synthetic",
+    "_fabricated_result_nudge",  # assistant-stack: claimed result with no tool call
 )
 
 
@@ -199,12 +216,16 @@ def main() -> None:
         files.append(FileEdit(TURNS, [
             (OLD_PERSIST, NEW_PERSIST),
             (OLD_TURNS_COMPRESS, NEW_TURNS_COMPRESS),
-            (TURNS_ANCHOR, TURNS_HELPER + TURNS_ANCHOR),
+            one_of(*[(anchor, TURNS_HELPER + anchor) for anchor in TURNS_ANCHORS]),
         ], marker="_stack_fabricated_nudges"))
     else:
         files.append(FileEdit(PERSIST, [(OLD_PERSIST, NEW_PERSIST)], marker="_fabricated_result_nudge"))
-    files.append(FileEdit(COMPRESSOR, [(OLD_COMPRESS, NEW_COMPRESS)], marker="FABRICATED_RESULT_NUDGE"))
-    files.append(FileEdit(SCAFFOLDING, [(OLD_SCAFFOLD, NEW_SCAFFOLD)], marker="_fabricated_result_nudge"))
+    if SCAFFOLDING_V112.is_file():
+        files.append(FileEdit(SCAFFOLDING_V112, [(OLD_SCAFFOLD_V112, NEW_SCAFFOLD_V112)],
+                              marker="_fabricated_result_nudge"))
+    else:
+        files.append(FileEdit(COMPRESSOR, [(OLD_COMPRESS, NEW_COMPRESS)], marker="FABRICATED_RESULT_NUDGE"))
+        files.append(FileEdit(SCAFFOLDING, [(OLD_SCAFFOLD, NEW_SCAFFOLD)], marker="_fabricated_result_nudge"))
     edit_files(files, MARKER, TAG)
 
 

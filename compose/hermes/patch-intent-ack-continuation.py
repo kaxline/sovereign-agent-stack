@@ -22,6 +22,9 @@ OLD_V23 = """    assistant_text = agent._strip_think_blocks(assistant_content or
     if not assistant_text or len(assistant_text) > 1200:
         return False"""
 
+# v1.1.2 moved the wording regexes to agent/intent_ack_wording.py and imports this one as FUTURE_RE.
+FUTURE_RE_NAMES = {"_ACK_FUTURE_RE = ": "_ACK_FUTURE_RE", "import ACTION_RE, FUTURE_RE": "FUTURE_RE"}
+
 NEW_V23 = """    assistant_text = agent._strip_think_blocks(assistant_content or "").strip().lower()
     if not assistant_text:
         return False
@@ -35,7 +38,10 @@ NEW_V23 = """    assistant_text = agent._strip_think_blocks(assistant_content or
 
 
 def main() -> None:
-    edit(TARGET, [(OLD_V23, NEW_V23)], MARKER, TAG, requires=["reanchor_current_turn_user_idx", "_ACK_FUTURE_RE = "])
+    text = TARGET.read_text(encoding="utf-8") if TARGET.is_file() else ""
+    needle, name = next(((n, r) for n, r in FUTURE_RE_NAMES.items() if n in text), ("_ACK_FUTURE_RE = ", ""))
+    edit(TARGET, [(OLD_V23, NEW_V23.replace("_ACK_FUTURE_RE", name or "_ACK_FUTURE_RE"))], MARKER, TAG,
+         requires=["reanchor_current_turn_user_idx", needle])
 
 
 if __name__ == "__main__":

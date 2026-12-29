@@ -213,9 +213,13 @@ out = json.loads(ts.dispatch_tool_search({"queries": ["terminal shell command"]}
                                          current_tool_defs=[td("terminal", "Run a shell command in a terminal")],
                                          config=ts.ToolSearchConfig.from_raw(None)))
 group = out["results"][0]
-assert group["matches"] == [] and group["already_available"] == ["terminal"], group
-assert "already visible" in group["hint"], group
-assert "call it directly" in out["tools"]["terminal"]["hint"], out["tools"]
+if "loaded" in group:  # v1.1.2 searches the loaded tools itself; the overlay leaves it alone
+    assert group["matches"] == [] and list(group["loaded"]) == ["terminal"], group
+    assert "Call the tool directly" in group["hint"], group
+else:
+    assert group["matches"] == [] and group["already_available"] == ["terminal"], group
+    assert "already visible" in group["hint"], group
+    assert "call it directly" in out["tools"]["terminal"]["hint"], out["tools"]
 os.write(1, b"image ok\n")
 '''
 

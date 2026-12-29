@@ -47,14 +47,16 @@ def _tui_chat_ids(db_path: Path, exclude: str) -> list[str]:
     return [str(r[0]) for r in rows if r[0]]
 
 
-def _resolved(chat_id: str, session: dict, resolve: Callable[[str, dict], str]) -> str:
+def _resolved(chat_id: str, session: dict, resolve: Callable[[str, dict], Optional[str]]) -> str:
     key = (str(session.get("profile_home") or ""), chat_id)
     now = time.monotonic()
     with _cache_lock:
         hit = _cache.get(key)
         if hit is not None and now - hit[1] < _RESOLVE_TTL_S:
             return hit[0]
-    tip = resolve(chat_id, session) or chat_id
+    tip = resolve(chat_id, session)
+    if not tip:
+        return chat_id  # v1.1.2 answers None when the store could not be read: ask again next poll
     with _cache_lock:
         _cache[key] = (tip, now)
     return tip
@@ -62,7 +64,7 @@ def _resolved(chat_id: str, session: dict, resolve: Callable[[str, dict], str]) 
 
 def rotated_chat_ids(
     db_path: Path, session_key: str, session: Optional[dict],
-    resolve: Callable[[str, dict], str], live_holds: Callable[[set], bool],
+    resolve: Callable[[str, dict], Optional[str]], live_holds: Callable[[set], bool],
 ) -> set[str]:
     """Subscription keys on this board that compression rotated into ``session_key``.
 

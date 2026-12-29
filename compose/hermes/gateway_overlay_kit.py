@@ -97,9 +97,10 @@ def wrap_turn_scoped_prepare(orig: Callable, *, key: str, apply: Callable[[Any, 
     switch). ``value`` is ``None`` when the turn has none; ``result`` is ``None`` when
     upstream did not start the turn. A failing ``apply`` is logged and the turn goes on."""
 
-    def prepare(sid, session, st, text, images):
+    # v1.1.2 passes one more argument (display_metadata) than v1.0.0.
+    def prepare(sid, session, st, *args, **kwargs):
         value = session.pop(key, None) if isinstance(session, dict) else None
-        result = orig(sid, session, st, text, images)
+        result = orig(sid, session, st, *args, **kwargs)
         agent = getattr(st, "agent", None) or (session.get("agent") if isinstance(session, dict) else None)
         if agent is not None:
             try:

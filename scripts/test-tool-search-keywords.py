@@ -101,7 +101,8 @@ for query, want in (("vikunja create project", "mcp__todos_main__projects_create
     print(f"{query!r}: {got}", file=report)
 for entry in cat:
     if entry.name.startswith("mcp__crm__"):
-        assert "vikunja" not in entry._tokens, f"{entry.name} got todos keywords"
+        words = entry.fields if hasattr(entry, "fields") else entry._tokens  # v1.1.2, v1.0.0
+        assert "vikunja" not in words, f"{entry.name} got todos keywords"
 assert top(tsc, cat, "create project") and top(tsc, cat, "create project")[0] == "mcp__todos_main__projects_create", \
     "a query without the product name still ranks projects_create first"
 

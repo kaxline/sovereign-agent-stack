@@ -108,7 +108,14 @@ def _deferrable_in(tool_defs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 '''
 
 
+# v1.1.2 searches the loaded tools itself and answers "Already loaded. Call the tool directly."
+UPSTREAM_SEARCHES_LOADED = "    loaded = build_catalog(visible)\n"
+
+
 def main() -> None:
+    if TARGET.is_file() and UPSTREAM_SEARCHES_LOADED in TARGET.read_text(encoding="utf-8"):
+        print(f"{TAG} nothing to do: this Hermes searches the loaded tools itself")
+        return
     edit(TARGET, [(HELPER_NEEDLE, HELPER_INSERT), (OLD, NEW)], MARKER, TAG)
 
 

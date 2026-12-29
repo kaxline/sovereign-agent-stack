@@ -384,12 +384,13 @@ def _bwbroker_list_hint(out: dict[str, Any]) -> None:
 NEEDED = {
     "browser_vault_tool.py": (
         "def _ensure_supervisor(task_id: str):",
-        "def _page_backend(task_id: str):",
+        "def _page_backend(task_id: str)",  # v1.1.2 annotates the return
         "def _bot_desktop_browser_session(task_id: Optional[str]) -> bool:",
         "_TAB_PROBES = {",
         "_TAB_PROBES[\"otp\"] = ",
         "from tools.browser_vault_context import plugin_errors_as_refusal, saved_origins, snapshot_refusal",
-        "from typing import Any, Dict, ",  # v0.23.6 adds Iterator between Dict and Optional
+        " Any, Dict, ",  # from typing; v0.23.6 and v1.1.2 import more names around these two
+        "Optional\n",
         "\nlogger = logging.getLogger(__name__)\n",
         "    effective_task_id = task_id or \"default\"\n    backend, meta = _saved_login(handle)\n",
     ),

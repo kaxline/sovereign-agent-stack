@@ -42,6 +42,21 @@ def stamp_agent_budget(agent: Any, session: Any, session_db: Any, session_id: An
     if compressor is not None:
         compressor._history_budget_blocks_archive = budget is not None
         compressor._history_budget_agent = agent
+        _hold_prepared_compaction(compressor, budget is not None)
+
+
+def _hold_prepared_compaction(compressor: Any, hold: bool) -> None:
+    """Switch ``compression.prepare_ahead`` off while a budget is set, and back on when it clears.
+
+    From v1.1.2 it is on by default and summarizes in the background for a compaction that
+    ``compress_context`` refuses on a budgeted session. None is its off state."""
+    held = getattr(compressor, "_history_budget_prepared", None)
+    if hold and getattr(compressor, "prepared_compaction", None) is not None:
+        compressor._history_budget_prepared = compressor.prepared_compaction
+        compressor.prepared_compaction = None
+    elif not hold and held is not None:
+        compressor.prepared_compaction = held
+        compressor._history_budget_prepared = None
 
 
 def select_context(

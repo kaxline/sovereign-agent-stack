@@ -14,7 +14,7 @@ Re-test on Hermes bumps: scripts/test-tool-search-keywords.py --image.
 """
 from __future__ import annotations
 
-from overlay_patch import ROOT, edit
+from overlay_patch import ROOT, edit, one_of
 
 TARGET = ROOT / "tools" / "tool_search_catalog.py"
 TAG = "[patch-tool-search-keywords]"
@@ -27,6 +27,19 @@ NEW_BUILD = '''    catalog: list[CatalogEntry] = []
     keywords = _mcp_search_keywords()  # assistant-stack: mcp search keywords
     for td in tool_defs:
 '''
+
+# v1.1.2 scores a per-entry search_hint above the description, so the keywords join it.
+OLD_BUILD_V112 = '''    catalog = []
+    hints: dict[str, dict[str, str]] = {}
+    for td in tool_defs:
+'''
+NEW_BUILD_V112 = '''    catalog = []
+    keywords = _mcp_search_keywords()  # assistant-stack: mcp search keywords
+    hints: dict[str, dict[str, str]] = {}
+    for td in tool_defs:
+'''
+OLD_HINT_V112 = "                                    search_hint=hint))\n"
+NEW_HINT_V112 = "                                    search_hint=hint + _keywords_for(keywords, source_name, name)))\n"
 
 OLD_TOKENS = "source_name=source_name, _tokens=_tokenize(_entry_search_text(td, source_label))))"
 NEW_TOKENS = ("source_name=source_name, _tokens=_tokenize(\n"
@@ -61,7 +74,8 @@ def build_catalog('''
 
 
 def main() -> None:
-    edit(TARGET, [("def build_catalog(", HELPERS), (OLD_BUILD, NEW_BUILD), (OLD_TOKENS, NEW_TOKENS)],
+    edit(TARGET, [("def build_catalog(", HELPERS), one_of((OLD_BUILD, NEW_BUILD), (OLD_BUILD_V112, NEW_BUILD_V112)),
+                  one_of((OLD_TOKENS, NEW_TOKENS), (OLD_HINT_V112, NEW_HINT_V112))],
          MARKER, TAG)
 
 

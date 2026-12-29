@@ -14,7 +14,7 @@ dashboard_handoff.py for the design and docs/extending.md for the contract.
 """
 from __future__ import annotations
 
-from overlay_patch import BOOTSTRAP, ROOT, edit, install
+from overlay_patch import BOOTSTRAP, ROOT, edit, install, one_of
 
 MARKER = "# assistant-stack: dashboard handoff"
 TAG = "[patch-dashboard-handoff]"
@@ -36,9 +36,11 @@ def _patch_routes() -> None:
 
 
 def _patch_gate() -> None:
-    old = '    "/auth/native/refresh", "/auth/password-login", "/auth/logout", "/login",\n'
-    new = old + f'    "/auth/handoff",  {MARKER}\n'
-    edit(AUTH / "middleware.py", [(old, new)], MARKER, TAG, label="public handoff path")
+    # v1.1.2 adds /auth/native/logout to this line of the public paths.
+    lines = [f'    "/auth/native/refresh", {extra}"/auth/password-login", "/auth/logout", "/login",\n'
+             for extra in ("", '"/auth/native/logout", ')]
+    handoff = f'    "/auth/handoff",  {MARKER}\n'
+    edit(AUTH / "middleware.py", [one_of(*[(line, line + handoff) for line in lines])], MARKER, TAG, label="public handoff path")
 
 
 def main() -> None:

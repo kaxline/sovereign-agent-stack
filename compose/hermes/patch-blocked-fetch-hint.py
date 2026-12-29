@@ -10,7 +10,7 @@ Run scripts/test-blocked-fetch-hint.py on Hermes bumps.
 """
 from __future__ import annotations
 
-from overlay_patch import BOOTSTRAP, ROOT, edit, install
+from overlay_patch import BOOTSTRAP, ROOT, edit, install, one_of
 
 AGENT = ROOT / "agent"
 TAG = "[patch-blocked-fetch-hint]"
@@ -20,6 +20,8 @@ ANCHOR = (
     "    lsp_deferred.forward_to_agent(agent)\n"
     "    plugin_live_notes.attach_to_tool_message(agent, tool_message)\n"
 )
+# v1.1.2 keeps what attach_to_tool_message returns.
+ANCHOR_V112 = ANCHOR.replace("    plugin_live_notes.", "    notices = plugin_live_notes.")
 INSERT = (
     f"    {MARKER}\n"
     "    if not blocked:\n"
@@ -40,7 +42,7 @@ NEEDED = (
 
 def main() -> None:
     install(BOOTSTRAP / "blocked_fetch_hint.py", AGENT / "blocked_fetch_hint.py", TAG)
-    edit(AGENT / "tool_executor.py", [(ANCHOR, INSERT + ANCHOR)], MARKER, TAG, requires=NEEDED)
+    edit(AGENT / "tool_executor.py", [one_of((ANCHOR, INSERT + ANCHOR), (ANCHOR_V112, INSERT + ANCHOR_V112))], MARKER, TAG, requires=NEEDED)
 
 
 if __name__ == "__main__":

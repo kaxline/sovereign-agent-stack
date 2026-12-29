@@ -49,13 +49,15 @@ PRECHECK_OLD = (
     "        if _kbn.count_notify_subs(board=slug, platform=\"tui\", chat_id=session_key) == 0:\n"
     "            return []\n"
 )
+# v1.0.0 has a resolver function; v1.1.2 has a lookup object with the same call shape.
+RESOLVER = "globals().get('_notif_resolve_event_key') or _NotifLineage(None, session)"
 PRECHECK_NEW = (
     f"    {MARKER}: also claim subscriptions compression rotated into this key.\n"
     "    _assistant_keys = {session_key}\n"
     "    with contextlib.suppress(Exception):\n"
     "        from agent.kanban_wake import rotated_chat_ids as _assistant_rotated\n"
     "        _assistant_keys |= _assistant_rotated(_kb.kanban_db_path(slug), session_key, session,\n"
-    "                                              _notif_resolve_event_key, _notif_live_session_matches)\n"
+    f"                                              {RESOLVER}, _notif_live_session_matches)\n"
     "    with contextlib.suppress(Exception):\n"
     "        if len(_assistant_keys) == 1 and _kbn.count_notify_subs(board=slug, platform=\"tui\", chat_id=session_key) == 0:\n"
     "            return []\n"
