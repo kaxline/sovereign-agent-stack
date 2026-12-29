@@ -573,12 +573,16 @@ HOME_ASSISTANT_MOUNTERS = {"hermes-api-bootstrap", "hermes-browser-bootstrap"}
 def check_home_assistant(services: dict) -> list[str]:
     errors = []
     mounted = {}
+    flagged = set()
     for name, service in services.items():
         for volume in service.get("volumes") or []:
             if "addons/home-assistant" in str(volume.get("source", "")):
                 mounted[name] = volume.get("read_only", False)
-        if "HOME_ASSISTANT_ENABLED" in env_map(service) and name not in HOME_ASSISTANT_MOUNTERS:
-            errors.append(f"{name} environment includes HOME_ASSISTANT_ENABLED")
+        if "HOME_ASSISTANT_ENABLED" in env_map(service):
+            flagged.add(name)
+    # Without the flag a bootstrap registers no home and says nothing.
+    if flagged != HOME_ASSISTANT_MOUNTERS:
+        errors.append(f"HOME_ASSISTANT_ENABLED is passed to {sorted(flagged)}, want {sorted(HOME_ASSISTANT_MOUNTERS)}")
     if set(mounted) != HOME_ASSISTANT_MOUNTERS:
         errors.append(f"data/addons/home-assistant is mounted by {sorted(mounted)}, "
                       f"want {sorted(HOME_ASSISTANT_MOUNTERS)}")
