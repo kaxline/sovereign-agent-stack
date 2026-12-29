@@ -14,7 +14,8 @@ the stack under another app.
   `--endpoint`) asks for the values instead of reading JSON: it turns the
   add-on on if it is off, asks for each required instance setting and key with
   secrets hidden, and, when the instance has an access level to choose, asks
-  whether the agent may make changes. Enter means read. See
+  whether the agent may make changes. Enter means read. The last line names the
+  instance and its access level. See
   [Connecting in a terminal](docs/extending.md#connecting-in-a-terminal).
 - `connect` checks an instance from Hermes' networks before storing it, for
   every add-on with per-instance MCP servers and no `instances.connect` hook. A

@@ -305,6 +305,11 @@ def caldav_values(case: Case, url: str = "https://example.com/dav/", user: str =
     case.answer(CAL_PASSWORD, password)
 
 
+def ends_with(text: str, line: str) -> None:
+    """The run's last line, after the bootstrap's log, is LINE."""
+    assert text.split("\nRC=")[0].rstrip().splitlines()[-1] == line, text
+
+
 def write_answer(answer: str, bind: dict):
     def run(case: Case) -> None:
         caldav(case, line=INCLUDES)
@@ -318,6 +323,7 @@ def write_answer(answer: str, bind: dict):
         assert case.secret("caldav", "password") == PASSWORD
         assert case.reloaded()
         assert "weren't asked for" not in text, "CalDAV has no optional settings"
+        ends_with(text, f"caldav main is connected with {'write' if bind == RW else 'read'} access.")
     return run
 
 
@@ -390,6 +396,7 @@ def case_check_fails(case: Case) -> None:
     caldav_values(case)
     text = case.finish(4)
     assert "The server refused the login." in text and QUESTION not in text and "Connected." not in text
+    assert "is connected" not in text, text
     assert '"phase"' not in text, "the probe's protocol line reached the terminal"
     case.nothing_stored("caldav")
 
@@ -460,6 +467,7 @@ def both_keys(answer: str, access: str):
         assert case.instance("keyed") == {"url": "http://192.0.2.10:8080", "access": access}, case.instance("keyed")
         assert (case.secret("keyed", "key_ro"), case.secret("keyed", "key_rw")) == (KEY_RO, KEY_RW)
         assert "Other settings weren't asked for: workspace_id. See docs/extending.md." in text, text
+        ends_with(text, f"keyed main is connected with {access} access.")
     return run
 
 
@@ -468,6 +476,7 @@ def case_only_ro(case: Case) -> None:
     text = case.finish(0)
     assert QUESTION not in text
     assert case.instance("keyed")["access"] == "read" and case.secret("keyed", "key_rw") is None
+    ends_with(text, "keyed main is connected with read access.")
 
 
 def case_only_rw_declined(case: Case) -> None:
@@ -475,6 +484,7 @@ def case_only_rw_declined(case: Case) -> None:
     case.answer(QUESTION)
     text = case.finish(0)
     assert "read-only key" in text and "Nothing was stored." in text, text
+    assert "is connected" not in text, text
     case.nothing_stored("keyed")
 
 
@@ -520,6 +530,7 @@ def hook_access(ro: str, rw: str, answer: str | None, access: str | None):
             assert case.instance("hookkeyed")["access"] == access
             assert "Connected." in text
             assert answer is None or text.index(QUESTION) < text.index("Connected.")
+            ends_with(text, f"hookkeyed main is connected with {access} access.")
     return run
 
 
@@ -571,8 +582,8 @@ def case_plain(case: Case) -> None:
     text = case.finish(0)
     assert QUESTION not in text, "asked a one-level add-on about access"
     assert case.instance("plain") == {"url": "http://192.0.2.10:8080", "kind": "beta"}, case.instance("plain")
-    assert text.split("\nRC=")[0].rstrip().endswith(
-        "Other settings weren't asked for: zone, note. See docs/plain.md."), text
+    assert "Other settings weren't asked for: zone, note. See docs/plain.md." in text, text
+    ends_with(text, "plain main is connected.")
 
 
 def case_no_instances_entry(case: Case) -> None:
