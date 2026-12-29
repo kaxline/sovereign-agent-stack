@@ -33,7 +33,7 @@ on a bump: [actual-mcp](../../compose/actual-mcp/VENDORED.md),
 
 ## Hermes
 
-`nousresearch/hermes-agent` at `v1.0.0` (`HERMES_AGENT_IMAGE_TAG`), unmodified as an image.
+`nousresearch/hermes-agent` at `v1.1.2` (`HERMES_AGENT_IMAGE_TAG`), unmodified as an image.
 The stack changes it at container start: cont-init scripts in `compose/hermes/` run patch
 scripts that edit files under `/opt/hermes`, copy modules beside them and install the `bwbroker`
 plugin. Each patch anchors on text in the pinned release, so a bump means running the re-test
@@ -97,7 +97,7 @@ The overlays fall into three classes:
 | `text-tool-call-recovery` | over | Parses Python- or XML-style tool calls in assistant text into structured `tool_calls` before dispatch. | adapter | stays in the adapter; upstream closed general content-to-`tool_calls` promotion ([#29115](https://github.com/NousResearch/hermes-agent/issues/29115)) | `scripts/test-text-tool-call-recovery.py --image` |
 | `tool-call-flat-args` | over | Normalises weak-model `tool_call` shapes: flat siblings, nested name, short MCP aliases, stringified `calls`. | adapter | stays in the adapter | `scripts/test-text-tool-call-recovery.py --image` |
 | `intent-ack-continuation` | under | Lets `looks_like_codex_intermediate_ack` continue a turn past 1,200 characters (up to 4,000) when the reply opens with an ack and `require_workspace` is off. Before v0.23.0 it also stops earlier turns' tool messages from blocking it; v0.23.0 does that upstream (#69778). | upstream | not drafted | `scripts/test-intent-ack.py` |
-| `tool-search-visible` | over | `tool_search` also returns already-visible core tools, with a call-directly hint. | upstream | not drafted | `scripts/test-text-tool-call-recovery.py --image` |
+| `tool-search-visible` | over | `tool_search` also returns already-visible core tools, with a call-directly hint. Does nothing from v1.1.2, where `tool_search` searches them itself. | upstream | not drafted | `scripts/test-text-tool-call-recovery.py --image` |
 | `tool-search-always-include` | over | Honors `tools.tool_search.always_include` so stack MCP pins (SearXNG, LightRAG, OpenCode) stay eager. | upstream | not drafted | `scripts/test-text-tool-call-recovery.py --image` |
 | `tool-search-keywords` | under | Adds `mcp_servers.<name>.search_keywords` (written from an add-on's `mcp.keywords`) to each matching tool's `tool_search` text, so a query naming the product reaches tools whose descriptions don't. 28 lines added to one upstream file (`tools/tool_search_catalog.py`). | upstream | [draft](../upstream/tool-search-keywords.md), not filed | `scripts/test-tool-search-keywords.py --image` |
 | `tool-loop-notes` | over | Queues loop warnings and halt notices on `plugin_live_notes` so they land outside `<untrusted_tool_result>`, whose preamble tells the model not to follow directives inside it. | upstream | not drafted | `scripts/test-tool-loop-notes.py` |
@@ -137,7 +137,7 @@ add-on plans, is the Hermes adapter rather than an overlay; see [agent](agent.md
 
 ## Hermes WebUI
 
-`ghcr.io/nesquena/hermes-webui` at `0.52.786` (`HERMES_WEBUI_IMAGE_TAG`), unmodified as an image.
+`ghcr.io/nesquena/hermes-webui` at `0.52.797` (`HERMES_WEBUI_IMAGE_TAG`), unmodified as an image.
 At every start `compose/hermes/scripts/hermeswebui-entrypoint.sh` adds a patch step to a copy of
 the image's init script. The container refuses to start if the init script no longer has the line
 that announces the server start. If the patch's own anchor is gone, it logs the miss and WebUI

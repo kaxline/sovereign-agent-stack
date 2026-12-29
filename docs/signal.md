@@ -185,7 +185,7 @@ Applied at Hermes container start via `compose/hermes/04-patch-signal-send.sh`:
 
 - `patch-send-message-tool.py` — Signal env synth when browser adapter is disabled + re-register `send_message` / core toolset membership
 - `patch-ensure-send-message-tools.py` — force-import / ensure `send_message` in live tool definitions (stale discovery cache)
-- `patch-tool-search-visible.py` — teach `tool_search` to surface already-visible core tools
+- `patch-tool-search-visible.py` — teach `tool_search` to surface already-visible core tools (does nothing from v1.1.2, which does so itself)
 - `patch-cron-scheduler-delivery.py` — reject undeliverable `api_server` origins + Signal env synth for cron delivery
 - `signal_env.py` — the Signal env synth both patches above install and call, so send_message and cron delivery read the same `SIGNAL_*` values from the profile's secret scope
 

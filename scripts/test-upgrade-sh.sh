@@ -880,4 +880,51 @@ echo vaultwarden/server:1.38.0@sha256:56a4 > "${stack}/stub/vaultwarden.image"
 v326 > /dev/null || fail "v0.3.26 on migrated services"
 [ ! -e "${stack}/data/backups" ] && [ ! -e "${stack}/data/twenty" ] || fail "v0.3.26 backed up migrated services"
 
+# --- v0.3.27: Hermes v1.1.2 ------------------------------------------------------
+# The home is backed up once, with hermes stopped, while the pin is v1.0.0 or
+# unset; v0.3.26's pins move; the images built from Hermes are rebuilt where
+# they are on; a tag of the user's own stays and gets no backup.
+v327() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --from v0.3.26 --to v0.3.27 --json); }
+new_stack v327
+shipped_hooks
+mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes"
+cp "$v323_docker" "${stack}/bin/docker"
+echo state > "${stack}/data/hermes/state.txt"
+echo nousresearch/hermes-agent:v1.0.0 > "${stack}/stub/hermes.image"
+echo ghcr.io/nesquena/hermes-webui:0.52.786 > "${stack}/stub/hermes-webui.image"
+: > "${stack}/stub/hermes.running"
+: > "${stack}/stub/hermes-webui.running"
+printf '%s\n' 'COMPOSE_PROFILES=core,client-gateway' 'BITWARDEN_ENABLED=1' \
+  'HERMES_AGENT_IMAGE_TAG=v1.0.0' 'HERMES_WEBUI_IMAGE_TAG=0.52.786' > "${stack}/.env"
+out="$(v327)" || fail "v0.3.27: $out"
+grep -qx HERMES_AGENT_IMAGE_TAG=v1.1.2 "${stack}/.env" || fail "v0.3.27 agent pin: $(cat "${stack}/.env")"
+grep -qx HERMES_WEBUI_IMAGE_TAG=0.52.797 "${stack}/.env" || fail "v0.3.27 WebUI pin: $(cat "${stack}/.env")"
+[ "$(cat "${stack}"/data/hermes.bak-*-pre-v1.1.2/state.txt)" = state ] || fail "v0.3.27 no Hermes backup"
+grep -qx 'stop id-hermes' "${stack}/docker.log" || fail "v0.3.27 hermes not stopped for its backup"
+grep -qx 'stop id-hermes-webui' "${stack}/docker.log" || fail "v0.3.27 hermes-webui not stopped for its backup"
+[ "$(cat "${stack}/up.args")" = "--build bitwarden-signin --build client-gateway --reload-hermes" ] \
+  || fail "v0.3.27 up.sh args: $(cat "${stack}/up.args")"
+case "$out" in *'v1.1.2'*browser_exec*) ;; *) fail "v0.3.27 notice: $out" ;; esac
+
+# A second run (pin now v1.1.2) makes no new backup and stops nothing.
+rm -f "${stack}/docker.log"
+: > "${stack}/stub/hermes.running"
+v327 > /dev/null || fail "v0.3.27 second run"
+[ "$(find "${stack}/data" -maxdepth 1 -name 'hermes.bak-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.27 second backup"
+grep -q '^stop' "${stack}/docker.log" && fail "v0.3.27 second run stopped: $(cat "${stack}/docker.log")"
+
+# An unset tag is backed up too, and nothing is rebuilt with both add-ons off.
+rm -rf "${stack}"/data/hermes.bak-*
+printf 'COMPOSE_PROFILES=core\n' > "${stack}/.env"
+v327 > /dev/null || fail "v0.3.27 unset tag"
+compgen -G "${stack}/data/hermes.bak-*-pre-v1.1.2" > /dev/null || fail "v0.3.27 no backup with an unset tag"
+[ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.27 bare up.sh args: $(cat "${stack}/up.args")"
+
+rm -rf "${stack}"/data/hermes.bak-*
+printf 'HERMES_AGENT_IMAGE_TAG=v1.0.1\n' > "${stack}/.env"
+out="$(v327)" || fail "v0.3.27 own tag: $out"
+grep -qx HERMES_AGENT_IMAGE_TAG=v1.0.1 "${stack}/.env" || fail "v0.3.27 changed an own tag"
+case "$out" in *'HERMES_AGENT_IMAGE_TAG=v1.0.1 in .env is kept'*) ;; *) fail "v0.3.27 own tag notice: $out" ;; esac
+compgen -G "${stack}/data/hermes.bak-*" > /dev/null && fail "v0.3.27 backed up under an own tag"
+
 echo "ok upgrade.sh"

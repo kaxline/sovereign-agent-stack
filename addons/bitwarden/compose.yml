@@ -119,7 +119,7 @@ services:
     build:
       context: ./compose/bitwarden-signin
       args:
-        HERMES_AGENT_IMAGE_TAG: ${HERMES_AGENT_IMAGE_TAG:-v1.0.0}
+        HERMES_AGENT_IMAGE_TAG: ${HERMES_AGENT_IMAGE_TAG:-v1.1.2}
     image: ${IMAGE_PREFIX:-assistant}-bitwarden-signin:local
     restart: unless-stopped
     # Reaps Chromium's crashpad handlers, which call setsid and so leave the
