@@ -1,0 +1,95 @@
+{
+  "manifestVersion": 1,
+  "id": "io.github.kaxline.stack.home-assistant",
+  "version": "1.0.0",
+  "title": "Home Assistant",
+  "tagline": "See and control your home from chat",
+  "description": "Connects Hermes to Home Assistant through its Model Context Protocol Server integration, one house-<name> server per connected home, on the default and browser profiles; api-server and cron jobs get none. A home is connected read-only unless write access is chosen, which adds turning things on and off and running every script exposed to Assist. The limit is on the tools Hermes registers, not on the token, which Home Assistant can't make read-only. Each entry sends the long-lived access token of a non-administrator user as a reference to the profile's .env. The add-on runs no service. See docs/home-assistant.md.",
+  "builtin": {
+    "flag": "HOME_ASSISTANT_ENABLED",
+    "profile": "home-assistant",
+    "seed": false
+  },
+  "instances": {
+    "name": "home",
+    "optional": true,
+    "settings": {
+      "url": {
+        "type": "url",
+        "label": "Home Assistant URL"
+      },
+      "access": {
+        "type": "choice",
+        "options": [
+          "read",
+          "write"
+        ],
+        "default": "read",
+        "label": "What the agent may do"
+      },
+      "token": {
+        "type": "secret",
+        "label": "Long-lived access token of a non-administrator user"
+      }
+    },
+    "check": {
+      "script": "check.py"
+    },
+    "errors": [
+      "admin_token",
+      "old_version",
+      "bad_input"
+    ]
+  },
+  "mcp": {
+    "instances": {
+      "name": "house-{slug}",
+      "url": "{setting:url}/api/mcp/assist",
+      "access": "{setting:access}",
+      "headers": {
+        "Authorization": "Bearer {secret:token}"
+      }
+    },
+    "transport": "http",
+    "timeout": 60,
+    "tools": [
+      "homeassistant__GetLiveContext",
+      "llm__GetDateTime",
+      "calendar__get_events",
+      "todo__get_items",
+      "media_player__search_media",
+      "intent__HassTurnOn",
+      "intent__HassTurnOff",
+      "*"
+    ],
+    "pin": [
+      "homeassistant__GetLiveContext",
+      "intent__HassTurnOn",
+      "intent__HassTurnOff"
+    ],
+    "writeTools": [
+      "intent__HassTurnOn",
+      "intent__HassTurnOff",
+      "*"
+    ],
+    "profiles": {
+      "default": "rw",
+      "browser": "rw"
+    }
+  },
+  "permissions": {
+    "reads": [
+      "home"
+    ],
+    "writes": [
+      "external:home"
+    ],
+    "egress": [
+      "internet"
+    ],
+    "exposesToAgent": false
+  },
+  "store": {
+    "dataLeaves": "What the agent looks up and changes goes to the Home Assistant you connect; that install may pass commands to its own cloud integrations."
+  }
+}

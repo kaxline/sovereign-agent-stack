@@ -565,6 +565,27 @@ def check_n8n_store(services: dict) -> list[str]:
     return errors
 
 
+# The Home Assistant add-on runs no service. Its store holds the tokens, which
+# only the bootstraps read.
+HOME_ASSISTANT_MOUNTERS = {"hermes-api-bootstrap", "hermes-browser-bootstrap"}
+
+
+def check_home_assistant(services: dict) -> list[str]:
+    errors = []
+    mounted = {}
+    for name, service in services.items():
+        for volume in service.get("volumes") or []:
+            if "addons/home-assistant" in str(volume.get("source", "")):
+                mounted[name] = volume.get("read_only", False)
+        if "HOME_ASSISTANT_ENABLED" in env_map(service) and name not in HOME_ASSISTANT_MOUNTERS:
+            errors.append(f"{name} environment includes HOME_ASSISTANT_ENABLED")
+    if set(mounted) != HOME_ASSISTANT_MOUNTERS:
+        errors.append(f"data/addons/home-assistant is mounted by {sorted(mounted)}, "
+                      f"want {sorted(HOME_ASSISTANT_MOUNTERS)}")
+    errors += [f"{name} mounts data/addons/home-assistant read-write" for name, ro in mounted.items() if not ro]
+    return errors
+
+
 def main() -> None:
     config = load_config()
     services = config.get("services") or {}
@@ -576,6 +597,7 @@ def main() -> None:
     errors += check_actual(services)
     errors += check_email(services, config.get("networks") or {})
     errors += check_detector(services, config.get("networks") or {})
+    errors += check_home_assistant(services)
     checks = Checks()
     for err in errors:
         checks.fail(err)

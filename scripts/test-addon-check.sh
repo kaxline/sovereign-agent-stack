@@ -3,7 +3,8 @@
 # fixture add-ons in a scratch ROOT with host python3 and a stub docker.
 # The host part answers the check's container with a canned protocol line; the
 # image part runs scripts/lib/addon_probe.py against scripts/lib/fake_mcp_server.py
-# in the pinned Hermes image.
+# in the pinned Hermes image, and `connect`, `check` and `access` of the shipped
+# home-assistant add-on against scripts/lib/fake_home_assistant.py.
 #
 #   sh scripts/test-addon-check.sh [--host-only|--image]
 # The probe lines are JSON, passed whole in the environment.
@@ -29,9 +30,9 @@ cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-comp
 cp "${REPO}/.env.example" "${root}/.env"
 printf 'COMPOSE_PROJECT_NAME=fixtureproj\n' >> "${root}/.env"
 
-# Four add-ons: `remote` (a tool as its check), `scripted` (a check.py),
-# `hooked` (a connect hook, from the CLI fixtures) and the shipped `caldav`,
-# its server URL pointed at the stub.
+# Five add-ons: `remote` (a tool as its check), `scripted` (a check.py),
+# `hooked` (a connect hook, from the CLI fixtures), the shipped `caldav`, its
+# server URL pointed at the stub, and the shipped `home-assistant` as it is.
 python3 - "$addons" <<'PY'
 import json, os, sys
 
@@ -78,8 +79,9 @@ PY
 cp -R "${REPO}/scripts/fixtures/addons-cli/hooked" "${addons}/hooked"
 cp -R "${REPO}/addons/caldav" "${addons}/caldav"
 sed 's|http://caldav-mcp:8080/mcp|http://127.0.0.1:18080/mcp|' "${REPO}/addons/caldav/addon.json" > "${addons}/caldav/addon.json"
+cp -R "${REPO}/addons/home-assistant" "${addons}/home-assistant"
 # A manifest's check.py and hook scripts have to exist in the stack too.
-for sid in scripted caldav; do
+for sid in scripted caldav home-assistant; do
   mkdir -p "${root}/addons/${sid}"
   if [ -f "${addons}/${sid}/check.py" ]; then cp "${addons}/${sid}/check.py" "${root}/addons/${sid}/check.py"; fi
 done
@@ -89,6 +91,8 @@ done
 # PROBE_STDERR on stderr and exits PROBE_EXIT; with PROBE_MODE set it runs the
 # real probe in the Hermes image beside fake_mcp_server.py in that mode, its
 # tool answering PROBE_TEXT and its requests appended to RECORD_DIR/requests.
+# PROBE_MODE home or home-admin serves fake_home_assistant.py instead, which
+# takes HA_TOKEN only and answers as to a user or an administrator.
 # PROBE_REQUEST keeps a copy of the request the container got on stdin.
 REAL_DOCKER="$(command -v docker || true)"
 export REAL_DOCKER HERMES_IMAGE
@@ -119,13 +123,22 @@ done
 # The server and the probe share the container, which has no network.
 exec "$REAL_DOCKER" run --rm -i --network none ${mounts[@]+"${mounts[@]}"} \
   -v "${REPO_UNDER_TEST}/scripts/lib/fake_mcp_server.py:/test/fake_mcp_server.py:ro" \
+  -v "${REPO_UNDER_TEST}/scripts/lib/fake_home_assistant.py:/test/fake_home_assistant.py:ro" \
   -v "${RECORD_DIR}:/record" \
-  -e PYTHONPATH=/test -e PROBE_MODE -e PROBE_TEXT -e ADDON_PROBE_TIMEOUT \
+  -e PYTHONPATH=/test -e PROBE_MODE -e PROBE_TEXT -e ADDON_PROBE_TIMEOUT -e HA_TOKEN \
   --entrypoint python3 "$HERMES_IMAGE" -c '
 import os, subprocess, sys
 import fake_mcp_server as fake
-fake.start(os.environ["PROBE_MODE"], port=18080, record="/record/requests",
-           text=os.environ.get("PROBE_TEXT") or fake.TOOL_TEXT)
+mode = os.environ["PROBE_MODE"]
+if mode.startswith("home"):
+    import fake_home_assistant as ha
+    entities = [{"names": "Zz " + domain + str(i), "domain": domain, "state": "unavailable",
+                 "attributes": {"device_class": kind} if kind else {}}
+                for i, (domain, kind) in enumerate((("lock", ""), ("lock", ""), ("cover", "garage"), ("cover", "")))]
+    ha.start(port=18080, record="/record/requests", token=os.environ["HA_TOKEN"], admin=mode == "home-admin",
+             entities=entities, scripts=["zz_goodnight", "zz_leave"])
+else:
+    fake.start(mode, port=18080, record="/record/requests", text=os.environ.get("PROBE_TEXT") or fake.TOOL_TEXT)
 sys.exit(subprocess.call(["python3", "-I", "/stack/addon_probe.py"]))' < "${PROBE_REQUEST}"
 STUB
 cat > "${tmp}/bin/uname" <<'STUB'
@@ -540,5 +553,53 @@ for text in 'Welcome' '[]' '{"data":[]}' '{"status":"maybe"}'; do
   is "image: caldav answer ${text} is check_failed" 4 'last["error"] == "check_failed" and last["step"] == "check"'
   want "image: caldav answer ${text} stores nothing" no_instance caldav odd
 done
+
+# The shipped home-assistant add-on, its manifest and check.py as they are,
+# against the stub Home Assistant. `is` holds the token to no output or argv.
+unset PROBE_TEXT
+export HA_TOKEN="$PASSWORD" PROBE_MODE=home
+printf 'HOME_ASSISTANT_ENABLED=1\n' >> "${root}/.env"
+HOME_VALUES='{"url":"http://127.0.0.1:18080","token":"'"$PASSWORD"'"}'
+COUNTS='[(i["key"], i["count"]) for i in last["writeIncludes"]] == [("locks",2),("doors",1),("covers_other",1),("scripts",2)]'
+# The level the bootstrap reads: a setting left at its default isn't stored.
+home_is() {
+  want "image: home-assistant $1: the stored access is $1" \
+    python3 -c 'import json, sys
+sys.exit(0 if json.load(open(sys.argv[1])).get("access", "read") == sys.argv[2] else 1)' \
+    "${store}/home-assistant/instances/main.json" "$1"
+}
+# No entity or script name in what the last command printed or logged.
+unnamed() {
+  if grep -rqi 'zz' "$out" "$err" "$STUB_LOG" "$store"; then bad "$1: a name from the home"; else ok "$1: no name from the home"; fi
+}
+
+addon "$HOME_VALUES" connect home-assistant --instance main --json
+is "image: home-assistant connects read-only with the counts" 0 "$STEPS and $COUNTS"
+home_is read
+unnamed "image: home-assistant connect"
+
+addon "" check home-assistant --instance main --json
+is "image: home-assistant check on the stored home" 0 'last["action"] == "check" and last["result"]["version"] == "2026.12.3" and last["result"]["entities"] == 4 and '"$COUNTS"
+unnamed "image: home-assistant check"
+
+addon "" access home-assistant --instance main write --json
+is "image: home-assistant access write checks, then stores" 0 "$STEPS and last['action'] == 'access' and $COUNTS"
+home_is write
+want "image: home-assistant access write reloads" reloaded
+unnamed "image: home-assistant access write"
+
+addon "" access home-assistant --instance main read --json
+is "image: home-assistant access read" 0 'last["action"] == "access" and "writeIncludes" not in last'
+home_is read
+want "image: home-assistant access read runs no check" not probed
+want "image: home-assistant access read reloads" reloaded
+
+export PROBE_MODE=home-admin
+addon "$HOME_VALUES" connect home-assistant --instance office --json
+is "image: home-assistant refuses an administrator's token" 4 'last["error"] == "admin_token" and last["step"] == "check"'
+want "image: an administrator's token stores nothing" \
+  [ -z "$(present "${store}/home-assistant/instances/office.json" "${store}/home-assistant/secrets/office.token")" ]
+want "image: an administrator's token doesn't reload" not reloaded
+unnamed "image: home-assistant refusal"
 
 finish "OK addon.sh connection check"

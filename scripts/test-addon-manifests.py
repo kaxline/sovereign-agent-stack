@@ -1198,6 +1198,8 @@ with tempfile.TemporaryDirectory() as tmp:
               + "|CALDAV_MCP_ENABLED|||||",
               "alias-*|Email aliases|0||API_KEY||60||alias_create alias_list alias_disable"
               "|EMAIL_ALIAS_ENABLED|||||",
+              "house-*|Home Assistant|0||TOKEN||60||homeassistant__GetLiveContext intent__HassTurnOn "
+              "intent__HassTurnOff|HOME_ASSISTANT_ENABLED|||||",
               "crm-*|Twenty CRM|1||||60||" + TW_PINS + "|TWENTY_MCP_ENABLED|||||",
               "todos-*|Todo lists|0||||60||tasks_list tasks_read tasks_create tasks_update "
               "projects_list projects_create|VIKUNJA_MCP_ENABLED|||||"])
@@ -2313,6 +2315,30 @@ check("email-alias: optional settings are url, domain and extra_mailbox; the key
       == ["domain", "extra_mailbox", "url"]
       and ea["instances"]["settings"]["api_key"] == {"type": "secret", "label": "API key"},
       str(ea["instances"]["settings"]))
+
+# --- Home Assistant ----------------------------------------------------------
+ha_path = ROOT / "addons" / "home-assistant" / "addon.json"
+check("addons/home-assistant/addon.json exists", ha_path.is_file())
+if ha_path.is_file():
+    ha = json.loads(ha_path.read_text())
+    ha_mcp = ha["mcp"]
+    check("home-assistant manifest is canonical JSON", ha_path.read_text() == am.canonical(ha))
+    check("home-assistant manifest is valid as built-in", am.validate(ha) == [], str(am.validate(ha)))
+    check("home-assistant: flag HOME_ASSISTANT_ENABLED, not seeded, no service",
+          ha["builtin"] == {"flag": "HOME_ASSISTANT_ENABLED", "profile": "home-assistant", "seed": False}
+          and "services" not in ha, str(ha["builtin"]))
+    # Without bad_input, check.py's refusal of a URL with a path comes out as check_failed.
+    check("home-assistant: instances.errors names check.py's own errors",
+          ha["instances"]["errors"] == ["admin_token", "old_version", "bad_input"], str(ha["instances"]["errors"]))
+    check("home-assistant: read-only unless chosen, default and browser only",
+          ha["instances"]["settings"]["access"]["default"] == "read"
+          and ha_mcp["profiles"] == {"default": "rw", "browser": "rw"}, str(ha_mcp["profiles"]))
+    check("home-assistant: the two intents and every unnamed tool are writes",
+          ha_mcp["writeTools"] == ["intent__HassTurnOn", "intent__HassTurnOff", "*"]
+          and ha_mcp["tools"][-3:] == ha_mcp["writeTools"] and len(ha_mcp["tools"]) == 8, str(ha_mcp["tools"]))
+    check("home-assistant: reads and writes the home, no cron, no client may allow it",
+          ha["permissions"] == {"reads": ["home"], "writes": ["external:home"], "egress": ["internet"],
+                                "exposesToAgent": False}, str(ha["permissions"]))
 
 # --- Actual Budget -----------------------------------------------------------
 ac_path = ROOT / "addons" / "actual" / "addon.json"

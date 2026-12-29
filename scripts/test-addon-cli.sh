@@ -2116,6 +2116,24 @@ unset COMPOSE_CONFIG_FILE
 rm -rf "${AC_STORE}"
 rm -f "${root}/scripts/budget.sh"
 
+# The built-in home-assistant add-on runs no service: enabling and disabling it
+# set the flag and reload Hermes, and start, build and stop nothing.
+export ADDONS_DIR="${root}/addons"
+for action in enable disable; do
+  : > "$STUB_LOG"
+  addon_json "$action" home-assistant --json
+  expect_rc "$action home-assistant" 0
+  if grep -Eq '^compose (.* )?(up|build|stop)( |$)' "$STUB_LOG"; then
+    bad "$action home-assistant makes no compose up, build or stop call"; cat "$STUB_LOG"
+  else
+    ok "$action home-assistant makes no compose up, build or stop call"
+  fi
+  if reloaded; then ok "$action home-assistant reloads hermes"; else bad "$action home-assistant reloads hermes"; cat "$STUB_LOG"; fi
+  want=1
+  [ "$action" = enable ] || want=0
+  if [ "$(envval HOME_ASSISTANT_ENABLED)" = "$want" ]; then ok "$action sets HOME_ASSISTANT_ENABLED=$want"; else bad "$action sets HOME_ASSISTANT_ENABLED=$want"; fi
+done
+
 export ADDONS_DIR="$saved_addons_dir"
 cp "${REPO}/scripts/fixtures/addons-cli/docker-compose.yml" "${root}/docker-compose.yml"
 
