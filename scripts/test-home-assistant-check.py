@@ -38,7 +38,9 @@ def entity(names, domain, state="closed", device_class=None, **more):
 HOUSE = [entity("Zzfront lock", "lock", "locked"), entity("Zzback lock", "lock", "unavailable"),
          entity("Zzgarage", "cover", device_class="garage", areas="Zzcarport"),
          entity("Zzblind", "cover", "unavailable", device_class="blind"),
-         entity("Zzhatch", "cover")]
+         entity("Zzhatch", "cover"),
+         # A door sensor isn't a door the agent can move.
+         entity("Zzsensor", "binary_sensor", "'off'", device_class="door")]
 SCRIPTS = ["zzgoodnight", "zzleave_home", "zzwater_beds", "zzparty"]
 NAMES = [e["names"] for e in HOUSE] + SCRIPTS + ["Zzcarport", "Zzside door", "Zzdrive gate", "Zzporch"]
 
@@ -102,7 +104,7 @@ def run(case, **stub):
 
 
 server, line = run("house", entities=HOUSE, scripts=SCRIPTS)
-counts("house", line, 5, (2, 1, 2, 4), "Home Assistant 2026.12.3; 5 entities and 4 scripts are exposed to Assist.")
+counts("house", line, 6, (2, 1, 2, 4), "Home Assistant 2026.12.3; 6 entities and 4 scripts are exposed to Assist.")
 checks.expect(asked(server) == ALL, f"house: requests {asked(server)}")
 call = server.requests[-1]["body"]["params"]
 checks.expect(call == {"name": "homeassistant__GetLiveContext", "arguments": {}}, f"house: call {call}")
