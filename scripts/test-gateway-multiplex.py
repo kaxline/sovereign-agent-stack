@@ -387,7 +387,7 @@ def boot(env: list[str], check: str, standalone: bool = False, log_has: str = ""
                 raise SystemExit(1)
             print(f"boot ok ({image}, {' '.join(env)})")
         finally:
-            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            subprocess.run(["docker", "rm", "-fv", name], capture_output=True)
 
 
 def main() -> None:
