@@ -16,21 +16,22 @@ the stack under another app.
 - `browser_exec` now goes through Hermes' approval for whole scripts, as
   `execute_code` already did. With `approvals.mode: smart`, the default, the
   approval model reviews each script and you are asked when it doesn't
-  approve; with `manual` you are asked each time. The prompt is the usual
+  approve; with `manual` you are asked each time. A chat in Hermes' own
+  terminal UI isn't asked. The prompt is the usual
   approval request, with **once**, **deny**, **session** and **always**. The
   client gateway sends it as `session/request_permission`, and the runs API
   as `approval.request`.
 - A turn with nobody to answer is refused `browser_exec`: cron jobs, `-q` runs
-  (Kanban workers are one), webhooks and API requests without an approval
-  channel. The stack's cron fence already leaves the browser out of cron jobs,
+  (Kanban workers are one), webhooks, API requests without an approval channel,
+  and turns Hermes starts itself when a Kanban task or background process ends. The stack's cron fence already leaves the browser out of cron jobs,
   so this affects a job whose own `enabled_toolsets` names it.
-  `approvals.cron_mode: approve` (cron jobs) or
-  `approvals.single_query_mode: approve` (`-q` runs and Kanban workers) in the
-  profile allows it again, and also approves every other script and dangerous
+  In the profile, `approvals.cron_mode: approve` (cron jobs),
+  `approvals.single_query_mode: approve` (`-q` runs and Kanban workers) or
+  `approvals.unattended_mode: approve` (the others) allows it again, and also approves every other script and dangerous
   command in those turns.
 - Terminal commands no longer see secrets that belong to Hermes, a plugin or an
   MCP server's headers. Name a variable in `terminal.env_passthrough` to let it
-  through.
+  through; Hermes refuses its own model provider keys there.
 - The API server refuses `X-Hermes-Session-Key` on a request without the API
   key (403).
 
@@ -73,8 +74,8 @@ the stack under another app.
   update themselves daily (`hermes plugins auto-update off`); Hermes suggests
   cron jobs on its own (`cron.proactive: false`); a `/goal` pauses after 250
   turns instead of 20 (`goals.max_turns`).
-- A chat with a history budget doesn't use a summary prepared in the
-  background, which would cover more history than the budget allows.
+- A chat with a history budget prepares no summary in the background and never
+  has its stored tool results shortened.
 - The overlays run on Hermes v1.0.0 and v1.1.2. `patch-tool-search-visible.py`
   does nothing on v1.1.2, where `tool_search` finds loaded tools itself.
 - `scripts/addon.sh check` in a terminal also shows what write access would

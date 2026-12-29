@@ -8,10 +8,12 @@ compressor and session database are fakes, and the conversation is made up.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import sys
 import types
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "compose" / "hermes"))
@@ -191,6 +193,19 @@ def test_nothing_to_cut() -> None:
     expect(compressor._history_budget_blocks_archive is False, "and archiving allowed")
 
 
+def test_budget_stops_tool_result_prune() -> None:
+    compressor = FakeCompressor(None)
+    compressor.prune_tool_results_only = lambda messages, tokens=None, *, accept=None: (["stub"], 1)
+    agent = SimpleNamespace(context_compressor=compressor)
+    rows = ["original"]
+    for budget, want in ((25, (rows, 0)), (None, (["stub"], 1)), (25, (rows, 0))):
+        hook.stamp_agent_budget(agent, {"history_budget": budget}, None, "s1")
+        got = compressor.prune_tool_results_only(rows, 10, accept=None)
+        expect(got == want, f"budget {budget}: {got}")
+    expect("accept" in inspect.signature(compressor.prune_tool_results_only).parameters,
+           "upstream still sees the accept parameter")
+
+
 def test_exception_returns_none() -> None:
     compressor = FakeCompressor(25)
     compressor.context_length = "not a number"
@@ -223,6 +238,7 @@ def main() -> None:
     test_failed_summary_leaves_the_window()
     test_failed_persist_still_sends_the_summary()
     test_nothing_to_cut()
+    test_budget_stops_tool_result_prune()
     test_exception_returns_none()
     test_cancellation_propagates()
     print("ok")

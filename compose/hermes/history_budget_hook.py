@@ -10,6 +10,7 @@ on the live server module, so those two need no text anchors.
 
 from __future__ import annotations
 
+import functools
 import logging
 from typing import Any, Callable, Optional
 
@@ -43,6 +44,7 @@ def stamp_agent_budget(agent: Any, session: Any, session_db: Any, session_id: An
         compressor._history_budget_blocks_archive = budget is not None
         compressor._history_budget_agent = agent
         _hold_prepared_compaction(compressor, budget is not None)
+        _guard_tool_result_prune(compressor)
 
 
 def _hold_prepared_compaction(compressor: Any, hold: bool) -> None:
@@ -57,6 +59,24 @@ def _hold_prepared_compaction(compressor: Any, hold: bool) -> None:
     elif not hold and held is not None:
         compressor.prepared_compaction = held
         compressor._history_budget_prepared = None
+
+
+def _guard_tool_result_prune(compressor: Any) -> None:
+    """Make ``prune_tool_results_only`` do nothing while a budget is set: it replaces old tool
+    results with stubs in the session store. From v1.1.2 it also runs before an elective
+    compaction, ahead of the refusal in ``compress_context``."""
+    prune = getattr(compressor, "prune_tool_results_only", None)
+    if prune is None or getattr(prune, "_history_budget_guard", False):
+        return
+
+    @functools.wraps(prune)  # upstream reads the signature for ``accept``
+    def guarded(messages, *args, **kwargs):
+        if getattr(compressor, "_history_budget_blocks_archive", False):
+            return messages, 0
+        return prune(messages, *args, **kwargs)
+
+    guarded._history_budget_guard = True
+    compressor.prune_tool_results_only = guarded
 
 
 def select_context(
