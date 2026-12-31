@@ -42,6 +42,15 @@ the stack under another app.
   mounts `compose/hermes/patch-cron-own-list-fence.py` at `/bootstrap`. The cron
   tool's description tells the model the new rule. See
   [docs/cron-fence.md](docs/cron-fence.md).
+- OpenCode may use only the provider `local`. Compose sets
+  `OPENCODE_CONFIG_CONTENT={"enabled_providers":["local"]}`, which also
+  overrides a project's own `opencode.json`. Before, with
+  `opencode.local.json` missing or unreadable, a coding task went to OpenCode's
+  hosted provider at `opencode.ai`. To use others, name every provider in
+  `OPENCODE_CONFIG_CONTENT` in `.env`; the upgrade writes the ones your
+  `opencode.local.json` uses. See [docs/opencode.md](docs/opencode.md#model-providers).
+- `scripts/setup.sh` and `make doctor` fail on a Docker Engine older than 25,
+  where the containers already couldn't start. Podman isn't checked.
 
 ### Upgrade steps
 
@@ -56,6 +65,8 @@ the stack under another app.
 - To go back, stop `hermes-webui`, `client-gateway` and `hermes`, put that copy
   back as `data/hermes`, restore both tags and start again. Chats from after
   the upgrade are lost.
+- The hook writes `OPENCODE_CONFIG_CONTENT` to `.env` when
+  `opencode.local.json` uses a provider other than `local`.
 - By hand: stop `hermes-webui` and `hermes`, make the copy, then
   `make hermes-upgrade AGENT=v1.1.2 WEBUI=0.52.797`.
 
@@ -95,6 +106,13 @@ the stack under another app.
 - `scripts/addon.sh check` in a terminal also shows what write access would
   include, and `connect`, `check` and `access` show the `note` in a check's
   result. Counts are separated by semicolons.
+
+### Fixed
+
+- A profile's gateway could refuse to start for as long as the stack was up
+  ("owner unknown (its record is gone)") when root owned
+  `data/hermes/.local/state/hermes/gateway-locks`. `007-profile-ownership` now
+  gives that folder to the user Hermes runs as on each boot.
 
 ## v0.3.26 — 2026-12-29
 

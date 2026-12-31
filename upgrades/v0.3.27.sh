@@ -30,6 +30,43 @@ fi
 rebuild_for_profiles client-gateway:client-gateway
 reload_hermes
 
+# python.sh reads ROOT for the Hermes image's tag and mounts.
+# shellcheck disable=SC2034
+ROOT="$UPGRADE_ROOT"
+# shellcheck source=../scripts/lib/python.sh
+source scripts/lib/python.sh
+
+# --- OpenCode's providers -----------------------------------------------------------
+# Compose now allows OpenCode only the "local" provider unless .env says
+# otherwise. An install whose config uses others keeps them: this writes the
+# ids it uses to .env.
+opencode_cfg=opencode/opencode.local.json
+if [[ -f "$opencode_cfg" && -z "$(env_get OPENCODE_CONFIG_CONTENT)" ]]; then
+  if content="$(fast_python - "$opencode_cfg" << 'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    cfg = json.load(f)
+ids = set(cfg.get("provider") or {})
+for key in ("model", "small_model"):
+    provider, sep, _ = str(cfg.get(key) or "").partition("/")
+    if sep:
+        ids.add(provider)
+ids -= set(cfg.get("disabled_providers") or [])
+if ids - {"local"}:
+    print(json.dumps({"enabled_providers": sorted(ids)}, separators=(",", ":")))
+PY
+  )"; then
+    if [[ -n "$content" ]]; then
+      upsert_env .env OPENCODE_CONFIG_CONTENT "$content"
+      notice "OpenCode may now use only the providers named in .env. Wrote the ones in opencode.local.json: OPENCODE_CONFIG_CONTENT=${content} (docs/opencode.md, Model providers)."
+    fi
+  else
+    notice "Couldn't read ${opencode_cfg}. OpenCode may now use only the provider \"local\"; name any others in OPENCODE_CONFIG_CONTENT in .env (docs/opencode.md, Model providers)."
+  fi
+fi
+
 # --- Cron jobs with their own tool list ---------------------------------------------
 # A job whose enabled_toolsets names no MCP server used to get every server on
 # its profile and now gets the ones the cron fence allows. Names the jobs that
@@ -42,11 +79,6 @@ note_cron_jobs() {
 note_cron_jobs default data/hermes
 hermes_each_live_profile data/hermes note_cron_jobs
 if [[ "$has_cron_jobs" == 1 ]]; then
-  # python.sh reads ROOT for the Hermes image's tag and mounts.
-  # shellcheck disable=SC2034
-  ROOT="$UPGRADE_ROOT"
-  # shellcheck source=../scripts/lib/python.sh
-  source scripts/lib/python.sh
   if own_lists="$(fast_python scripts/check-mail-cron.py --own-lists --hermes-home data/hermes < /dev/null)"; then
     while IFS= read -r line; do
       [[ -z "$line" ]] || notice "This cron job's own tool list names no MCP server, so it no longer gets the fenced ones on its profile. If it needs one, add every server it uses to its enabled_toolsets (docs/cron-fence.md). ${line}"

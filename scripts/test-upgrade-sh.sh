@@ -887,6 +887,7 @@ v326 > /dev/null || fail "v0.3.26 on migrated services"
 v327() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --from v0.3.26 --to v0.3.27 --json); }
 new_stack v327
 shipped_hooks
+testkit_stack "$stack" scripts/lib/python.sh
 mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes"
 cp "$v323_docker" "${stack}/bin/docker"
 echo state > "${stack}/data/hermes/state.txt"
@@ -937,6 +938,25 @@ case "$out" in *"browser: cron job a1 'brief': house-main"*) ;; *) fail "v0.3.27
 case "$out" in *SECRET-PROMPT* | *"'lights'"* | *"'plain'"*) fail "v0.3.27 cron job notice says too much: $out" ;; esac
 [ "$(find "${stack}/data" -maxdepth 1 -name 'hermes.bak-*' | wc -l | tr -d ' ')" = 1 ] || fail "v0.3.27 second backup"
 grep -q '^stop' "${stack}/docker.log" && fail "v0.3.27 second run stopped: $(cat "${stack}/docker.log")"
+
+# OpenCode's providers: only "local" writes nothing; others, and a model's own
+# provider, go to .env once, without the disabled ones; a set value stays.
+mkdir -p "${stack}/opencode"
+printf '%s\n' '{"model": "local/m", "provider": {"local": {}}}' > "${stack}/opencode/opencode.local.json"
+out="$(v327)" || fail "v0.3.27 local provider: $out"
+grep -q OPENCODE_CONFIG_CONTENT "${stack}/.env" && fail "v0.3.27 wrote providers for local alone"
+printf '%s\n' '{"model": "acme/m", "provider": {"local": {}, "ollama": {}, "openai": {}}, "disabled_providers": ["openai"]}' \
+  > "${stack}/opencode/opencode.local.json"
+out="$(v327)" || fail "v0.3.27 own providers: $out"
+grep -qxF 'OPENCODE_CONFIG_CONTENT={"enabled_providers":["acme","local","ollama"]}' "${stack}/.env" \
+  || fail "v0.3.27 providers: $(cat "${stack}/.env")"
+case "$out" in *'only the providers named in .env'*) ;; *) fail "v0.3.27 provider notice: $out" ;; esac
+printf '{broken\n' > "${stack}/opencode/opencode.local.json"
+out="$(v327)" || fail "v0.3.27 providers second run: $out"
+case "$out" in *opencode.local.json*) fail "v0.3.27 read the config with a value set: $out" ;; esac
+grep -v OPENCODE_CONFIG_CONTENT "${stack}/.env" > "${stack}/.env.new" && mv "${stack}/.env.new" "${stack}/.env"
+out="$(v327 2> /dev/null)" || fail "v0.3.27 broken OpenCode config: $out"
+case "$out" in *"Couldn't read opencode/opencode.local.json"*) ;; *) fail "v0.3.27 broken config notice: $out" ;; esac
 
 # An unset tag is backed up too, and nothing is rebuilt with both add-ons off.
 rm -rf "${stack}"/data/hermes.bak-*

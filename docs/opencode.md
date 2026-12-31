@@ -23,6 +23,16 @@ If you use [LM Studio](https://lmstudio.ai) on the host:
 2. Set `LLM_BINDING_HOST` in `.env` to `http://host.docker.internal:1234/v1` (the proxy forwards there). In `opencode.local.json`, list the model id LM Studio shows (OpenCode model ref is `local/<model-id>`). Leave `baseURL` at `http://llm-proxy:4000/v1` and `apiKey` at `local-llm`.
 3. Keep `LLM_MODEL` in `.env` aligned with that model id.
 
+### Model providers
+
+Compose sets `OPENCODE_CONFIG_CONTENT={"enabled_providers":["local"]}`, which OpenCode applies over `opencode.local.json` and over a project's own `opencode.json`. If the config file is missing or unreadable, a task fails instead of using OpenCode's hosted provider, which would send your code to `opencode.ai`. An editor that saves by renaming a new file over the old one causes this until `opencode` restarts, because compose mounts the file and not its folder.
+
+To use a provider with another id, name every provider you use in `.env` and run `make up`:
+
+```bash
+OPENCODE_CONFIG_CONTENT={"enabled_providers":["local","ollama"]}
+```
+
 ## Host workspace
 
 OpenCode bind-mounts a host directory into the container **at the same absolute path**. Set `OPENCODE_WORKSPACE_HOST` in `.env` to the path you want it to use; the value must be absolute, must not be `/`, and must not end in a slash:

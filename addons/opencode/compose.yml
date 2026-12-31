@@ -67,6 +67,10 @@ services:
       - "127.0.0.1:${OPENCODE_PORT:-4096}:4096"
     environment:
       - OPENCODE_CONFIG=/etc/opencode/opencode.json
+      # Applied over the config file and a project's own opencode.json. Without
+      # it a missing or unreadable config turns on OpenCode's hosted provider,
+      # and a task's code goes to opencode.ai.
+      - OPENCODE_CONFIG_CONTENT=${OPENCODE_CONFIG_CONTENT:-{"enabled_providers":["local"]}}
       # The Dockerfile pins the version; keep a rebuild the only way to change it.
       - OPENCODE_DISABLE_AUTOUPDATE=1
       # entrypoint.sh drops from root to this user, so files the agent writes
