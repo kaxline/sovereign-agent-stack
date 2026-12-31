@@ -42,22 +42,7 @@ source scripts/lib/python.sh
 # ids it uses to .env.
 opencode_cfg=opencode/opencode.local.json
 if [[ -f "$opencode_cfg" && -z "$(env_get OPENCODE_CONFIG_CONTENT)" ]]; then
-  if content="$(fast_python - "$opencode_cfg" << 'PY'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as f:
-    cfg = json.load(f)
-ids = set(cfg.get("provider") or {})
-for key in ("model", "small_model"):
-    provider, sep, _ = str(cfg.get(key) or "").partition("/")
-    if sep:
-        ids.add(provider)
-ids -= set(cfg.get("disabled_providers") or [])
-if ids - {"local"}:
-    print(json.dumps({"enabled_providers": sorted(ids)}, separators=(",", ":")))
-PY
-  )"; then
+  if content="$(fast_python scripts/lib/opencode_providers.py "$opencode_cfg" < /dev/null)"; then
     if [[ -n "$content" ]]; then
       upsert_env .env OPENCODE_CONFIG_CONTENT "$content"
       notice "OpenCode may now use only the providers named in .env. Wrote the ones in opencode.local.json: OPENCODE_CONFIG_CONTENT=${content} (docs/opencode.md, Model providers)."

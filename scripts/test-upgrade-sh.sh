@@ -887,7 +887,7 @@ v326 > /dev/null || fail "v0.3.26 on migrated services"
 v327() { (cd "$stack" && PATH="${stack}/bin:${PATH}" bash scripts/upgrade.sh --from v0.3.26 --to v0.3.27 --json); }
 new_stack v327
 shipped_hooks
-testkit_stack "$stack" scripts/lib/python.sh
+testkit_stack "$stack" scripts/lib/python.sh scripts/lib/opencode_providers.py
 mkdir -p "${stack}/bin" "${stack}/stub" "${stack}/data/hermes"
 cp "$v323_docker" "${stack}/bin/docker"
 echo state > "${stack}/data/hermes/state.txt"
