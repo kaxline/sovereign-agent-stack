@@ -84,6 +84,30 @@ out="$(run PROFILE_OWNER_UID="${owner% *}" PROFILE_OWNER_GID="${owner#* }")"
 [ ! -s "${tmp}/chowned" ] || fail "chowned files that were already owned: $(tr '\n' ' ' < "${tmp}/chowned")"
 [ -z "$out" ] || fail "unexpected log with nothing to do: $out"
 
+# The gateway lock folder: its files and parents are chowned, the rest of
+# .local isn't, and a symlink on the way is not followed.
+locks=.local/state/hermes/gateway-locks
+mkdir -p "${tmp}/h/${locks}" "${tmp}/h/.local/state/other" "${tmp}/h/.local/share/uv"
+: > "${tmp}/h/${locks}/host-gateway.json"
+out="$(run PROFILE_OWNER_UID=99999 PROFILE_OWNER_GID=99999)"
+for path in .local .local/state .local/state/hermes "$locks" "${locks}/host-gateway.json"; do
+  grep -qx "${tmp}/h/${path}" "${tmp}/chowned" || fail "${path} was not chowned"
+done
+if grep -qE '/(other|share|uv)$' "${tmp}/chowned"; then fail "chowned outside .local/state/hermes"; fi
+case "$out" in
+  *"chowned 5 file(s) under .local/state/hermes to hermes"*) ;;
+  *) fail "no lock folder log line: $out" ;;
+esac
+out="$(run PROFILE_OWNER_UID="${owner% *}" PROFILE_OWNER_GID="${owner#* }")"
+[ -z "$out" ] || fail "unexpected log for a lock folder with the right owner: $out"
+mkdir -p "${tmp}/outside/hermes"
+: > "${tmp}/outside/hermes/victim"
+rm -rf "${tmp}/h/.local/state"
+ln -s "${tmp}/outside" "${tmp}/h/.local/state"
+run PROFILE_OWNER_UID=99999 PROFILE_OWNER_GID=99999 > /dev/null
+if grep -qE 'outside|victim|/\.local/state' "${tmp}/chowned"; then fail "followed a symlink out of the home"; fi
+rm -rf "${tmp}/h/.local"
+
 # Without PROFILE_OWNER_*, the owner is the one stage2 is about to give hermes:
 # HERMES_UID, else PUID, and HERMES_GID, else PGID. A stub id answers for the
 # image's hermes, which still has its build ids when this step runs.

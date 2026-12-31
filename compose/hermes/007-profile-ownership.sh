@@ -1,6 +1,7 @@
 #!/command/with-contenv sh
 # Leave nothing under $HERMES_HOME/profiles that the image's 01-hermes-setup
-# would chown ("007" sorts before "01").
+# would chown ("007" sorts before "01"), and give the gateway lock folder to
+# hermes.
 #
 # 01-hermes-setup (/opt/hermes/docker/stage2-hook.sh) runs `chown -R` over
 # profiles/ on every boot while anything under it is not owned by hermes. On
@@ -87,5 +88,21 @@ if [ -n "$OWNER_UID" ] && [ -n "$OWNER_GID" ] && [ -d "$HOME_DIR/profiles" ]; th
     \( ! -uid "$OWNER_UID" -o ! -gid "$OWNER_GID" \) \
     -exec chown "$OWNER_UID:$OWNER_GID" {} + -print 2>/dev/null | wc -l | tr -d ' ')"
   [ "$fixed" -gt 0 ] && echo "$TAG chowned ${fixed} file(s) under profiles/ to hermes"
+fi
+
+# Hermes keeps the host gateway's record in ~/.local/state/hermes/gateway-locks
+# and ignores it unless the file and its folder are its own
+# (gateway/host_rendezvous.py, _record_is_own). With a folder owned by root, a
+# gateway can't tell that the running one is standalone, so it refuses to start
+# and s6 retries it for as long as the container is up. stage2-hook.sh doesn't
+# touch .local. The walk starts at .local and never enters a symlink, so a
+# planted one can't point this chown elsewhere; the rest of .local is skipped.
+LOCAL_DIR="$HOME_DIR/.local"
+if [ -n "$OWNER_UID" ] && [ -n "$OWNER_GID" ] && [ -d "$LOCAL_DIR" ]; then
+  fixed="$(find "$LOCAL_DIR" -path "$LOCAL_DIR/*" ! -path "$LOCAL_DIR/state" \
+    ! -path "$LOCAL_DIR/state/hermes" ! -path "$LOCAL_DIR/state/hermes/*" -prune -o \
+    \( -type f -o -type d \) \( ! -uid "$OWNER_UID" -o ! -gid "$OWNER_GID" \) \
+    -exec chown -h "$OWNER_UID:$OWNER_GID" {} + -print 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$fixed" -gt 0 ] && echo "$TAG chowned ${fixed} file(s) under .local/state/hermes to hermes"
 fi
 exit 0
