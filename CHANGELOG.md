@@ -62,7 +62,9 @@ the stack under another app.
   `hermes` and copies `data/hermes` to `data/hermes.bak-<date>-pre-v1.1.2`. A
   failed copy stops the upgrade. It then reloads Hermes and rebuilds
   `bitwarden-signin` (with `BITWARDEN_ENABLED`) and `client-gateway` (with
-  `client-gateway` in `COMPOSE_PROFILES`).
+  `client-gateway` in `COMPOSE_PROFILES`). It also rebuilds `llm-proxy`,
+  which changed in v0.3.22 without a rebuild: on an upgraded install, reloading
+  key files could still end the wait set by `LLM_PROXY_AWAIT_PUSH`.
 - To go back, stop `hermes-webui`, `client-gateway` and `hermes`, put that copy
   back as `data/hermes`, restore both tags and start again. Chats from after
   the upgrade are lost.
@@ -76,7 +78,8 @@ the stack under another app.
   servers' names.
 - By hand: stop `hermes-webui` and `hermes`, make the copy, name any OpenCode
   providers besides `local` in `.env`, then
-  `make hermes-upgrade AGENT=v1.1.2 WEBUI=0.52.797` and `make up`.
+  `make hermes-upgrade AGENT=v1.1.2 WEBUI=0.52.797`, `make up` and
+  `docker compose up -d --build llm-proxy`.
 
 ### Added
 

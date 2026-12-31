@@ -903,7 +903,7 @@ grep -qx HERMES_WEBUI_IMAGE_TAG=0.52.797 "${stack}/.env" || fail "v0.3.27 WebUI 
 [ "$(cat "${stack}"/data/hermes.bak-*-pre-v1.1.2/state.txt)" = state ] || fail "v0.3.27 no Hermes backup"
 grep -qx 'stop id-hermes' "${stack}/docker.log" || fail "v0.3.27 hermes not stopped for its backup"
 grep -qx 'stop id-hermes-webui' "${stack}/docker.log" || fail "v0.3.27 hermes-webui not stopped for its backup"
-[ "$(cat "${stack}/up.args")" = "--build bitwarden-signin --build client-gateway --reload-hermes" ] \
+[ "$(cat "${stack}/up.args")" = "--build bitwarden-signin --build client-gateway --build llm-proxy --reload-hermes" ] \
   || fail "v0.3.27 up.sh args: $(cat "${stack}/up.args")"
 case "$out" in *'v1.1.2'*browser_exec*) ;; *) fail "v0.3.27 notice: $out" ;; esac
 
@@ -970,12 +970,12 @@ grep -v OPENCODE_CONFIG_CONTENT "${stack}/.env" > "${stack}/.env.new" && mv "${s
 out="$(v327 2> /dev/null)" || fail "v0.3.27 broken OpenCode config: $out"
 case "$out" in *"Couldn't read opencode/opencode.local.json"*) ;; *) fail "v0.3.27 broken config notice: $out" ;; esac
 
-# An unset tag is backed up too, and nothing is rebuilt with both add-ons off.
+# An unset tag is backed up too, and only llm-proxy is rebuilt with both add-ons off.
 rm -rf "${stack}"/data/hermes.bak-*
 printf 'COMPOSE_PROFILES=core\n' > "${stack}/.env"
 v327 > /dev/null || fail "v0.3.27 unset tag"
 compgen -G "${stack}/data/hermes.bak-*-pre-v1.1.2" > /dev/null || fail "v0.3.27 no backup with an unset tag"
-[ "$(cat "${stack}/up.args")" = "--reload-hermes" ] || fail "v0.3.27 bare up.sh args: $(cat "${stack}/up.args")"
+[ "$(cat "${stack}/up.args")" = "--build llm-proxy --reload-hermes" ] || fail "v0.3.27 bare up.sh args: $(cat "${stack}/up.args")"
 
 rm -rf "${stack}"/data/hermes.bak-*
 printf 'HERMES_AGENT_IMAGE_TAG=v1.0.1\n' > "${stack}/.env"

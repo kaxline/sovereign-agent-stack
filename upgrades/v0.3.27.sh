@@ -29,6 +29,9 @@ if enabled BITWARDEN_ENABLED; then
   rebuild bitwarden-signin
 fi
 rebuild_for_profiles client-gateway:client-gateway
+# llm-proxy changed in v0.3.22 and no hook rebuilt it, so an upgraded install
+# can still run the older image.
+rebuild_for_profiles core:llm-proxy
 reload_hermes
 
 # python.sh reads ROOT for the Hermes image's tag and mounts.
