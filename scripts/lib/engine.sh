@@ -82,6 +82,28 @@ compose_floor() {
   return 0
 }
 
+# The Docker Engine's version against the stack's floor. Prints the version and
+# returns 0 at ENGINE_MIN or later; 1 below it, where `docker compose up` refuses
+# the health checks' start_interval; 3 with nothing printed when the engine
+# doesn't answer, its version can't be read, or it is Podman, which reports its
+# own version number behind Docker's socket.
+# docs/extending.md#host-tools states the floor.
+ENGINE_MIN=25.0.0
+engine_floor() {
+  local client out v
+  client="$(docker --version 2> /dev/null)" || return 3
+  out="$(docker version --format '{{.Server.Version}}{{range .Server.Components}} {{.Name}}{{end}}' 2> /dev/null)" \
+    || return 3
+  if [[ "${client} ${out}" == *[Pp]odman* ]]; then return 3; fi
+  v="${out%% *}"
+  v="${v#v}"
+  v="${v%%[-+]*}"
+  [[ "$v" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || return 3
+  echo "$v"
+  if _version_lt "$v" "$ENGINE_MIN"; then return 1; fi
+  return 0
+}
+
 # _version_lt A B: true when dotted version A sorts before B.
 _version_lt() {
   local IFS=. i

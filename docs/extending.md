@@ -20,7 +20,9 @@ minutes pulling. Run the scripts with `bash` directly, as the `make` targets do.
 
 The stack needs Docker Compose v2.20 or later, for `include:` and
 `depends_on: required:`. It was tested on v2.38.2 and later. `make doctor`
-and `scripts/setup.sh` fail below v2.20 and warn below v2.38.2.
+and `scripts/setup.sh` fail below v2.20 and warn below v2.38.2. With Docker,
+they also fail when the Docker Engine is older than 25, which refuses the
+`start_interval` of the stack's health checks. Podman isn't checked.
 
 Each container runs as the calling user, with the repo mounted at its own host
 path. `STACK_PYTHON=host` runs the host's `python3` instead, for development,

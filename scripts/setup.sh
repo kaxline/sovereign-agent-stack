@@ -390,6 +390,11 @@ esac
 if ! docker info >/dev/null 2>&1; then
   die "Docker daemon is not running"
 fi
+engine_rc=0
+engine_v="$(engine_floor)" || engine_rc=$?
+if [[ $engine_rc == 1 ]]; then
+  die "Docker Engine ${engine_v} is older than ${ENGINE_MIN}; the stack's health checks need ${ENGINE_MIN} or later"
+fi
 
 # --- Workspace ---
 if [[ -z "$WORKSPACE" ]]; then

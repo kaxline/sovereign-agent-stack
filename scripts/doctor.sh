@@ -62,6 +62,12 @@ esac
 
 if docker info >/dev/null 2>&1; then
   ok "Docker daemon is running"
+  engine_rc=0
+  engine_v="$(engine_floor)" || engine_rc=$?
+  case $engine_rc in
+    0) ok "Docker Engine ${engine_v} is new enough" ;;
+    1) bad "Docker Engine ${engine_v} is older than ${ENGINE_MIN}; the stack's health checks need ${ENGINE_MIN} or later" ;;
+  esac
 else
   bad "Docker daemon is not running"
 fi
