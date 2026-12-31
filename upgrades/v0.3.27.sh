@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# v0.3.27: Hermes Agent v1.1.2 / WebUI 0.52.797. CHANGELOG.md "v0.3.27" has
-# the detail.
+# v0.3.27: Hermes Agent v1.1.2 / WebUI 0.52.797, OpenCode limited to named
+# providers, and cron jobs' own tool lists following the cron fence.
+# CHANGELOG.md "v0.3.27" has the detail.
 #
 # Backup this hook makes, skipped when it already exists:
 #   data/hermes.bak-<date>-pre-v1.1.2   Hermes home, hermes stopped

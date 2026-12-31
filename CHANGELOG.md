@@ -6,7 +6,7 @@ steps. Pin a tag, not a branch. See [docs/releasing.md](docs/releasing.md) for
 how releases are cut and [docs/extending.md](docs/extending.md) for running
 the stack under another app.
 
-## Unreleased
+## v0.3.27 — 2026-12-31
 
 ### Breaking
 
@@ -23,12 +23,13 @@ the stack under another app.
   as `approval.request`.
 - A turn with nobody to answer is refused `browser_exec`: cron jobs, `-q` runs
   (Kanban workers are one), webhooks, API requests without an approval channel,
-  and turns Hermes starts itself when a Kanban task or background process ends. The stack's cron fence already leaves the browser out of cron jobs,
-  so this affects a job whose own `enabled_toolsets` names it.
+  and turns Hermes starts itself when a Kanban task or background process ends.
+  The stack's cron fence already leaves the browser out of cron jobs, so this
+  affects a job whose own `enabled_toolsets` names it.
   In the profile, `approvals.cron_mode: approve` (cron jobs),
   `approvals.single_query_mode: approve` (`-q` runs and Kanban workers) or
-  `approvals.unattended_mode: approve` (the others) allows it again, and also approves every other script and dangerous
-  command in those turns.
+  `approvals.unattended_mode: approve` (the others) allows it again, and also
+  approves every other script and dangerous command in those turns.
 - Terminal commands no longer see secrets that belong to Hermes, a plugin or an
   MCP server's headers. Name a variable in `terminal.env_passthrough` to let it
   through; Hermes refuses its own model provider keys there.
@@ -66,9 +67,16 @@ the stack under another app.
   back as `data/hermes`, restore both tags and start again. Chats from after
   the upgrade are lost.
 - The hook writes `OPENCODE_CONFIG_CONTENT` to `.env` when
-  `opencode.local.json` uses a provider other than `local`.
-- By hand: stop `hermes-webui` and `hermes`, make the copy, then
-  `make hermes-upgrade AGENT=v1.1.2 WEBUI=0.52.797`.
+  `opencode.local.json` uses a provider other than `local`. An
+  `enabled_providers` list already in that file is kept as it is. A file the hook
+  can't read gets a notice instead.
+- Compose recreates `opencode` for its new environment variable, which ends a
+  coding task that is running.
+- The hook prints a notice for each cron job that loses MCP servers, with the
+  servers' names.
+- By hand: stop `hermes-webui` and `hermes`, make the copy, name any OpenCode
+  providers besides `local` in `.env`, then
+  `make hermes-upgrade AGENT=v1.1.2 WEBUI=0.52.797` and `make up`.
 
 ### Added
 
