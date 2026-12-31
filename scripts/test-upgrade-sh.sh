@@ -951,6 +951,18 @@ out="$(v327)" || fail "v0.3.27 own providers: $out"
 grep -qxF 'OPENCODE_CONFIG_CONTENT={"enabled_providers":["acme","local","ollama"]}' "${stack}/.env" \
   || fail "v0.3.27 providers: $(cat "${stack}/.env")"
 case "$out" in *'only the providers named in .env'*) ;; *) fail "v0.3.27 provider notice: $out" ;; esac
+# A list the config already has is kept as it is, never widened to every
+# provider the config defines.
+grep -v OPENCODE_CONFIG_CONTENT "${stack}/.env" > "${stack}/.env.new" && mv "${stack}/.env.new" "${stack}/.env"
+printf '%s\n' '{"model": "local/m", "provider": {"local": {}, "ollama": {}}, "enabled_providers": ["local"]}' \
+  > "${stack}/opencode/opencode.local.json"
+out="$(v327)" || fail "v0.3.27 own provider list: $out"
+grep -q OPENCODE_CONFIG_CONTENT "${stack}/.env" && fail "v0.3.27 widened a provider list: $(cat "${stack}/.env")"
+printf '%s\n' '{"provider": {"local": {}, "ollama": {}}, "enabled_providers": ["local", "acme", "openai"], "disabled_providers": ["openai"]}' \
+  > "${stack}/opencode/opencode.local.json"
+out="$(v327)" || fail "v0.3.27 own provider list: $out"
+grep -qxF 'OPENCODE_CONFIG_CONTENT={"enabled_providers":["acme","local"]}' "${stack}/.env" \
+  || fail "v0.3.27 own provider list: $(cat "${stack}/.env")"
 printf '{broken\n' > "${stack}/opencode/opencode.local.json"
 out="$(v327)" || fail "v0.3.27 providers second run: $out"
 case "$out" in *opencode.local.json*) fail "v0.3.27 read the config with a value set: $out" ;; esac
